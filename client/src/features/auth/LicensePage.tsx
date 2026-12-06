@@ -1,0 +1,61 @@
+import { useState, type FormEvent } from 'react';
+import { KeyRound } from 'lucide-react';
+import { apiPost, legalUrl } from '@/api/client';
+import { useSession } from '@/stores/session';
+import { installId } from '@/lib/device';
+import { Button, Field, FormError } from '@/components/ui';
+import { toast } from '@/lib/notify';
+import type { AuthPayload, License } from '@/types/api';
+import { AuthHeader, AuthLayout } from './AuthLayout';
+
+/** "shm 7k2p 9qxm 4tda" → "7K2P-9QXM-4TDA" once complete; anything else is only upper-cased */
+const fmtKey = (v: string) => {
+  let k = String(v).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (k.length === 15 && k.startsWith('SHM')) k = k.slice(3);
+  return k.length === 12 ? k.match(/.{4}/g)!.join('-') : String(v).toUpperCase();
+};
+const keyChars = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^SHM(?=.{12}$)/, '');
+
+export function LicensePage() {
+  const notice = useSession(s => s.notice);
+  const [key, setKey] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    if (keyChars(key).length !== 12) { setErr('The key has 12 letters/numbers, like 7K2P-9QXM-4TDA'); return; }
+    setBusy(true); setErr('');
+    try {
+      const d = await apiPost<AuthPayload & { license: License }>('license/activate', { key: key.trim(), install: installId() });
+      const s = useSession.getState();
+      s.apply(d);
+      toast.success(`${d.license.shop} · ${d.license.plan_name} plan`);
+      if (d.setup) s.showSetup(); else s.showLogin();
+    } catch (e2) { setErr((e2 as Error).message); setBusy(false); }
+  };
+
+  return (
+    <AuthLayout>
+      <AuthHeader icon={<KeyRound className="size-7" />} title="License key" subtitle="Enter the license key you received" />
+      <form onSubmit={submit} className="space-y-4" noValidate>
+        <Field label="License key">
+          <input className="input h-12 text-center font-mono text-[19px] tracking-[.08em] uppercase" placeholder="XXXX-XXXX-XXXX" maxLength={30}
+            autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus value={key}
+            onChange={e => setKey((e.nativeEvent as InputEvent).inputType === 'insertFromPaste' ? fmtKey(e.target.value) : e.target.value.toUpperCase())}
+            onBlur={() => setKey(fmtKey(key))} />
+        </Field>
+        <FormError>{err || notice}</FormError>
+        <Button type="submit" variant="primary" size="lg" block loading={busy}>{busy ? 'Checking…' : 'Continue'}</Button>
+      </form>
+      <ol className="mt-5 flex justify-center gap-4 text-[12px] font-semibold text-ink-2">
+        {['Type the key', 'Set your login', 'Start billing'].map((t, i) => (
+          <li key={t} className="flex items-center gap-1.5"><i className="grid size-5 place-items-center rounded-full bg-brand-50 text-[11px] not-italic font-extrabold text-brand-700">{i + 1}</i>{t}</li>
+        ))}
+      </ol>
+      <p className="mt-4 text-center text-[12px] leading-relaxed text-ink-3">The key is on the WhatsApp / Telegram message you received. One key works for all your shop's phones and computers.</p>
+      <a className="mt-3 block text-center text-[12px] text-ink-3 underline-offset-2 hover:underline" href={legalUrl()} target="_blank" rel="noopener">Terms · Privacy · Refund · Contact</a>
+    </AuthLayout>
+  );
+}
