@@ -1,0 +1,3 @@
+# Private billing app: keep it out of every search engine and AI crawler.
+User-agent: *
+Disallow: /

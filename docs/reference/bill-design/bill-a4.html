@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Bill of Supply — SRI SAI HOME NEEDS — No. 225</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Cinzel:wght@700;800&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root { --ink:#16233F; --navy:#1E3A8A; --navy2:#2B4FB8; --soft:#EEF2FB; --line:#C9D3EA; --muted:#5A6684; }
+  body { font-family: Inter, Arial, sans-serif; color: var(--ink); background: #e9ecf2; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .sheet { width: 210mm; min-height: 297mm; margin: 0 auto; background: #fff; padding: 12mm 12mm 10mm; display: flex; flex-direction: column; }
+  .frame { border: 1.6px solid var(--navy); border-radius: 3mm; flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  .strip { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding: 2.4mm 4mm; background: var(--navy); color: #fff; font-size: 9pt; }
+  .strip .c { text-align: center; font-weight: 700; letter-spacing: .12em; }
+  .strip .r { text-align: right; }
+  .strip b { font-weight: 700; }
+
+  .head { display: grid; grid-template-columns: 22mm 1fr 22mm; align-items: center; gap: 4mm; padding: 4.5mm 5mm 3.5mm; border-bottom: 1.2px solid var(--navy); }
+  .om { width: 20mm; height: 20mm; border-radius: 50%; border: 1.4px solid var(--navy); display: grid; place-items: center; color: var(--navy); font-size: 26pt; line-height: 1; font-family: "Nirmala UI", "Noto Sans Devanagari", serif; }
+  .shop { text-align: center; }
+  .doc { display: inline-block; font-size: 10pt; font-weight: 800; letter-spacing: .22em; color: var(--navy); border: 1.2px solid var(--navy); border-radius: 20px; padding: .8mm 4mm; margin-bottom: 2mm; }
+  .shop h1 { font-family: Cinzel, "Times New Roman", serif; font-size: 26pt; letter-spacing: .04em; color: var(--navy); line-height: 1.05; }
+  .shop .tag { font-size: 9pt; letter-spacing: .28em; text-transform: uppercase; color: var(--muted); margin-top: 1.2mm; font-weight: 600; }
+  .shop .addr { font-size: 9pt; margin-top: 1.6mm; white-space: nowrap; }
+  .comp { text-align: center; font-size: 8.3pt; color: var(--navy); font-weight: 600; padding: 1.6mm 4mm; background: var(--soft); border-bottom: 1px solid var(--line); }
+
+  .meta { display: grid; grid-template-columns: 1.55fr 1fr; border-bottom: 1.2px solid var(--navy); }
+  .meta > div { padding: 3.5mm 5mm; }
+  .meta .to { border-right: 1px solid var(--line); }
+  .lbl { font-size: 7.6pt; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: 1.4mm; }
+  .to .name { font-size: 13pt; font-weight: 700; }
+  .to .line { font-size: 9.6pt; margin-top: .9mm; }
+  .kv { display: grid; grid-template-columns: 24mm 1fr; row-gap: 1.6mm; font-size: 9.8pt; }
+  .kv span:nth-child(odd) { color: var(--muted); }
+  .kv b { font-weight: 700; }
+  .no { color: #B42318; font-size: 13pt; font-weight: 800; letter-spacing: .02em; }
+
+  table { width: 100%; border-collapse: collapse; }
+  thead th { background: var(--soft); color: var(--navy); font-size: 8.4pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 2.6mm 3mm; border-bottom: 1.2px solid var(--navy); text-align: left; }
+  thead th + th { border-left: 1px solid var(--line); }
+  tbody td { padding: 2.8mm 3mm; font-size: 10pt; border-bottom: 1px solid #E3E8F4; vertical-align: top; }
+  tbody td + td { border-left: 1px solid #E3E8F4; }
+  td small { display: block; color: var(--muted); font-size: 8.4pt; margin-top: .6mm; }
+  .r { text-align: right; } .c { text-align: center; }
+  .items { flex: 1; display: flex; flex-direction: column; border-bottom: 1.2px solid var(--navy); }
+  .items table { flex: none; }
+  .filler { flex: 1; display: grid; grid-template-columns: 12mm 1fr 20mm 14mm 26mm 33mm; }
+  .filler div + div { border-left: 1px solid #E3E8F4; }
+
+  .bottom { display: grid; grid-template-columns: 1.35fr 1fr; border-bottom: 1.2px solid var(--navy); }
+  .words { padding: 3.5mm 5mm; border-right: 1px solid var(--line); }
+  .words p { font-size: 10.2pt; font-weight: 600; line-height: 1.45; }
+  .pay { margin-top: 3mm; display: flex; gap: 2mm; flex-wrap: wrap; }
+  .pay span { font-size: 8.6pt; border: 1px solid var(--line); border-radius: 10px; padding: .6mm 2.6mm; color: var(--ink); }
+  .tot { padding: 2.5mm 5mm 3mm; }
+  .tot div { display: flex; justify-content: space-between; font-size: 10pt; padding: 1.2mm 0; }
+  .tot .grand { border-top: 1.4px solid var(--navy); margin-top: 1mm; padding-top: 2mm; font-size: 13.5pt; font-weight: 800; color: var(--navy); }
+  .tot .bal { color: #B42318; font-weight: 700; }
+
+  .foot { display: grid; grid-template-columns: 1.35fr .95fr 1fr; }
+  .foot > div { padding: 3.2mm 4.5mm; }
+  .foot > div + div { border-left: 1px solid var(--line); }
+  .terms ol { padding-left: 4.2mm; font-size: 8.4pt; line-height: 1.45; }
+  .terms .jur { font-size: 8.2pt; font-weight: 600; margin-top: 1.6mm; }
+  .sig { display: flex; flex-direction: column; justify-content: space-between; text-align: center; font-size: 8.8pt; min-height: 30mm; }
+  .sig .for { font-weight: 700; color: var(--navy); }
+  .sig .line { border-top: 1px dashed #8C97B3; padding-top: 1.4mm; color: var(--muted); }
+  .thanks { text-align: center; font-size: 8.4pt; color: var(--muted); padding-top: 2.4mm; }
+  .thanks b { color: var(--navy); }
+  @media print { body { background: #fff; } .sheet { margin: 0; } }
+</style>
+</head>
+<body>
+<div class="sheet">
+  <div class="frame">
+    <div class="strip">
+      <div>Composition GSTIN: <b>37GOVPK7007G1ZF</b></div>
+      <div class="c">|| OM SAI ||</div>
+      <div class="r">Cell: <b>83416 51860 · 97014 97974</b></div>
+    </div>
+
+    <div class="head">
+      <div class="om">ॐ</div>
+      <div class="shop">
+        <div class="doc">BILL OF SUPPLY</div>
+        <h1>SRI SAI HOME NEEDS</h1>
+        <div class="tag">Furniture · Mattresses · Home Needs</div>
+        <div class="addr">D.No. 6-107/1C, Chandrampalem Junction, Madhurawada, Visakhapatnam – 530 048</div>
+      </div>
+      <div></div>
+    </div>
+    <div class="comp">Composition taxable person, not eligible to collect tax on supplies</div>
+
+    <div class="meta">
+      <div class="to">
+        <div class="lbl">Recipient details</div>
+        <div class="name">M/s Avala Satya</div>
+        <div class="line">Ph: 93928 91793 · Madhurawada, Visakhapatnam</div>
+        <div class="line">GSTIN: —</div>
+      </div>
+      <div>
+        <div class="kv">
+          <span>Sl. No.</span><span class="no">225</span>
+          <span>Date</span><b>07-10-2026</b>
+          <span>Paid by</span><b>UPI</b>
+        </div>
+      </div>
+    </div>
+
+    <div class="items">
+      <table>
+        <colgroup><col style="width:12mm"><col><col style="width:20mm"><col style="width:14mm"><col style="width:26mm"><col style="width:33mm"></colgroup>
+        <thead><tr><th class="c">Sl.</th><th>Particulars</th><th class="c">HSN</th><th class="c">Qty</th><th class="r">Rate (₹)</th><th class="r">Total (₹)</th></tr></thead>
+        <tbody>
+          <tr><td class="c">1</td><td><b>Lifestyle Orthopaedic Mattress</b><small>Queen 72 × 60 × 6 in · 10-year warranty</small></td><td class="c">9404</td><td class="c">1</td><td class="r">19,458.00</td><td class="r">19,458.00</td></tr>
+          <tr><td class="c">2</td><td><b>Memory Foam Pillow</b><small>Standard size</small></td><td class="c">9404</td><td class="c">2</td><td class="r">850.00</td><td class="r">1,700.00</td></tr>
+        </tbody>
+      </table>
+      <div class="filler"><div></div><div></div><div></div><div></div><div></div><div></div></div>
+    </div>
+
+    <div class="bottom">
+      <div class="words">
+        <div class="lbl">Invoice value in rupees</div>
+        <p>Rupees Twenty One Thousand One Hundred Fifty Eight Only</p>
+        <div class="pay"><span>Paid by UPI</span><span>Items: 3</span></div>
+      </div>
+      <div class="tot">
+        <div><span>Sub total</span><span>₹21,158.00</span></div>
+        <div><span>Discount</span><span>—</span></div>
+        <div class="grand"><span>TOTAL VALUE</span><span>₹21,158.00</span></div>
+        <div><span>Paid by</span><span>UPI</span></div>
+      </div>
+    </div>
+
+    <div class="foot">
+      <div class="terms">
+        <div class="lbl">Terms &amp; conditions</div>
+        <ol>
+          <li>Goods once sold will not be taken back or exchanged.</li>
+          <li>Our responsibility ceases once the goods leave our premises.</li>
+        </ol>
+        <div class="jur">All disputes subject to Visakhapatnam jurisdiction.</div>
+      </div>
+      <div class="sig"><div>Received the above in good order and condition</div><div class="line">Customer signature</div></div>
+      <div class="sig"><div class="for">For SRI SAI HOME NEEDS</div><div class="line">Authorised signatory</div></div>
+    </div>
+  </div>
+  <div class="thanks">Thank you for shopping with us! · Computer-generated bill · <b>SHM Billing</b></div>
+</div>
+</body>
+</html>

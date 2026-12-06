@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Design 2 · before / after</title>
+<link rel="stylesheet" href="../../app/assets/fonts.css">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:Mukta,sans-serif;background:#f4efe8;color:#2a1a1c;padding:20px 26px 40px}
+h1{font-family:'Baloo 2',sans-serif;font-size:26px;color:#7a1e2b}
+.bar{display:flex;gap:10px;margin:10px 0 16px;flex-wrap:wrap}
+.tg{border:2px solid #e4d6c6;background:#fff;border-radius:22px;padding:6px 16px;font:600 14px Mukta,sans-serif;cursor:pointer;color:#4a3a36}
+.tg.on{background:#7a1e2b;border-color:#7a1e2b;color:#fff}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.col h2{font-size:18px;margin-bottom:8px}.col h2 small{font-weight:500;color:#80706b;font-size:14px}
+.col img{width:100%;display:block;background:#fff;box-shadow:0 3px 16px rgba(0,0,0,.15);margin-bottom:12px}
+body.bw .col img{filter:grayscale(1) contrast(1.1)}
+.links a{font-size:13px;font-weight:600;text-decoration:none;color:#7a1e2b;border:1.5px solid #ead9c8;border-radius:10px;padding:4px 10px;margin-right:6px;background:#fff}
+ul{margin:6px 0 16px 18px;font-size:14.5px;line-height:1.6;color:#4a3a36}
+</style></head><body>
+<h1>Design 2 · before → after</h1>
+<ul>
+  <li>Header: neat ॐ emblem, clear <b>BILL OF SUPPLY</b> title, address on two clean lines</li>
+  <li>Bill no., date, paid by grouped in one neat block; customer on the left (M/s, Ph, GSTIN)</li>
+  <li>Cleaner table with fine lines; amounts line up perfectly</li>
+  <li>Strong total block (with item count); faint ॐ watermark; matching stripe at the bottom frames the page</li>
+</ul>
+<div class="bar"><button class="tg on" data-v="short">Short bill</button><button class="tg" data-v="long">Long bill (2 pages)</button><button class="tg" id="bw">Black &amp; white printer view</button></div>
+<div class="two" id="two"></div>
+<script>
+let v = 'short';
+function draw() {
+  const imgs = f => v === 'short' ? `<img src="out/${f}-short-p1.png">` : `<img src="out/${f}-long-p1.png"><img src="out/${f}-long-p2.png">`;
+  document.getElementById('two').innerHTML = `
+    <div class="col"><h2>Before <small>(design 2)</small></h2>${imgs('2-saffron-brand')}</div>
+    <div class="col"><h2>After <small>(design 2 Pro)</small></h2>${imgs('2-saffron-pro')}
+      <div class="links"><a href="2-saffron-pro.html" target="_blank">Open live</a><a href="2-saffron-pro.html?long=1" target="_blank">Long bill live</a><a href="out/2-saffron-pro-short.pdf" target="_blank">PDF</a><a href="out/2-saffron-pro-long.pdf" target="_blank">PDF long</a></div></div>`;
+}
+document.querySelectorAll('.tg[data-v]').forEach(b => b.onclick = () => { v = b.dataset.v; document.querySelectorAll('.tg[data-v]').forEach(x => x.classList.toggle('on', x === b)); draw(); });
+document.getElementById('bw').onclick = e => { document.body.classList.toggle('bw'); e.target.classList.toggle('on'); };
+draw();
+</script></body></html>

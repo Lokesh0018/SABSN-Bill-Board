@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SHM Billing — Saffron</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700;800&family=Mukta:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --cream:#FBF4E6; --cream2:#F6EAD3; --paper:#FFFDF8; --line:#EADCC2; --line2:#F1E6D1;
+    --maroon:#7A1F2B; --maroon-d:#5E1520; --maroon-l:#F7E3E1;
+    --saffron:#E8801E; --saffron-l:#FDEBD6; --marigold:#F2B01E; --marigold-l:#FFF3D1;
+    --ink:#2B1B17; --ink2:#5E4A42; --ink3:#8C776C;
+    --green:#2E7D4F; --green-l:#E3F2E8; --red:#B3261E; --red-l:#FBE4E1;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:1440px;height:900px;overflow:hidden}
+  body{font-family:'Mukta',system-ui,sans-serif;background:var(--cream);color:var(--ink);font-size:15px;-webkit-font-smoothing:antialiased}
+  .ic{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .num{font-variant-numeric:tabular-nums}
+  h1,h2,h3,.baloo{font-family:'Baloo 2',sans-serif}
+
+  /* top bar */
+  .top{height:76px;background:var(--maroon);color:#fff;display:flex;align-items:center;gap:18px;padding:0 24px 0 18px;position:relative}
+  .top::after{content:"";position:absolute;left:0;right:0;bottom:0;height:4px;background:linear-gradient(90deg,var(--saffron),var(--marigold),var(--saffron))}
+  .om{width:52px;height:52px;border-radius:50%;background:var(--marigold);color:var(--maroon-d);display:flex;align-items:center;justify-content:center;font-family:'Baloo 2';font-weight:800;font-size:15px;line-height:1;text-align:center;box-shadow:0 0 0 3px rgba(255,255,255,.18)}
+  .om{flex-direction:column;gap:0} .om .omc{font-family:'Mukta',sans-serif;font-size:27px;font-weight:700;line-height:.9;margin-top:2px} .om .oms{font-size:9.5px;letter-spacing:1.5px;font-weight:800;line-height:1}
+  .shop h1{font-size:23px;font-weight:800;letter-spacing:.5px;line-height:1.05}
+  .shop span{font-size:13px;color:#F3D3C9;display:block;margin-top:2px}
+  .chips{margin-left:auto;display:flex;gap:10px}
+  .tchip{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:6px 14px;min-width:150px}
+  .tchip small{display:block;font-size:12px;color:#F3D3C9;font-weight:500}
+  .tchip b{font-family:'Baloo 2';font-size:19px;font-weight:700;line-height:1.1}
+  .tchip.due b{color:#FFD58A}
+  .user{display:flex;align-items:center;gap:10px;padding-left:8px}
+  .user .av{width:42px;height:42px;border-radius:50%;background:var(--paper);color:var(--maroon);font-weight:700;display:grid;place-items:center;font-size:15px}
+  .user b{display:block;font-size:15px} .user span{font-size:12.5px;color:#F3D3C9}
+
+  /* layout */
+  .wrap{display:flex;height:824px}
+  .menu{width:104px;background:var(--paper);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:14px 0;gap:6px}
+  .menu a{width:86px;height:80px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--ink2);text-decoration:none;font-weight:600;font-size:13.5px}
+  .menu a .ic{width:27px;height:27px}
+  .menu a.on{background:var(--maroon);color:#fff;box-shadow:0 6px 14px rgba(122,31,43,.25)}
+  .menu a.new{background:var(--saffron-l);color:var(--maroon)}
+  .menu .sp{flex:1}
+
+  .main{flex:1;min-width:0;padding:20px 22px;display:flex;flex-direction:column;gap:14px}
+  .bar{display:flex;gap:12px}
+  .search{flex:1;height:56px;background:var(--paper);border:2px solid var(--line);border-radius:16px;display:flex;align-items:center;gap:12px;padding:0 16px;color:var(--ink3);font-size:17px}
+  .search b{color:var(--ink2);font-weight:500}
+  .scan{height:56px;padding:0 22px;border-radius:16px;background:var(--maroon);color:#fff;display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px}
+  .addp{height:56px;padding:0 18px;border-radius:16px;background:var(--paper);border:2px dashed var(--saffron);color:var(--maroon);display:flex;align-items:center;gap:8px;font-weight:700;font-size:16px}
+  .cats{display:flex;gap:7px}
+  .cat{height:46px;padding:0 12px;border-radius:23px;background:var(--paper);border:1.5px solid var(--line);display:flex;align-items:center;gap:6px;font-weight:600;font-size:15px;color:var(--ink2);white-space:nowrap}
+  .cat small{background:var(--cream2);border-radius:10px;padding:0 6px;font-size:12px;color:var(--ink3)}
+  .cat.on{background:var(--saffron);border-color:var(--saffron);color:#fff}
+  .cat.on small{background:rgba(255,255,255,.25);color:#fff}
+
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;gap:16px;flex:1;min-height:0}
+  .tile{background:var(--paper);border:1.5px solid var(--line);border-radius:20px;overflow:hidden;display:flex;flex-direction:column;position:relative}
+  .tile.in{border:2.5px solid var(--saffron);box-shadow:0 8px 20px rgba(232,128,30,.18)}
+  .tile .ph{flex:1;min-height:0;background:#eee center/cover}
+  .tile .badge{position:absolute;top:12px;left:12px;background:var(--marigold);color:var(--maroon-d);font-weight:700;font-size:12.5px;border-radius:9px;padding:3px 10px}
+  .tile .inb{position:absolute;top:12px;right:12px;background:var(--maroon);color:#fff;font-weight:700;font-size:13px;border-radius:9px;padding:3px 10px;display:flex;align-items:center;gap:4px}
+  .tile .inb .ic{width:15px;height:15px;stroke-width:2.6}
+  .tile .bd{padding:11px 15px 13px;display:flex;align-items:center;gap:10px}
+  .tile .tx{flex:1;min-width:0}
+  .tile h3{font-size:17.5px;font-weight:700;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tile .sub{font-size:13.5px;color:var(--ink3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tile .pr{font-family:'Baloo 2';font-size:21px;font-weight:700;color:var(--maroon);line-height:1.2}
+  .plus{width:52px;height:52px;border-radius:16px;background:var(--saffron);color:#fff;display:grid;place-items:center;flex:none}
+  .plus .ic{width:28px;height:28px;stroke-width:2.6}
+  .tile.in .plus{background:var(--maroon)}
+
+  /* bill */
+  .bill{width:470px;background:var(--paper);border-left:1px solid var(--line);display:flex;flex-direction:column}
+  .bh{padding:16px 22px 12px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px dashed var(--line)}
+  .bh h2{font-size:21px;font-weight:800;color:var(--maroon);line-height:1}
+  .bh .kind{font-size:12.5px;font-weight:700;letter-spacing:1.4px;color:var(--saffron);margin-bottom:3px}
+  .bh .no{text-align:right;font-size:13.5px;color:var(--ink3)}
+  .bh .no b{display:block;font-family:'Baloo 2';font-size:22px;color:var(--ink);line-height:1.1}
+  .sec{padding:12px 22px}
+  .cust{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .fld{border:1.5px solid var(--line);border-radius:12px;padding:5px 12px 6px;background:#fff}
+  .fld small{display:block;font-size:11.5px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.5px}
+  .fld b{font-size:16px;font-weight:600}
+  .fld.opt b{color:var(--ink3);font-weight:500}
+  .fld.wide{grid-column:1/-1}
+  .items{border:1.5px solid var(--line);border-radius:14px;overflow:hidden}
+  table{width:100%;border-collapse:collapse}
+  th{background:var(--cream2);font-size:12px;font-weight:700;color:var(--ink2);text-transform:uppercase;letter-spacing:.4px;padding:7px 8px;text-align:left}
+  td{padding:9px 8px;border-top:1px solid var(--line2);font-size:15px;vertical-align:middle}
+  td.r,th.r{text-align:right}
+  td.c,th.c{text-align:center}
+  td b{display:block;font-weight:600;line-height:1.2}
+  td small{font-size:12.5px;color:var(--ink3)}
+  .qty{display:inline-flex;align-items:center;border:1.5px solid var(--line);border-radius:10px;overflow:hidden;height:32px}
+  .qty span{width:28px;text-align:center;font-weight:700;color:var(--maroon);font-size:17px}
+  .qty em{font-style:normal;width:28px;text-align:center;font-weight:700;border-left:1.5px solid var(--line);border-right:1.5px solid var(--line);line-height:29px}
+  .addrow{padding:8px 10px;border-top:1px dashed var(--line);color:var(--saffron);font-weight:700;font-size:14.5px;display:flex;align-items:center;gap:6px}
+  .addrow .ic{width:18px;height:18px}
+  .tot{display:flex;align-items:center;justify-content:space-between;background:var(--maroon);color:#fff;border-radius:16px;padding:12px 18px}
+  .tot small{display:block;font-size:13px;color:#F3D3C9}
+  .tot .words{font-size:12.5px;color:#F3D3C9;max-width:220px;line-height:1.25}
+  .tot b{font-family:'Baloo 2';font-size:34px;font-weight:800;line-height:1}
+  .pay{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  .pbox{border-radius:14px;padding:8px 14px;border:1.5px solid var(--line);background:#fff}
+  .pbox small{display:block;font-size:12.5px;color:var(--ink3);font-weight:600}
+  .pbox b{font-family:'Baloo 2';font-size:22px;font-weight:700;line-height:1.15}
+  .pbox.bal{background:var(--red-l);border-color:#F2C6C0}
+  .pbox.bal b{color:var(--red)}
+  .modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+  .mode{height:44px;border-radius:12px;border:1.5px solid var(--line);background:#fff;display:flex;align-items:center;justify-content:center;gap:7px;font-weight:700;font-size:15.5px;color:var(--ink2)}
+  .mode .ic{width:20px;height:20px}
+  .mode.on{border:2px solid var(--maroon);background:var(--maroon-l);color:var(--maroon)}
+  .duerow{display:flex;align-items:center;gap:10px;margin-top:10px;padding:9px 14px;border-radius:12px;background:var(--marigold-l);font-size:14.5px;color:var(--ink2)} .duerow b{font-weight:700;color:var(--ink)} .duerow em{margin-left:auto;font-style:normal;font-weight:700;color:var(--saffron)}
+  .save{margin:auto 22px 18px;height:66px;border-radius:18px;background:linear-gradient(180deg,#F08C2A,#DE7414);color:#fff;display:flex;align-items:center;justify-content:center;gap:12px;font-family:'Baloo 2';font-weight:800;font-size:23px;box-shadow:0 8px 20px rgba(222,116,20,.35)}
+  .save .ic{width:28px;height:28px}
+  .save small{font-family:'Mukta';font-weight:600;font-size:13px;background:rgba(255,255,255,.22);border-radius:7px;padding:1px 8px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-5h4v5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-bill" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6M9 16h3"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M17 9v6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+    <symbol id="i-printer" viewBox="0 0 24 24"><path d="M7 9V3h10v6M7 18H4v-7h16v7h-3"/><path d="M7 14h10v7H7z"/></symbol>
+    <symbol id="i-cash" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/></symbol>
+    <symbol id="i-upi" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10 18h4"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/></symbol>
+    <symbol id="i-om" viewBox="0 0 64 64"><path fill="currentColor" stroke="none" d="M20 14c6-4 15-3 17 4 2 6-3 10-8 11 7 1 12 6 11 13-1 8-10 11-17 8-6-3-8-9-6-13l4 2c-1 3 1 7 5 8 5 1 9-2 9-6 0-5-5-8-11-7l-2 .3-.6-4 2-.2c5-1 9-3 8-7-1-4-7-5-11-2l-3-3zm26 8c4 0 8 3 8 9 0 7-5 13-11 13-2 0-4-1-5-2l3-3c1 1 2 1 3 1 3 0 6-4 6-9 0-3-2-5-4-5-1 0-2 1-3 2l-3-2c2-3 4-4 6-4zM45 6c4 0 7 2 9 5l-3 2c-2-2-4-3-6-3-2 0-4 1-5 2l-3-2c2-3 5-4 8-4zm2 10a3 3 0 1 1 0 .1z"/></symbol>
+  </defs>
+</svg>
+
+<header class="top">
+  <div class="om" title="Om Sai"><span class="omc">ॐ</span><span class="oms">SAI</span></div>
+  <div class="shop"><h1>SRI SAI HOME NEEDS</h1><span>Om Sai · Chandrampalem Junction, Madhurawada · SHM Billing</span></div>
+  <div class="chips">
+    <div class="tchip"><small>Today's sales · 7 bills</small><b class="num">₹1,84,300</b></div>
+    <div class="tchip"><small>Collected today</small><b class="num">₹1,52,000</b></div>
+    <div class="tchip due"><small>To collect · 9 customers</small><b class="num">₹86,400</b></div>
+  </div>
+  <div class="user"><div class="av">SR</div><div><b>Owner</b><span>Counter 1</span></div></div>
+</header>
+
+<div class="wrap">
+  <nav class="menu">
+    <a href="#"><svg class="ic"><use href="#i-home"/></svg>Home</a>
+    <a href="#" class="on"><svg class="ic"><use href="#i-plus"/></svg>New Bill</a>
+    <a href="#"><svg class="ic"><use href="#i-bill"/></svg>Bills</a>
+    <a href="#"><svg class="ic"><use href="#i-box"/></svg>Products</a>
+    <a href="#"><svg class="ic"><use href="#i-users"/></svg>Customers</a>
+    <a href="#"><svg class="ic"><use href="#i-chart"/></svg>Reports</a>
+    <span class="sp"></span>
+    <a href="#"><svg class="ic"><use href="#i-gear"/></svg>Settings</a>
+  </nav>
+
+  <main class="main">
+    <div class="bar">
+      <div class="search"><svg class="ic"><use href="#i-search"/></svg><span>Search product… <b>mattress, cot, sofa</b></span></div>
+      <div class="scan"><svg class="ic"><use href="#i-scan"/></svg>Scan</div>
+      <div class="addp"><svg class="ic"><use href="#i-plus"/></svg>New product</div>
+    </div>
+    <div class="cats">
+      <span class="cat on">All <small>146</small></span>
+      <span class="cat">Mattresses <small>28</small></span>
+      <span class="cat">Beds &amp; Cots <small>24</small></span>
+      <span class="cat">Sofas <small>21</small></span>
+      <span class="cat">Dining <small>12</small></span>
+      <span class="cat">Wardrobes <small>15</small></span>
+      <span class="cat">Chairs <small>31</small></span>
+    </div>
+    <div class="grid">
+      <div class="tile in">
+        <div class="ph" style="background-image:url(img/mattress-white.jpg)"></div>
+        <span class="badge">Best seller</span>
+        <span class="inb"><svg class="ic"><use href="#i-check"/></svg>In bill</span>
+        <div class="bd"><div class="tx"><h3>Lifestyle Mattress</h3><div class="sub">Queen · 72×60×6"</div><div class="pr num">₹19,458</div></div><div class="plus"><svg class="ic"><use href="#i-plus"/></svg></div></div>
+      </div>
+      <div class="tile">
+        <div class="ph" style="background-image:url(img/mattress-grey.jpg)"></div>
+        <div class="bd"><div class="tx"><h3>Mattress King</h3><div class="sub">Memory foam · 78×72×8"</div><div class="pr num">₹23,900</div></div><div class="plus"><svg class="ic"><use href="#i-plus"/></svg></div></div>
+      </div>
+      <div class="tile">
+        <div class="ph" style="background-image:url(img/bed-cot.jpg)"></div>
+        <div class="bd"><div class="tx"><h3>Teak Double Cot</h3><div class="sub">With headboard · 6×5 ft</div><div class="pr num">₹32,500</div></div><div class="plus"><svg class="ic"><use href="#i-plus"/></svg></div></div>
+      </div>
+      <div class="tile">
+        <div class="ph" style="background-image:url(img/sofa-tan.jpg)"></div>
+        <span class="badge">New</span>
+        <div class="bd"><div class="tx"><h3>3-Seater Sofa</h3><div class="sub">Tan leatherette · teak frame</div><div class="pr num">₹38,500</div></div><div class="plus"><svg class="ic"><use href="#i-plus"/></svg></div></div>
+      </div>
+      <div class="tile">
+        <div class="ph" style="background-image:url(img/dining.jpg)"></div>
+        <div class="bd"><div class="tx"><h3>6-Seater Dining</h3><div class="sub">Sheesham · cushioned chairs</div><div class="pr num">₹52,000</div></div><div class="plus"><svg class="ic"><use href="#i-plus"/></svg></div></div>
+      </div>
+      <div class="tile">
+        <div class="ph" style="background-image:url(img/wardrobe.jpg)"></div>
+        <div class="bd"><div class="tx"><h3>Wardrobe 3-door</h3><div class="sub">Engineered wood · mirror</div><div class="pr num">₹27,500</div></div><div class="plus"><svg class="ic"><use href="#i-plus"/></svg></div></div>
+      </div>
+    </div>
+  </main>
+
+  <aside class="bill">
+    <div class="bh">
+      <div><div class="kind">BILL OF SUPPLY</div><h2>New Bill</h2></div>
+      <div class="no">Sl.No.<b class="num">225</b>07 Oct 2026</div>
+    </div>
+    <div class="sec">
+      <div class="cust">
+        <div class="fld"><small>M/s (Customer)</small><b>Avala Satya</b></div>
+        <div class="fld"><small>Phone</small><b class="num">93928 91793</b></div>
+        <div class="fld opt"><small>GSTIN (optional)</small><b>—</b></div>
+        <div class="fld"><small>Vehicle No.</small><b>AP 31 TX 4521</b></div>
+      </div>
+    </div>
+    <div class="sec" style="padding-top:2px">
+      <div class="items">
+        <table>
+          <thead><tr><th>Particulars</th><th>HSN</th><th class="c">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead>
+          <tbody>
+            <tr><td><b>Lifestyle Mattress</b><small>Queen · 72×60×6"</small></td><td>9404</td><td class="c"><span class="qty"><span>−</span><em>1</em><span>+</span></span></td><td class="r num">19,458</td><td class="r num"><b>19,458</b></td></tr>
+            <tr><td><b>Pillow</b><small>Memory foam</small></td><td>9404</td><td class="c"><span class="qty"><span>−</span><em>2</em><span>+</span></span></td><td class="r num">850</td><td class="r num"><b>1,700</b></td></tr>
+          </tbody>
+        </table>
+        <div class="addrow"><svg class="ic"><use href="#i-plus"/></svg>Add item without product (type name &amp; price)</div>
+      </div>
+    </div>
+    <div class="sec" style="padding-top:2px">
+      <div class="tot"><div><small>Total value · 3 pieces</small><div class="words">Twenty One Thousand One Hundred Fifty Eight Rupees Only</div></div><b class="num">₹21,158</b></div>
+      <div class="pay">
+        <div class="pbox"><small>Paid now</small><b class="num">₹15,000</b></div>
+        <div class="pbox bal"><small>Balance</small><b class="num">₹6,158</b></div>
+      </div>
+      <div class="modes">
+        <span class="mode"><svg class="ic"><use href="#i-cash"/></svg>Cash</span>
+        <span class="mode on"><svg class="ic"><use href="#i-upi"/></svg>UPI</span>
+        <span class="mode"><svg class="ic"><use href="#i-card"/></svg>Card</span>
+      </div>
+      <div class="duerow"><span>Balance to be paid on</span><b>12 Oct 2026</b><em>Change</em></div>
+    </div>
+    <div class="save"><svg class="ic"><use href="#i-printer"/></svg>Save &amp; Print<small>F12</small></div>
+  </aside>
+</div>
+</body>
+</html>

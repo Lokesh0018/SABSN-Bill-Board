@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SHM Billing — Fresh Sage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#F6F6F1; --card:#FFFFFF; --ink:#1F2A24; --ink2:#55615A; --ink3:#87918B;
+    --line:#E4E6DE; --line2:#EEF0E9;
+    --sage:#5B7D66; --sage-d:#3E5C48; --sage-l:#E5EEE6; --sage-xl:#F1F6F1;
+    --clay:#C4876A; --clay-d:#A56A4F; --clay-l:#F6E8DF;
+    --red:#B4483A; --red-l:#FBEAE6;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{width:1440px;height:900px;overflow:hidden}
+  body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;background:var(--bg);color:var(--ink);display:flex;font-size:14px;-webkit-font-smoothing:antialiased}
+  .ic{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .num{font-variant-numeric:tabular-nums}
+
+  /* rail */
+  .rail{width:92px;background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;padding:18px 0 16px}
+  .logo{width:48px;height:48px;border-radius:16px;background:var(--sage);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px;letter-spacing:.02em;margin-bottom:22px}
+  .nav{display:flex;flex-direction:column;gap:6px;flex:1;align-items:center}
+  .nav a{width:72px;padding:9px 0 8px;border-radius:16px;display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--ink3);text-decoration:none;font-size:11.5px;font-weight:600}
+  .nav a.on{background:var(--sage-l);color:var(--sage-d)}
+  .nav a.on .ic{color:var(--sage)}
+  .rail .me{width:42px;height:42px;border-radius:50%;background:var(--clay-l);color:var(--clay-d);font-weight:700;display:grid;place-items:center;font-size:14px}
+  .rail .me-l{font-size:11px;color:var(--ink3);margin-top:5px;font-weight:600}
+
+  /* main */
+  .main{flex:1;display:flex;flex-direction:column;min-width:0;position:relative}
+  .top{display:flex;align-items:center;gap:16px;padding:22px 34px 0}
+  .top h1{font-size:26px;font-weight:800;letter-spacing:-.02em}
+  .top .meta{font-size:14px;color:var(--ink2);font-weight:500}
+  .top .meta b{color:var(--sage-d)}
+  .sp{flex:1}
+  .shop{display:flex;align-items:center;gap:10px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 16px 6px 6px}
+  .shop .om{width:32px;height:32px;border-radius:50%;background:var(--clay-l);color:var(--clay-d);display:grid;place-items:center;font-weight:800;font-size:13px}
+  .shop b{font-size:13.5px;display:block}
+  .shop span{font-size:11.5px;color:var(--ink3)}
+  .today{display:flex;gap:8px}
+  .today div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:7px 14px}
+  .today small{display:block;font-size:11px;color:var(--ink3);font-weight:600}
+  .today b{font-size:15px}
+
+  /* stepper */
+  .steps{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px;padding:20px 34px 0}
+  .st{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:14px 18px;position:relative}
+  .st .n{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:15px;background:var(--line2);color:var(--ink3);flex:none}
+  .st b{display:block;font-size:15px}
+  .st span{font-size:13px;color:var(--ink3)}
+  .st.done .n{background:var(--sage);color:#fff}
+  .st.done span{color:var(--ink2)}
+  .st.on{border:2px solid var(--sage);background:var(--sage-xl);box-shadow:0 8px 24px rgba(91,125,102,.14)}
+  .st.on .n{background:var(--sage-d);color:#fff}
+  .st .edit{margin-left:auto;font-size:13px;font-weight:700;color:var(--sage)}
+  .st .tag{margin-left:auto;font-size:12px;font-weight:700;color:var(--sage-d);background:#fff;border:1px solid var(--sage-l);border-radius:999px;padding:4px 10px}
+
+  /* content */
+  .content{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:18px 34px 0;min-height:0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:20px}
+  .itemsCard{display:flex;flex-direction:column;padding:20px 22px;min-height:0}
+  .scan{display:flex;gap:10px}
+  .sbox{flex:1;height:58px;border-radius:18px;border:2px solid var(--sage);background:#fff;display:flex;align-items:center;gap:12px;padding:0 18px;box-shadow:0 0 0 5px rgba(91,125,102,.10)}
+  .sbox .ic{color:var(--sage)}
+  .sbox span{flex:1;font-size:16px;color:var(--ink3)}
+  .sbox kbd{font:700 11px 'Plus Jakarta Sans';color:var(--ink3);background:var(--sage-xl);border:1px solid var(--line);border-radius:8px;padding:3px 8px}
+  .scanbtn{height:58px;padding:0 22px;border-radius:18px;background:var(--clay);color:#fff;display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px}
+  .picks{display:flex;gap:10px;margin:14px 0 6px;align-items:center}
+  .picks .lbl{font-size:12.5px;font-weight:700;color:var(--ink3);margin-right:2px;white-space:nowrap}
+  .pick{display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:14px;padding:5px 12px 5px 5px;background:#fff;white-space:nowrap}
+  .pick img{width:34px;height:34px;border-radius:10px;object-fit:cover}
+  .pick b{font-size:13px;display:block;font-weight:600}
+  .pick span{font-size:12px;color:var(--ink3)}
+
+  .ihead{display:grid;grid-template-columns:minmax(0,1fr) 110px 170px 120px 40px;gap:14px;padding:14px 6px 8px;font-size:12px;font-weight:700;color:var(--ink3);text-transform:uppercase;letter-spacing:.05em;border-bottom:1px solid var(--line2)}
+  .items{display:flex;flex-direction:column;gap:10px;padding-top:12px;overflow:hidden}
+  .it{display:grid;grid-template-columns:minmax(0,1fr) 110px 170px 120px 40px;gap:14px;align-items:center;background:var(--sage-xl);border:1px solid var(--line2);border-radius:18px;padding:10px 12px 10px 10px}
+  .it .pr{display:flex;align-items:center;gap:14px;min-width:0}
+  .it img{width:64px;height:64px;border-radius:14px;object-fit:cover;flex:none}
+  .it .noimg{width:64px;height:64px;border-radius:14px;flex:none;background:var(--clay-l);color:var(--clay-d);display:grid;place-items:center}
+  .it b{font-size:15.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .it .sub{font-size:13px;color:var(--ink2);margin-top:3px}
+  .it .sub em{font-style:normal;background:#fff;border:1px solid var(--line);border-radius:7px;padding:1px 7px;font-size:12px;color:var(--ink2);margin-right:6px}
+  .rate{font-size:15px;font-weight:600;color:var(--ink2)}
+  .qty{display:flex;align-items:center;background:#fff;border:1px solid var(--line);border-radius:16px;height:52px;width:160px;overflow:hidden}
+  .qty button{all:unset;width:52px;height:52px;display:grid;place-items:center;color:var(--sage-d);font-size:24px;font-weight:600;cursor:pointer}
+  .qty button.plus{background:var(--sage);color:#fff}
+  .qty em{font-style:normal;flex:1;text-align:center;font-size:19px;font-weight:800}
+  .amt{font-size:17px;font-weight:800;text-align:right}
+  .rm{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;color:var(--ink3);background:#fff;border:1px solid var(--line)}
+  .rm .ic{width:18px;height:18px}
+  .addrow{display:flex;align-items:center;justify-content:center;gap:8px;height:52px;border:2px dashed #CFD8CF;border-radius:18px;color:var(--sage-d);font-weight:700;font-size:14px}
+
+  /* side */
+  .side{display:flex;flex-direction:column;gap:16px;min-height:0}
+  .cust{padding:18px 20px}
+  .ch{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+  .ch h3{font-size:13px;font-weight:700;color:var(--ink3);text-transform:uppercase;letter-spacing:.05em}
+  .ch a{font-size:13px;font-weight:700;color:var(--sage)}
+  .who{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+  .who .av{width:46px;height:46px;border-radius:50%;background:var(--sage-l);color:var(--sage-d);display:grid;place-items:center;font-weight:800}
+  .who b{font-size:16px;display:block}
+  .who span{font-size:13.5px;color:var(--ink2)}
+  .f{margin-top:10px}
+  .f label{display:block;font-size:12px;font-weight:700;color:var(--ink3);margin-bottom:5px}
+  .f .in{height:42px;border:1px solid var(--line);border-radius:12px;padding:0 13px;display:flex;align-items:center;font-size:14px;background:var(--bg)}
+  .f .in.ph{color:var(--ink3)}
+  .paper{padding:16px 18px;flex:1;display:flex;flex-direction:column;min-height:0;background:linear-gradient(180deg,#fff, #FDFDFB)}
+  .paper .pt{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .paper .pt h3{font-size:13px;font-weight:700;color:var(--ink3);text-transform:uppercase;letter-spacing:.05em}
+  .bos{border:1px solid #D9DED6;border-radius:14px;padding:12px 14px;font-size:11.5px;color:var(--ink2);flex:1}
+  .bos .hd{text-align:center;border-bottom:1px solid var(--line);padding-bottom:8px;margin-bottom:8px}
+  .bos .hd small{display:block;font-size:10px;letter-spacing:.12em;color:var(--clay-d);font-weight:700}
+  .bos .hd b{display:block;font-size:14px;color:var(--ink);letter-spacing:.03em;margin:2px 0}
+  .bos .hd span{font-size:10px}
+  .bos .row{display:flex;justify-content:space-between;padding:3px 0}
+  .bos .row b{color:var(--ink)}
+  .bos .ln{border-top:1px dashed var(--line);margin:6px 0}
+  .bos .tot{display:flex;justify-content:space-between;font-weight:800;color:var(--ink);font-size:13px;padding-top:4px}
+  .bos .note{font-size:9.5px;color:var(--ink3);margin-top:8px;text-align:center;font-style:italic}
+
+  /* bottom bar */
+  .bar{margin:16px 34px 22px;background:var(--card);border:1px solid var(--line);border-radius:24px;padding:14px 16px 14px 24px;display:flex;align-items:center;gap:22px;box-shadow:0 14px 34px rgba(31,42,36,.08)}
+  .bk small{display:block;font-size:12px;font-weight:700;color:var(--ink3);text-transform:uppercase;letter-spacing:.04em}
+  .bk b{font-size:24px;font-weight:800;letter-spacing:-.01em}
+  .bk.total b{font-size:30px}
+  .sep{width:1px;height:46px;background:var(--line)}
+  .paid{display:flex;flex-direction:column}
+  .paid .pin{display:flex;align-items:center;height:44px;border:2px solid var(--sage);border-radius:14px;padding:0 14px;min-width:150px;font-size:20px;font-weight:800;margin-top:3px}
+  .paid .pin span{color:var(--ink3);margin-right:4px;font-weight:600}
+  .modes{display:flex;gap:6px;margin-top:3px}
+  .modes span{height:44px;padding:0 16px;border-radius:14px;border:1px solid var(--line);display:flex;align-items:center;gap:7px;font-weight:700;font-size:14px;color:var(--ink2)}
+  .modes span.on{background:var(--sage-d);border-color:var(--sage-d);color:#fff}
+  .bk.bal b{color:var(--red)}
+  .bal .chip{display:inline-block;font-size:11.5px;font-weight:700;color:var(--red);background:var(--red-l);border-radius:999px;padding:2px 9px;margin-left:6px;vertical-align:4px}
+  .save{height:68px;padding:0 30px;border-radius:20px;background:var(--sage-d);color:#fff;display:flex;align-items:center;gap:12px;font-size:18px;font-weight:800;box-shadow:0 10px 24px rgba(62,92,72,.32)}
+  .save .ic{width:24px;height:24px}
+  .save kbd{font:700 11px 'Plus Jakarta Sans';background:rgba(255,255,255,.18);border-radius:7px;padding:3px 7px}
+  .hold{height:68px;padding:0 18px;border-radius:20px;border:1px solid var(--line);display:flex;align-items:center;gap:8px;font-weight:700;color:var(--ink2);font-size:14px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-bill" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 8V5h3M17 5h3v3M20 16v3h-3M7 19H4v-3M8 9v6M11 9v6M14 9v6M17 9v6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-printer" viewBox="0 0 24 24"><path d="M7 9V3h10v6M7 18H4v-7h16v7h-3"/><path d="M7 14h10v7H7z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14M15 5v14"/></symbol>
+    <symbol id="i-pillow" viewBox="0 0 24 24"><path d="M4 8c0-2 2-3 4-3h8c2 0 4 1 4 3v8c0 2-2 3-4 3H8c-2 0-4-1-4-3z"/><path d="M8 9c2 1 6 1 8 0"/></symbol>
+  </defs>
+</svg>
+
+<aside class="rail">
+  <div class="logo">SHM</div>
+  <nav class="nav">
+    <a href="#"><svg class="ic"><use href="#i-home"/></svg>Home</a>
+    <a href="#" class="on"><svg class="ic"><use href="#i-plus"/></svg>New Bill</a>
+    <a href="#"><svg class="ic"><use href="#i-bill"/></svg>Bills</a>
+    <a href="#"><svg class="ic"><use href="#i-box"/></svg>Products</a>
+    <a href="#"><svg class="ic"><use href="#i-users"/></svg>Customers</a>
+    <a href="#"><svg class="ic"><use href="#i-chart"/></svg>Reports</a>
+    <a href="#"><svg class="ic"><use href="#i-gear"/></svg>Settings</a>
+  </nav>
+  <div class="me">OW</div>
+  <div class="me-l">Owner</div>
+</aside>
+
+<main class="main">
+  <div class="top">
+    <h1>New Bill</h1>
+    <span class="meta">Bill of Supply · Sl.No. <b>225</b> · 7 Oct 2026</span>
+    <span class="sp"></span>
+    <div class="today">
+      <div><small>Today's sales</small><b class="num">₹1,84,300</b></div>
+      <div><small>To collect</small><b class="num" style="color:var(--red)">₹86,400</b></div>
+    </div>
+    <div class="shop"><div class="om">ॐ</div><div><b>Sri Sai Home Needs</b><span>Madhurawada, Vizag</span></div></div>
+  </div>
+
+  <div class="steps">
+    <div class="st done"><div class="n"><svg class="ic" style="width:18px;height:18px;stroke-width:2.6"><use href="#i-check"/></svg></div><div><b>1 · Customer</b><span>Avala Satya · 93928 91793</span></div><span class="edit">Change</span></div>
+    <div class="st on"><div class="n">2</div><div><b>2 · Items</b><span>Search, scan or tap a product</span></div><span class="tag">3 pieces added</span></div>
+    <div class="st"><div class="n">3</div><div><b>3 · Payment</b><span>Cash, UPI or Card · then print</span></div></div>
+  </div>
+
+  <div class="content">
+    <section class="card itemsCard">
+      <div class="scan">
+        <div class="sbox"><svg class="ic"><use href="#i-search"/></svg><span>Type product name or scan barcode…</span><kbd>F2</kbd></div>
+        <div class="scanbtn"><svg class="ic"><use href="#i-scan"/></svg>Scan</div>
+      </div>
+      <div class="picks">
+        <span class="lbl">Quick picks</span>
+        <div class="pick"><img src="img/mattress-grey.jpg" alt=""><div><b>Mattress King</b><span>₹23,900</span></div></div>
+        <div class="pick"><img src="img/bed-cot.jpg" alt=""><div><b>Teak Double Cot</b><span>₹32,500</span></div></div>
+        <div class="pick"><img src="img/sofa-tan.jpg" alt=""><div><b>3-Seater Sofa</b><span>₹38,500</span></div></div>
+        <div class="pick"><img src="img/wardrobe.jpg" alt=""><div><b>Wardrobe 3-door</b><span>₹27,500</span></div></div>
+      </div>
+      <div class="ihead"><span>Particulars</span><span>Rate</span><span>Qty</span><span style="text-align:right">Amount</span><span></span></div>
+      <div class="items">
+        <div class="it">
+          <div class="pr"><img src="img/mattress-white.jpg" alt=""><div style="min-width:0"><b>Lifestyle Orthopaedic Mattress</b><div class="sub"><em>HSN 9404</em>Queen · 72×60×6"</div></div></div>
+          <span class="rate num">₹19,458</span>
+          <div class="qty"><button>−</button><em>1</em><button class="plus">+</button></div>
+          <span class="amt num">₹19,458</span>
+          <span class="rm"><svg class="ic"><use href="#i-x"/></svg></span>
+        </div>
+        <div class="it">
+          <div class="pr"><div class="noimg"><svg class="ic" style="width:30px;height:30px"><use href="#i-pillow"/></svg></div><div style="min-width:0"><b>Pillow (Memory foam)</b><div class="sub"><em>HSN 9404</em>Standard size</div></div></div>
+          <span class="rate num">₹850</span>
+          <div class="qty"><button>−</button><em>2</em><button class="plus">+</button></div>
+          <span class="amt num">₹1,700</span>
+          <span class="rm"><svg class="ic"><use href="#i-x"/></svg></span>
+        </div>
+        <div class="addrow"><svg class="ic" style="width:18px;height:18px"><use href="#i-plus"/></svg>Add another item (not in products? type it here)</div>
+      </div>
+      <div style="margin-top:auto;display:flex;align-items:center;gap:14px;background:var(--clay-l);border-radius:16px;padding:12px 16px">
+        <div style="width:38px;height:38px;border-radius:12px;background:#fff;color:var(--clay-d);display:grid;place-items:center;flex:none"><svg class="ic" style="width:20px;height:20px"><use href="#i-box"/></svg></div>
+        <div style="font-size:13.5px;color:#6B4A39;line-height:1.45"><b style="color:#5A3A2A">Saved once, used for life.</b> Any new item you type here is saved to Products automatically — next time just search or scan it. <span style="font-weight:700;color:var(--clay-d)">146 products saved</span></div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card cust">
+        <div class="ch"><h3>Customer</h3><a href="#">Edit</a></div>
+        <div class="who"><div class="av">AS</div><div><b>Avala Satya</b><span>93928 91793</span></div></div>
+        <div class="f"><label>Vehicle No.</label><div class="in">AP 31 TX 4521</div></div>
+        <div class="f"><label>GSTIN (optional)</label><div class="in ph">For business customers</div></div>
+      </section>
+      <section class="card paper">
+        <div class="pt"><h3>Bill preview</h3><a href="#" style="font-size:13px;font-weight:700;color:var(--sage)">Full view</a></div>
+        <div class="bos">
+          <div class="hd"><small>OM SAI · BILL OF SUPPLY</small><b>SRI SAI HOME NEEDS</b><span>Composition GSTIN 37GOVPK7007G1ZF</span></div>
+          <div class="row"><span>Sl.No. 225</span><span>07-10-2026</span></div>
+          <div class="row"><span>M/s Avala Satya</span><span>AP 31 TX 4521</span></div>
+          <div class="ln"></div>
+          <div class="row"><span>1. Lifestyle Mattress × 1</span><b class="num">19,458</b></div>
+          <div class="row"><span>2. Pillow (Memory foam) × 2</span><b class="num">1,700</b></div>
+          <div class="ln"></div>
+          <div class="tot"><span>Total value</span><span class="num">₹21,158</span></div>
+          <div class="note">Composition taxable person, not eligible to collect tax on supplies</div>
+        </div>
+      </section>
+    </aside>
+  </div>
+
+  <div class="bar">
+    <div class="bk total"><small>Total · 3 pcs</small><b class="num">₹21,158</b></div>
+    <div class="sep"></div>
+    <div class="paid"><small style="font-size:12px;font-weight:700;color:var(--ink3);text-transform:uppercase;letter-spacing:.04em">Paid now</small><div class="pin num"><span>₹</span>15,000</div></div>
+    <div class="paid"><small style="font-size:12px;font-weight:700;color:var(--ink3);text-transform:uppercase;letter-spacing:.04em">Mode</small><div class="modes"><span>Cash</span><span class="on">UPI</span><span>Card</span></div></div>
+    <div class="sep"></div>
+    <div class="bk bal"><small>Balance</small><b class="num">₹6,158</b></div>
+    <span class="sp"></span>
+    <div class="hold"><svg class="ic" style="width:18px;height:18px"><use href="#i-pause"/></svg>Hold</div>
+    <div class="save"><svg class="ic"><use href="#i-printer"/></svg>Save &amp; Print <kbd>F12</kbd></div>
+  </div>
+</main>
+</body>
+</html>

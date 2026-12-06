@@ -1,0 +1,91 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>A4 Design 2 Pro · Saffron Brand</title>
+<link rel="stylesheet" href="../../app/assets/fonts.css">
+<style>
+@page{size:A4;margin:11mm}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#d9d9d9}
+body{font-family:Inter,Arial,sans-serif;color:#2b1d1f;font-size:11.5px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:210mm;min-height:297mm;margin:8mm auto;background:#fff;padding:11mm;box-shadow:0 4px 24px rgba(0,0,0,.15);display:flex;flex-direction:column;position:relative}
+@media print{html{background:#fff}.page{width:auto;min-height:270mm;margin:0;padding:0;box-shadow:none}}
+tr{break-inside:avoid} thead{display:table-header-group} .end{break-inside:avoid}
+:root{--m:#7a1e2b;--md:#5c1520;--s:#e8821e;--sl:#fbe3c4;--cream:#fdf7ef;--mute:#80706b;--line:#eee3d7}
+
+/* header */
+.band{background:linear-gradient(120deg,var(--m) 0%,var(--md) 100%);color:#fff;border-radius:12px 12px 0 0;padding:15px 20px 14px;display:grid;grid-template-columns:auto 1fr auto;gap:16px;align-items:center}
+.emb{width:58px;height:58px;border-radius:50%;border:2px solid var(--s);display:grid;place-items:center;background:rgba(255,255,255,.06)}
+.emb span{width:46px;height:46px;border-radius:50%;background:var(--s);color:var(--md);display:grid;place-items:center;font:700 26px Mukta,serif;line-height:1}
+.band h1{font:800 29px/1 'Baloo 2',sans-serif;letter-spacing:.03em}
+.band .a{font-size:10.5px;color:#f4d9d3;margin-top:5px;line-height:1.5}
+.band .a b{color:#fff;font-weight:600}
+.doc{text-align:right;border-left:1px solid rgba(255,255,255,.22);padding-left:18px}
+.doc .t{font-size:15px;font-weight:800;letter-spacing:.14em;white-space:nowrap}
+.doc .o{font:600 11px Mukta,serif;color:var(--sl);letter-spacing:.12em;margin-top:3px}
+.stripe{height:4px;background:var(--s)}
+.comp{background:var(--cream);border:1px solid var(--line);border-top:0;border-radius:0 0 10px 10px;text-align:center;font-size:10.5px;color:var(--m);font-weight:600;padding:6px 10px;letter-spacing:.01em}
+
+/* bill details */
+.meta{display:grid;grid-template-columns:1fr 250px;gap:14px;margin:16px 0 14px}
+.lbl{font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);font-weight:700}
+.to{padding:2px 0 0 2px}
+.to .n{font-size:16px;font-weight:700;margin-top:4px;color:#1f1416}
+.to .l{color:var(--mute);margin-top:3px;line-height:1.55}
+.kv{border-left:3px solid var(--s);background:var(--cream);border-radius:0 10px 10px 0;padding:8px 14px;display:grid;grid-template-columns:auto 1fr;gap:5px 12px;align-items:baseline}
+.kv span{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute);font-weight:700}
+.kv b{text-align:right;font-size:12.5px;font-weight:700}
+.kv .no{font-size:17px;color:var(--m)}
+
+/* items */
+table{width:100%;border-collapse:collapse;position:relative;z-index:1}
+thead tr{background:var(--cream)}
+th{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:var(--m);font-weight:700;text-align:left;padding:9px 9px;border-top:1.5px solid var(--m);border-bottom:1.5px solid var(--m)}
+td{padding:9px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+td b{font-weight:600;color:#1f1416} td small{display:block;color:var(--mute);font-size:10px;margin-top:1px}
+td.am{font-weight:700;color:#1f1416}
+td.r,.sum b{font-variant-numeric:tabular-nums}
+.r{text-align:right}.c{text-align:center}
+.wm{position:absolute;left:0;right:0;top:46%;text-align:center;font:700 300px/1 Mukta,serif;color:var(--m);opacity:.035;pointer-events:none;z-index:0}
+.grow{flex:1}
+
+/* totals + footer */
+.tot{display:grid;grid-template-columns:1fr 250px;gap:14px;margin-top:14px;align-items:stretch;position:relative;z-index:1}
+.wd{background:var(--cream);border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;justify-content:center}
+.wd p{font-size:12.5px;font-weight:600;margin-top:3px;color:#1f1416}
+.sum{border-radius:10px;overflow:hidden;border:1px solid var(--line)}
+.sum .row{display:flex;justify-content:space-between;padding:6px 14px;color:var(--mute)}
+.sum .g{background:var(--m);color:#fff;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;border-left:4px solid var(--s)}
+.sum .g span{font-size:10px;letter-spacing:.16em;font-weight:700;color:var(--sl)}
+.sum .g b{font:800 24px/1 'Baloo 2',sans-serif}
+.foot{display:grid;grid-template-columns:1fr auto auto;gap:26px;align-items:end;margin-top:22px}
+.terms{font-size:9.5px;color:var(--mute);line-height:1.65}
+.terms b{color:#4a3a36}
+.sig{width:150px;text-align:center;font-size:9.5px;color:var(--mute)}
+.sig .ln{border-top:1px solid #4a3a36;padding-top:4px}
+.sig .for{font-size:9.5px;color:var(--m);font-weight:700;margin-bottom:32px}
+.base{margin-top:14px;height:4px;background:linear-gradient(90deg,var(--m) 0 70%,var(--s) 70% 100%);border-radius:2px}
+</style></head><body><div class="page" id="bill"></div>
+<script src="data.js"></script>
+<script>
+document.getElementById('bill').innerHTML = `
+<div class="band"><div class="emb"><span>ॐ</span></div>
+  <div><h1>${SHOP.name}</h1><div class="a">${SHOP.addr1},<br>${SHOP.addr2}<br>Cell <b>${SHOP.phones}</b> &nbsp;|&nbsp; Composition GSTIN <b>${SHOP.gstin}</b></div></div>
+  <div class="doc"><div class="t">BILL OF SUPPLY</div><div class="o">|| ॐ Om Sai ||</div></div></div>
+<div class="stripe"></div>
+<div class="comp">${SHOP.comp}</div>
+<div class="meta">
+  <div class="to"><div class="lbl">Billed to</div><div class="n">M/s ${h(BILL.customer.name)}</div>
+    <div class="l">Ph: ${h(BILL.customer.phone)}${BILL.customer.gstin ? '<br>GSTIN: ' + h(BILL.customer.gstin) : ''}</div></div>
+  <div class="kv"><span>Bill No.</span><b class="no">${BILL.no}</b><span>Date</span><b>${BILL.date}</b><span>Paid by</span><b>${BILL.paid}</b></div>
+</div>
+<div class="wm">ॐ</div>
+<table><thead><tr><th style="width:38px">Sl.</th><th>Particulars</th><th class="c" style="width:62px">HSN</th><th class="c" style="width:48px">Qty</th><th class="r" style="width:100px">Rate (₹)</th><th class="r" style="width:110px">Amount (₹)</th></tr></thead>
+<tbody>${rows((it, i) => `<tr><td>${i}</td><td><b>${h(it.name)}</b><small>${h(it.details)}</small></td><td class="c">${it.hsn}</td><td class="c">${it.qty}</td><td class="r">${inr(it.rate)}</td><td class="r am">${inr(it.amount)}</td></tr>`)}</tbody></table>
+<div class="grow"></div>
+<div class="end">
+  <div class="tot"><div class="wd"><div class="lbl">Amount in words</div><p>${words(BILL.total)}</p></div>
+    <div class="sum"><div class="row"><span>Items</span><span>${BILL.pcs} pcs</span></div><div class="g"><span>TOTAL</span><b>₹${inr(BILL.total)}</b></div></div></div>
+  <div class="foot"><div class="terms">${SHOP.terms.map((t, i) => `${i + 1}. ${t}`).join('<br>')}<br><b>Subject to ${SHOP.jurisdiction} jurisdiction.</b></div>
+    <div class="sig"><div class="ln">Customer signature</div></div>
+    <div class="sig"><div class="for">For ${SHOP.name}</div><div class="ln">Authorised signatory</div></div></div>
+  <div class="base"></div>
+</div>`;
+</script></body></html>

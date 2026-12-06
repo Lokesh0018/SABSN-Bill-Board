@@ -1,0 +1,62 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>A4 Design 3 · Mono Minimal</title>
+<link rel="stylesheet" href="../../app/assets/fonts.css">
+<style>
+@page{size:A4;margin:12mm}
+*{box-sizing:border-box;margin:0;padding:0}
+html{background:#d9d9d9}
+body{font-family:Inter,Arial,sans-serif;color:#111;font-size:12px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.page{width:210mm;min-height:297mm;margin:8mm auto;background:#fff;padding:16mm 15mm 13mm;box-shadow:0 4px 24px rgba(0,0,0,.15);display:flex;flex-direction:column}
+@media print{html{background:#fff}.page{width:auto;min-height:268mm;margin:0;padding:0;box-shadow:none}}
+tr{break-inside:avoid} thead{display:table-header-group} .end{break-inside:avoid}
+:root{--mute:#666;--line:#e6e6e6}
+.thick{height:5px;background:#111;margin-bottom:16px}
+.top{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:end}
+.om{font-size:10.5px;letter-spacing:.35em;color:var(--mute);margin-bottom:6px}
+h1{font-size:30px;font-weight:800;letter-spacing:-.01em;line-height:1}
+.title{text-align:right}
+.title .t{font-size:20px;font-weight:300;letter-spacing:.06em}
+.title .n{font-size:12px;color:var(--mute);margin-top:4px}
+.title .n b{color:#111;font-size:14px}
+.cols{display:grid;grid-template-columns:1.2fr 1fr .7fr;gap:24px;margin:22px 0 6px;padding:14px 0;border-top:1px solid #111;border-bottom:1px solid var(--line)}
+.lbl{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute);margin-bottom:5px}
+.cols p{line-height:1.5}
+.cols .n{font-weight:700;font-size:14px}
+.comp{font-size:10px;color:var(--mute);margin:6px 0 20px}
+table{width:100%;border-collapse:collapse}
+th{font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute);font-weight:500;text-align:left;padding:0 6px 8px;border-bottom:1px solid #111}
+td{padding:11px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td b{font-weight:600} td small{display:block;color:var(--mute);font-size:10.5px;margin-top:1px}
+.r{text-align:right}.c{text-align:center}
+.grow{flex:1}
+.tot{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:end;margin-top:18px}
+.wd{color:var(--mute);line-height:1.5}
+.big{text-align:right;border-top:3px solid #111;padding-top:8px;min-width:240px}
+.big .v{font-size:28px;font-weight:800;letter-spacing:-.01em}
+.foot{display:grid;grid-template-columns:1fr auto auto;gap:30px;align-items:end;margin-top:34px}
+.terms{font-size:9.5px;color:var(--mute);line-height:1.6}
+.sig{width:150px;text-align:center;font-size:9.5px;color:var(--mute)}
+.sig .ln{border-top:1px solid #111;padding-top:5px}
+.sig .for{font-size:9.5px;color:#111;font-weight:600;margin-bottom:28px}
+</style></head><body><div class="page" id="bill"></div>
+<script src="data.js"></script>
+<script>
+document.getElementById('bill').innerHTML = `
+<div class="thick"></div>
+<div class="top"><div><div class="om"><span style="font-family:Mukta,serif;font-size:15px;letter-spacing:0;vertical-align:-1px">ॐ</span>&nbsp; OM SAI</div><h1>${SHOP.name}</h1></div>
+  <div class="title"><div class="t">BILL OF SUPPLY</div><div class="n">No. <b>${BILL.no}</b> &nbsp; · &nbsp; ${BILL.date}</div></div></div>
+<div class="cols">
+  <div><div class="lbl">From</div><p>${SHOP.address}<br>Cell ${SHOP.phones}<br>GSTIN ${SHOP.gstin}</p></div>
+  <div><div class="lbl">Billed to</div><p><span class="n">${h(BILL.customer.name)}</span><br>${h(BILL.customer.phone)}${BILL.customer.gstin ? '<br>GSTIN ' + h(BILL.customer.gstin) : ''}</p></div>
+  <div><div class="lbl">Paid by</div><p class="n">${BILL.paid}</p></div>
+</div>
+<div class="comp">${SHOP.comp}</div>
+<table><thead><tr><th style="width:30px">#</th><th>Item</th><th class="c">HSN</th><th class="c">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead>
+<tbody>${rows((it, i) => `<tr><td>${String(i).padStart(2, '0')}</td><td><b>${h(it.name)}</b><small>${h(it.details)}</small></td><td class="c">${it.hsn}</td><td class="c">${it.qty}</td><td class="r">${inr(it.rate)}</td><td class="r">${inr(it.amount)}</td></tr>`)}</tbody></table>
+<div class="grow"></div>
+<div class="end">
+  <div class="tot"><div class="wd">${words(BILL.total)}</div><div class="big"><div class="lbl">Total (₹)</div><div class="v">${inr(BILL.total)}</div></div></div>
+  <div class="foot"><div class="terms">${SHOP.terms.join('<br>')}<br>Subject to ${SHOP.jurisdiction} jurisdiction.</div>
+    <div class="sig"><div class="ln">Customer signature</div></div>
+    <div class="sig"><div class="for">For ${SHOP.name}</div><div class="ln">Authorised signatory</div></div></div>
+</div>`;
+</script></body></html>
