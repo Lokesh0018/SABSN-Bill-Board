@@ -1,0 +1,101 @@
+@import "tailwindcss";
+@import "./fonts.css";
+@import "./documents.css";
+
+/* ---------- Design tokens · "Saffron" brand (maroon + saffron + marigold on warm neutrals) ---------- */
+@theme {
+  --font-sans: Inter, Mukta, ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Baloo 2", Inter, sans-serif;
+  --font-mono: ui-monospace, Consolas, monospace;
+
+  --color-canvas: #F6F4F1;
+  --color-surface: #FFFFFF;
+  --color-soft: #FAF8F6;
+  --color-line: #E9E4DE;
+  --color-line-soft: #F1EDE8;
+
+  --color-ink: #1E1715;
+  --color-ink-2: #4E4440;
+  --color-ink-3: #8A7F7A;
+
+  --color-brand-50: #FBF1F0;
+  --color-brand-100: #F8E6E4;
+  --color-brand-200: #EFC7C3;
+  --color-brand-300: #DE9A94;
+  --color-brand-400: #C4655F;
+  --color-brand-500: #A2383F;
+  --color-brand-600: #8E2635;
+  --color-brand-700: #7A1F2B;
+  --color-brand-800: #5A1520;
+  --color-brand-900: #3A0C14;
+
+  --color-saffron-50: #FFF8EF;
+  --color-saffron-100: #FDF0E1;
+  --color-saffron-200: #FADBB8;
+  --color-saffron-300: #F5BD80;
+  --color-saffron-400: #EF9C48;
+  --color-saffron-500: #E8801E;
+  --color-saffron-600: #D06C10;
+  --color-saffron-700: #A3520B;
+
+  --color-marigold-100: #FFF6DD;
+  --color-marigold-400: #F2B01E;
+
+  --color-ok: #1F8A55;
+  --color-ok-soft: #E6F5EC;
+  --color-danger: #C2362B;
+  --color-danger-soft: #FCEAE8;
+  --color-info: #2563B8;
+  --color-info-soft: #E8F0FB;
+  --color-warn: #B26A00;
+  --color-warn-soft: #FFF3DC;
+
+  --shadow-card: 0 1px 2px rgba(30,23,21,.04), 0 6px 20px rgba(30,23,21,.05);
+  --shadow-pop: 0 24px 64px rgba(30,23,21,.22);
+  --radius-xl: 14px;
+  --radius-2xl: 18px;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+    font-size: 14px;
+    letter-spacing: -0.005em;
+  }
+  h1, h2, h3, h4 { letter-spacing: -0.02em; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-saffron-500); outline-offset: 2px; }
+  input[type="date"] { min-height: 40px; }
+  .tnum { font-variant-numeric: tabular-nums; }
+}
+
+@layer components {
+  /* Inputs share one look everywhere */
+  .input {
+    @apply w-full h-10 rounded-xl border border-line bg-surface px-3 text-[14px] text-ink outline-none transition
+      placeholder:text-ink-3/80 focus:border-saffron-500 focus:ring-4 focus:ring-saffron-500/15
+      disabled:bg-soft disabled:text-ink-3 read-only:bg-soft;
+  }
+  textarea.input { @apply h-auto min-h-[84px] py-2 leading-relaxed; }
+  .label { @apply mb-1 block text-[12px] font-semibold text-ink-2; }
+  .card { @apply rounded-2xl border border-line bg-surface shadow-card; }
+  .scroll-thin { scrollbar-width: thin; }
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
+}
+
+/* Printing: only the document in #print-root goes to paper */
+#print-root { display: none; }
+#print-root.measure { display: block; position: absolute; left: -9999px; top: 0; }
+#print-root.measure .rcpt { width: 72mm; padding: 0; }
+@media print {
+  body { background: #fff; }
+  #root, [data-sonner-toaster] { display: none !important; }
+  #print-root { display: block; }
+  #print-root .a4 { padding: 0; transform: none !important; margin: 0 !important; }
+  #print-root.rc .rcpt { width: 72mm; padding: 0; }
+}
+
+@keyframes fade { from { opacity: 0 } to { opacity: 1 } }
