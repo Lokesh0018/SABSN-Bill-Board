@@ -1,0 +1,37 @@
+import { Outlet, ScrollRestoration } from 'react-router';
+import { WifiOff } from 'lucide-react';
+import { Sidebar } from './Sidebar';
+import { Topbar } from './Topbar';
+import { BottomNav } from './BottomNav';
+import { DialogHost } from '../DialogHost';
+import { PlanBanner } from '@/features/plan/components/PlanBanner';
+import { useOnline } from '@/hooks/useOnline';
+
+export function AppLayout() {
+  const online = useOnline();
+  return (
+    <div className="flex h-dvh overflow-hidden">
+      <Sidebar />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Topbar />
+        <PlanBanner />
+        {!online && (
+          <div className="flex items-center gap-2 bg-ink px-4 py-1.5 text-[12.5px] font-medium text-white">
+            <WifiOff className="size-3.5" /> No internet · reconnect to save the bill
+          </div>
+        )}
+        <main id="main" className="relative min-h-0 flex-1 overflow-y-auto pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
+          <Outlet />
+        </main>
+        <BottomNav />
+      </div>
+      <DialogHost />
+      <ScrollRestoration />
+    </div>
+  );
+}
+
+/** Standard page container (New Bill uses its own full-height layout) */
+export function Page({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
+  return <div className={`mx-auto flex w-full flex-col gap-4 px-4 py-5 md:px-6 md:py-6 ${wide ? 'max-w-[1400px]' : 'max-w-[1180px]'}`}>{children}</div>;
+}
