@@ -43,7 +43,7 @@ export function CustomerNameInput({ value, onChange, onPick, placeholder = 'Type
               className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-soft">
               <b className="min-w-0 flex-1 truncate text-[13.5px]">{c.name}</b>
               <span className="tnum text-[12.5px] text-ink-3">{prettyPhone(c.phone)}</span>
-              {c.due > 0 && <em className="rounded-full bg-saffron-100 px-2 py-0.5 text-[11px] font-bold not-italic text-saffron-700">owes {rs(c.due)}</em>}
+              {c.due > 0 && <em className="rounded-full bg-soil-100 px-2 py-0.5 text-[11px] font-bold not-italic text-soil-600">owes {rs(c.due)}</em>}
             </button>
           ))}
         </div>

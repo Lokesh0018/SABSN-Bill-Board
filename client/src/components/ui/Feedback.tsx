@@ -21,7 +21,7 @@ export function Notice({ tone = 'neutral', icon, children, className }: { tone?:
 }
 
 const PILL: Record<string, string> = {
-  cash: 'bg-ok-soft text-ok', upi: 'bg-info-soft text-info', later: 'bg-saffron-100 text-saffron-700',
+  cash: 'bg-ok-soft text-ok', upi: 'bg-info-soft text-info', later: 'bg-soil-100 text-soil-600',
   custom: 'bg-[#F1E8FB] text-[#6B35B5]', cancelled: 'bg-danger-soft text-danger', off: 'bg-line-soft text-ink-3',
   ok: 'bg-ok-soft text-ok', warn: 'bg-warn-soft text-warn', danger: 'bg-danger-soft text-danger', brand: 'bg-brand-50 text-brand-700',
   info: 'bg-info-soft text-info',

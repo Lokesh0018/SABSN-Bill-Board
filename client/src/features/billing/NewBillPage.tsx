@@ -72,7 +72,7 @@ export function NewBillPage() {
       {!panelOpen && (
         <div className="fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-20 flex items-center gap-3 rounded-2xl bg-brand-800 py-2.5 pl-4 pr-2.5 text-white shadow-pop md:hidden">
           <div className="min-w-0 flex-1"><b className="tnum block text-[18px] leading-tight">{rs(total)}</b><span className="text-[12px] text-white/70">{pcs ? plural(pcs, 'piece') : 'No items yet'}</span></div>
-          <button onClick={() => setPanelOpen(true)} className="h-10 rounded-xl bg-saffron-500 px-4 text-[13.5px] font-bold">View bill</button>
+          <button onClick={() => setPanelOpen(true)} className="h-10 rounded-xl bg-leaf-500 px-4 text-[13.5px] font-bold text-brand-900">View bill</button>
         </div>
       )}
     </div>

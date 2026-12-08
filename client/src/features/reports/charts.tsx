@@ -20,7 +20,7 @@ export function TrendChart({ points, label }: { points: Point[]; label: (p: Poin
     <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Sales trend">
       <defs>
         <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#E8801E" stopOpacity=".3" /><stop offset="1" stopColor="#E8801E" stopOpacity="0" />
+          <stop offset="0" stopColor="#88BB55" stopOpacity=".3" /><stop offset="1" stopColor="#88BB55" stopOpacity="0" />
         </linearGradient>
       </defs>
       {[0, 0.25, 0.5, 0.75, 1].map(f => (
@@ -30,10 +30,10 @@ export function TrendChart({ points, label }: { points: Point[]; label: (p: Poin
         </g>
       ))}
       <path d={area} fill="url(#trend-fill)" />
-      <path d={line} fill="none" stroke="#D06C10" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" />
+      <path d={line} fill="none" stroke="#0B6646" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" />
       {pts.map((p, i) => (
         <g key={i}>
-          {n <= 40 && <circle cx={p[0]} cy={p[1]} r={3.2} fill="#fff" stroke="#D06C10" strokeWidth={2} />}
+          {n <= 40 && <circle cx={p[0]} cy={p[1]} r={3.2} fill="#fff" stroke="#0B6646" strokeWidth={2} />}
           <rect x={p[0] - colW / 2} y={T} width={colW} height={H - T - B} fill="transparent">
             <title>{`${label(points[i], true)}: ${rs(points[i].t)} · ${points[i].n} bills`}</title>
           </rect>
@@ -64,7 +64,7 @@ export function Donut({ parts, center, sub }: { parts: { v: number; c: string }[
   );
 }
 
-export function Bar({ value, max, color = '#E8801E' }: { value: number; max: number; color?: string }) {
+export function Bar({ value, max, color = '#88BB55' }: { value: number; max: number; color?: string }) {
   return (
     <div className="h-2 overflow-hidden rounded-full bg-line-soft">
       <i className="block h-full rounded-full" style={{ width: `${Math.max(0, (value / Math.max(1, max)) * 100)}%`, background: color }} />

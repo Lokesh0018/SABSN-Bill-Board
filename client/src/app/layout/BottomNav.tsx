@@ -25,7 +25,7 @@ export function BottomNav() {
               <t.icon className="size-5" strokeWidth={active ? 2.2 : 1.8} />
             </span>
             {t.label}
-            {n > 0 && <b className="absolute right-[calc(50%-22px)] top-1 grid h-4 min-w-4 place-items-center rounded-full bg-saffron-500 px-1 text-[9.5px] text-white">{n > 99 ? '99+' : n}</b>}
+            {n > 0 && <b className="absolute right-[calc(50%-22px)] top-1 grid h-4 min-w-4 place-items-center rounded-full bg-leaf-500 px-1 text-[9.5px] text-brand-900">{n > 99 ? '99+' : n}</b>}
           </NavLink>
         );
       })}

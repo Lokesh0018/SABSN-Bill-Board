@@ -95,7 +95,7 @@ export function Gstr4Page() {
   return (
     <Card className="space-y-4 p-5">
       <Gstr4Form y={y} />
-      <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-saffron-50 p-4">
+      <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-leaf-50 p-4">
         <div className="min-w-[240px] flex-1">
           <small className="text-[12px] font-semibold uppercase tracking-wide text-ink-3">Balance to pay for FY {y.fy}</small>
           <b className="tnum block text-[24px] font-extrabold text-brand-700">{P2(t8.balance + t8.late_fee)}</b>

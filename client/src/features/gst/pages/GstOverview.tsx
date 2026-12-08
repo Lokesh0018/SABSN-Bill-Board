@@ -33,7 +33,7 @@ function GstBillsLink() {
 }
 
 function Row({ label, value, onClick, big }: { label: React.ReactNode; value: React.ReactNode; onClick?: () => void; big?: boolean }) {
-  const cls = cn('flex w-full items-center justify-between gap-3 px-5 py-3 text-left text-[13.5px]', onClick && 'hover:bg-soft', big && 'bg-saffron-50 text-[15px]');
+  const cls = cn('flex w-full items-center justify-between gap-3 px-5 py-3 text-left text-[13.5px]', onClick && 'hover:bg-soft', big && 'bg-leaf-50 text-[15px]');
   return onClick ? <button className={cls} onClick={onClick}><span>{label}</span><b className="tnum text-right">{value}</b></button>
     : <div className={cls}><span>{label}</span><b className="tnum text-right">{value}</b></div>;
 }
@@ -93,7 +93,7 @@ export function GstOverview() {
   return (
     <>
       {next ? (
-        <div className={cn('rounded-3xl p-6 text-white shadow-card', next.st === 'overdue' ? 'bg-gradient-to-br from-danger to-[#7c1d16]' : 'bg-gradient-to-br from-saffron-500 to-saffron-700')}>
+        <div className={cn('rounded-3xl p-6 text-white shadow-card', next.st === 'overdue' ? 'bg-gradient-to-br from-danger to-[#7c1d16]' : 'bg-gradient-to-br from-soil-600 to-soil-800')}>
           <small className="text-[12px] font-semibold uppercase tracking-wider text-white/75">{next.st === 'overdue' ? 'Late: please pay now' : 'To do now'}</small>
           <b className="mt-1 block text-[21px] font-extrabold leading-tight">{next.yearly ? `File your yearly GST return by ${niceDate(next.due)}` : `Pay ${paise2(next.tax)} GST by ${niceDate(next.due)}`}</b>
           <p className="mt-1 text-[13.5px] text-white/85">
@@ -121,7 +121,7 @@ export function GstOverview() {
           <Row label={`${a.filing ? '✅' : a.status === 'overdue' ? '🔴' : '📄'} Yearly GST return`} value={a.filing ? `filed ${niceDate(a.filing.filed_on)}` : `due ${niceDate(a.due)}`} onClick={() => navigate(`/gst/gstr4${keep}`)} />
           <div className="px-5 py-4">
             <div className="mb-2 flex flex-wrap justify-between gap-2 text-[13px]"><span>Sales this year <b className="tnum">{paise0(used)}</b></span><span className="text-ink-3">limit ₹1.5 crore</span></div>
-            <div className="h-2 overflow-hidden rounded-full bg-line-soft"><i className={cn('block h-full rounded-full', lvl === 'late' ? 'bg-danger' : lvl === 'due' ? 'bg-marigold-400' : 'bg-ok')} style={{ width: `${pct}%` }} /></div>
+            <div className="h-2 overflow-hidden rounded-full bg-line-soft"><i className={cn('block h-full rounded-full', lvl === 'late' ? 'bg-danger' : lvl === 'due' ? 'bg-soil-400' : 'bg-ok')} style={{ width: `${pct}%` }} /></div>
             {lvl !== 'ok' && <small className={cn('mt-1.5 block font-semibold', lvl === 'late' ? 'text-danger' : 'text-warn')}>{lvl === 'due' ? 'Getting close to ₹1.5 crore: talk to your CA.' : 'Near or above ₹1.5 crore: talk to your CA now.'}</small>}
           </div>
         </div>

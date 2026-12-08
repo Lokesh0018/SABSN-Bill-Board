@@ -1,8 +1,9 @@
 import type { Bill, Settings } from '@/types/api';
 import { billTitle, gstRows, gstScheme, isTaxBill } from '@/lib/gst';
 import { billNo, billPaidBy, isCustomBill, payLabel } from '@/lib/bill';
-import { dmy, initials, pct, rs2 } from '@/lib/format';
+import { dmy, pct, rs2 } from '@/lib/format';
 import { amountInWords } from '@/lib/words';
+import { LOGO, LOGO_ALT } from '@/lib/logo';
 
 /** A4 bill (Bill / Bill of Supply / Tax Invoice). Markup + classes follow the approved bill design. */
 export function A4Bill({ bill: b, settings: s }: { bill: Bill; settings: Settings }) {
@@ -11,7 +12,6 @@ export function A4Bill({ bill: b, settings: s }: { bill: Bill; settings: Setting
   const tax = isTaxBill(b);
   const showHsn = (b.items || []).some(l => String(l.hsn || '').trim());
   const custom = isCustomBill(b);
-  const mark = /OM|ॐ/i.test(s.bill_header || '') ? 'ॐ' : initials(s.shop_name || 'S');
   return (
     <div className={`a4 ${b.status === 'cancelled' ? 'cancelled' : ''}`}>
       <div className="frame">
@@ -21,7 +21,7 @@ export function A4Bill({ bill: b, settings: s }: { bill: Bill; settings: Setting
           <div className="r">Cell: <b>{[s.phone1, s.phone2].filter(Boolean).join(' · ')}</b></div>
         </div>
         <div className="head">
-          <div className="omc">{mark}</div>
+          <div className="omc" style={{ border: 0, overflow: 'hidden' }}><img src={LOGO.lg} alt={LOGO_ALT} style={{ width: '100%', height: '100%', objectFit: 'contain' }} /></div>
           <div className="shopn">
             <div className="doc">{billTitle(b, s)}</div>
             <h1>{s.shop_name}</h1>

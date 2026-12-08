@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react';
-import { KeyRound } from 'lucide-react';
 import { apiPost, legalUrl } from '@/api/client';
 import { useSession } from '@/stores/session';
 import { installId } from '@/lib/device';
@@ -7,6 +6,7 @@ import { Button, Field, FormError } from '@/components/ui';
 import { toast } from '@/lib/notify';
 import type { AuthPayload, License } from '@/types/api';
 import { AuthHeader, AuthLayout } from './AuthLayout';
+import { ShopMark } from '@/features/print/ShopMark';
 
 /** "shm 7k2p 9qxm 4tda" → "7K2P-9QXM-4TDA" once complete; anything else is only upper-cased */
 const fmtKey = (v: string) => {
@@ -38,7 +38,7 @@ export function LicensePage() {
 
   return (
     <AuthLayout>
-      <AuthHeader icon={<KeyRound className="size-7" />} title="License key" subtitle="Enter the license key you received" />
+      <AuthHeader plain icon={<ShopMark size="lg" />} title="License key" subtitle="Enter the license key you received" />
       <form onSubmit={submit} className="space-y-4" noValidate>
         <Field label="License key">
           <input className="input h-12 text-center font-mono text-[19px] tracking-[.08em] uppercase" placeholder="XXXX-XXXX-XXXX" maxLength={30}

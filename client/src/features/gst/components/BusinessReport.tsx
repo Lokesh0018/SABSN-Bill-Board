@@ -86,14 +86,14 @@ function BusinessReportDoc({ d }: { d: Report }) {
             const x = L + i * bw, h1 = ((H - B - T) * m.sales) / mx, h2 = ((H - B - T) * m.purchases) / mx, w = Math.min(26, bw * 0.34);
             return (
               <g key={m.m}>
-                <rect x={x + bw / 2 - w - 1} y={H - B - h1} width={w} height={h1} rx={3} fill="#E8801E" />
-                <rect x={x + bw / 2 + 1} y={H - B - h2} width={w} height={h2} rx={3} fill="#7A1F2B" />
+                <rect x={x + bw / 2 - w - 1} y={H - B - h1} width={w} height={h1} rx={3} fill="#88BB55" />
+                <rect x={x + bw / 2 + 1} y={H - B - h2} width={w} height={h2} rx={3} fill="#6A4734" />
                 <text x={x + bw / 2} y={H - 9} textAnchor="middle" className="ax">{monthName(m.m).replace(' 20', " '")}</text>
               </g>
             );
           })}
         </svg>
-        <div className="rlg"><i style={{ background: '#E8801E' }} />Sales <i style={{ background: '#7A1F2B' }} />Purchases</div>
+        <div className="rlg"><i style={{ background: '#88BB55' }} />Sales <i style={{ background: '#6A4734' }} />Purchases</div>
         <table className="rtb">
           <thead><tr><th>Month</th><th className="r">Bills</th><th className="r">Sales</th><th className="r">Purchases</th><th className="r">GST paid to suppliers</th><th className="r">Sales − purchases</th></tr></thead>
           <tbody>

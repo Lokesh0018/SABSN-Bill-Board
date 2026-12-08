@@ -48,7 +48,7 @@ function AutopayCard({ L }: { L: License }) {
       : ['AutoPay', 'Approve once in your UPI app. Then the plan is paid every month by itself. Stop any time.'];
   return (
     <Card className={cn('flex flex-wrap items-center gap-4 p-4', A.status === 'failed' && 'border-danger/30')}>
-      <div className="grid size-11 place-items-center rounded-xl bg-saffron-100 text-saffron-700"><Repeat className="size-5" /></div>
+      <div className="grid size-11 place-items-center rounded-xl bg-leaf-100 text-leaf-700"><Repeat className="size-5" /></div>
       <div className="min-w-[200px] flex-1"><b className="block">{title}</b><span className="text-[13px] text-ink-2">{sub}</span></div>
       <Button variant="primary" loading={busy} onClick={async () => { setBusy(true); await autopayOn(); setBusy(false); }}>Turn on AutoPay</Button>
     </Card>
@@ -73,7 +73,7 @@ export function PlanPage() {
       <PageHeader title="My Plan" subtitle="Your plan, payments and receipts" />
 
       <div className={cn('relative overflow-hidden rounded-3xl p-6 text-white shadow-card md:p-7',
-        L.state === 'active' ? 'bg-gradient-to-br from-brand-700 via-brand-800 to-brand-900' : L.state === 'grace' ? 'bg-gradient-to-br from-saffron-600 to-brand-800' : 'bg-gradient-to-br from-[#8f2a22] to-brand-900')}>
+        L.state === 'active' ? 'bg-gradient-to-br from-brand-700 via-brand-800 to-brand-900' : L.state === 'grace' ? 'bg-gradient-to-br from-soil-600 to-brand-800' : 'bg-gradient-to-br from-[#8f2a22] to-brand-900')}>
         <div className="pointer-events-none absolute -right-16 -top-16 size-64 rounded-full bg-white/5" />
         <div className="relative flex flex-wrap items-center gap-6">
           <div className="flex min-w-[260px] flex-1 items-center gap-4">
@@ -87,7 +87,7 @@ export function PlanPage() {
                     : <>Ended {longDate(L.valid_till)} · new bills paused</>}
               </p>
               <div className="mt-3 h-1.5 max-w-sm overflow-hidden rounded-full bg-white/15">
-                <i className={cn('block h-full rounded-full', L.state !== 'active' ? 'bg-red-300' : left <= 5 ? 'bg-marigold-400' : 'bg-emerald-300')} style={{ width: `${pctLeft}%` }} />
+                <i className={cn('block h-full rounded-full', L.state !== 'active' ? 'bg-red-300' : left <= 5 ? 'bg-soil-400' : 'bg-emerald-300')} style={{ width: `${pctLeft}%` }} />
               </div>
             </div>
           </div>
@@ -107,8 +107,8 @@ export function PlanPage() {
         <CardHeader title="Compare plans" subtitle="Every plan is monthly. Change any time." />
         <div className="grid gap-4 md:grid-cols-3">
           {d.plans.map(p => (
-            <div key={p.id} className={cn('card relative flex flex-col p-5', p.id === L.plan && 'ring-2 ring-brand-700', p.popular && p.id !== L.plan && 'ring-2 ring-saffron-400')}>
-              {p.popular && <span className="absolute -top-2.5 left-5 rounded-full bg-saffron-500 px-2.5 py-0.5 text-[11px] font-bold text-white">Most popular</span>}
+            <div key={p.id} className={cn('card relative flex flex-col p-5', p.id === L.plan && 'ring-2 ring-brand-700', p.popular && p.id !== L.plan && 'ring-2 ring-leaf-400')}>
+              {p.popular && <span className="absolute -top-2.5 left-5 rounded-full bg-leaf-500 px-2.5 py-0.5 text-[11px] font-bold text-brand-900">Most popular</span>}
               <div className="flex items-center gap-2.5"><span className="text-[24px]">{PLAN_ICON[p.id]}</span><div><b className="block text-[16px]">{p.name}</b><small className="text-ink-3">{p.tag}</small></div></div>
               <div className="my-4"><b className="text-[28px] font-extrabold">₹{p.price}</b><span className="ml-1 text-[12.5px] text-ink-3">+ GST · a month</span></div>
               <ul className="mb-5 flex-1 space-y-2 text-[13px]">

@@ -21,7 +21,7 @@ export function PlanSheet({ plan: p, license: L, first }: { plan: Plan; license:
       <div className="divide-y divide-line rounded-2xl border border-line">
         <div className="flex justify-between px-4 py-3 text-[14px]"><span className="text-ink-2">{p.name} · 1 month</span><b>{r2(p.price)}</b></div>
         <div className="flex justify-between px-4 py-3 text-[14px]"><span className="text-ink-2">GST {p.gst_rate || 18}%</span><b>+ {r2(p.gst)}</b></div>
-        <div className="flex justify-between bg-saffron-50 px-4 py-3 text-[16px]"><span className="font-semibold">You pay</span><b className="text-brand-700">{r2(p.total)}</b></div>
+        <div className="flex justify-between bg-leaf-50 px-4 py-3 text-[16px]"><span className="font-semibold">You pay</span><b className="text-brand-700">{r2(p.total)}</b></div>
       </div>
       <p className="text-[13px] text-ink-3">{note}</p>
     </Modal>

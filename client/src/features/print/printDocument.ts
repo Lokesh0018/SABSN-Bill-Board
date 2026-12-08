@@ -14,17 +14,28 @@ interface PrintOptions {
 
 let busy: Promise<void> | null = null;
 
+/** Wait (max 3 s) until every image in the document has loaded or failed. */
+function imagesReady(host: HTMLElement) {
+  const pending = Array.from(host.querySelectorAll('img')).filter(i => !i.complete);
+  if (!pending.length) return Promise.resolve();
+  return Promise.race([
+    Promise.all(pending.map(i => new Promise(r => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }))),
+    new Promise(r => setTimeout(r, 3000)),
+  ]).then(() => undefined);
+}
+
 /**
  * Renders a document into #print-root, opens the browser print window and cleans up afterwards.
  * One print at a time: a second call waits for the first window to close.
  */
 export async function printElement(el: ReactElement, { kind, page, title }: PrintOptions): Promise<void> {
   if (busy) await busy;
+  const host = document.getElementById('print-root')!;
+  host.className = kind;
+  const root = createRoot(host);
+  flushSync(() => root.render(el));
+  await imagesReady(host);   // the logo must be on paper, also on the very first print
   const run = new Promise<void>(resolve => {
-    const host = document.getElementById('print-root')!;
-    host.className = kind;
-    const root = createRoot(host);
-    flushSync(() => root.render(el));
 
     let pageRule = page || (kind === 'a4' ? 'size:A4;margin:8mm' : 'size:A4;margin:12mm');
     if (kind === 'rc') {

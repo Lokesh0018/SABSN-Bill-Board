@@ -47,9 +47,9 @@ export function DueCustomerDialog({ id, shop }: { id: number; shop?: string }) {
       </> : <><Spacer /><Button onClick={() => closeDialog()}>Close</Button></>}>
       {q.isPending ? <PageLoader /> : q.isError ? <ErrorState message={q.error.message} /> : c && (
         <>
-          <div className="rounded-2xl bg-saffron-50 p-4 text-center">
+          <div className="rounded-2xl bg-soil-100 p-4 text-center">
             <small className="text-[12px] font-semibold uppercase tracking-wide text-ink-3">Owes</small>
-            <b className="tnum block text-[28px] font-extrabold text-saffron-700">{rs(c.due)}</b>
+            <b className="tnum block text-[28px] font-extrabold text-soil-600">{rs(c.due)}</b>
             <span className="text-[13px] text-ink-2">{c.phone}</span>
           </div>
           <div>

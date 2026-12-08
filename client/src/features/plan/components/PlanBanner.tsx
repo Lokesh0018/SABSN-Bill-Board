@@ -23,8 +23,8 @@ export function PlanBanner() {
   if (!tone) return null;
   return (
     <div className={cn('flex items-center gap-3 border-b px-4 py-2 text-[13px] md:px-6',
-      tone === 'soon' && 'border-marigold-400/30 bg-marigold-100 text-[#7A5300]',
-      tone === 'gr' && 'border-saffron-300/40 bg-[#FFF0E3] text-[#8A3D00]',
+      tone === 'soon' && 'border-leaf-300/50 bg-leaf-50 text-brand-800',
+      tone === 'gr' && 'border-soil-400/30 bg-soil-100 text-soil-800',
       tone === 'ro' && 'border-danger/20 bg-danger-soft text-danger')}>
       <span className="flex-1">{text}</span>
       {owner && <Button size="sm" variant={tone === 'soon' ? 'accent' : 'primary'} onClick={act}>{btn}</Button>}

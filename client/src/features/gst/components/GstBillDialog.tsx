@@ -49,7 +49,7 @@ export function GstBillDialog() {
             { value: 'incl', label: 'Already has GST', hint: 'Customer pays the same price' },
           ]} /></div>
       </div>
-      <div className="rounded-2xl border border-saffron-200 bg-saffron-50 p-4 text-[13px] text-ink-2">
+      <div className="rounded-2xl border border-leaf-200 bg-leaf-50 p-4 text-[13px] text-ink-2">
         {!on || !rate ? <><b>No GST on bills.</b> The bill says <b>BILL OF SUPPLY</b> and the customer pays the price shown.</> : (
           <>
             <b className="text-ink">Example: you type ₹1,000 on the bill</b>

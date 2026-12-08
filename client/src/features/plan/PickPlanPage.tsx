@@ -3,6 +3,7 @@ import { useSession } from '@/stores/session';
 import { openDialog } from '@/stores/dialogs';
 import { Button, ErrorState, Spinner } from '@/components/ui';
 import { AuthLayout } from '@/features/auth/AuthLayout';
+import { ShopMark } from '@/features/print/ShopMark';
 import { cn } from '@/lib/cn';
 import { usePlans } from './queries';
 import { PlanSheet } from './components/PlanSheet';
@@ -16,7 +17,7 @@ export function PickPlanPage() {
   return (
     <AuthLayout wide>
       <div className="mb-6 text-center">
-        <div className="mx-auto mb-3 grid size-16 place-items-center rounded-2xl bg-gradient-to-br from-marigold-400 to-saffron-500 text-[30px] shadow-lg shadow-saffron-500/30">👑</div>
+        <ShopMark size="lg" className="mx-auto mb-3" />
         <h1 className="font-display text-[26px] font-extrabold text-brand-700">Pick your plan</h1>
         <p className="mt-1 text-[13.5px] text-ink-3"><b className="text-ink">{shop}</b> · your month starts on the day you pay</p>
       </div>
@@ -27,8 +28,8 @@ export function PickPlanPage() {
               {q.data.plans.map(p => (
                 <button key={p.id} onClick={() => openDialog(<PlanSheet plan={p} license={license || {}} first />)}
                   className={cn('relative flex flex-col rounded-2xl border-2 bg-surface p-5 text-left transition hover:-translate-y-0.5 hover:shadow-card',
-                    p.popular ? 'border-saffron-400' : 'border-line hover:border-brand-200')}>
-                  {p.popular && <span className="absolute -top-2.5 left-5 rounded-full bg-saffron-500 px-2.5 py-0.5 text-[11px] font-bold text-white">Most popular</span>}
+                    p.popular ? 'border-leaf-400' : 'border-line hover:border-brand-200')}>
+                  {p.popular && <span className="absolute -top-2.5 left-5 rounded-full bg-leaf-500 px-2.5 py-0.5 text-[11px] font-bold text-brand-900">Most popular</span>}
                   <span className="text-[28px]">{PLAN_ICON[p.id] || '⭐'}</span>
                   <b className="mt-1 text-[17px]">{p.name}</b>
                   <div className="my-3"><strong className="text-[28px] font-extrabold">₹{p.price}</strong><span className="ml-1 text-[12px] text-ink-3">/ month + 18% GST</span></div>

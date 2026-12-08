@@ -25,7 +25,7 @@ export function DuesPage() {
       <PageHeader title="Pay later" subtitle="Customers who took goods and pay later" />
       {q.isPending ? <PageLoader /> : q.isError ? <ErrorState message={q.error.message} onRetry={() => q.refetch()} /> : (
         <>
-          <div className="rounded-3xl bg-gradient-to-br from-saffron-500 to-saffron-700 p-5 text-white shadow-card">
+          <div className="rounded-3xl bg-gradient-to-br from-soil-600 to-soil-800 p-5 text-white shadow-card">
             <div className="text-[12px] font-semibold uppercase tracking-wider text-white/75">Total to collect</div>
             <b className="tnum block text-[32px] font-extrabold leading-tight">{rs(q.data.total)}</b>
             <span className="text-[13px] text-white/80">{plural(q.data.customers.length, 'customer')}</span>
@@ -37,12 +37,12 @@ export function DuesPage() {
                 {list.map(c => (
                   <li key={c.id}>
                     <button onClick={() => openDialog(<DueCustomerDialog id={c.id} shop={q.data.shop} />)} className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-soft">
-                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-saffron-100 font-bold text-saffron-700">{c.name.trim().charAt(0).toUpperCase()}</span>
+                      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-soil-100 font-bold text-soil-600">{c.name.trim().charAt(0).toUpperCase()}</span>
                       <div className="min-w-0 flex-1">
                         <b className="block truncate">{c.name}</b>
                         <small className="text-ink-3">{c.phone} · {plural(c.bills, 'bill')} · since {dmy(c.since)}</small>
                       </div>
-                      <b className="tnum text-[15px] text-saffron-700">{rs(c.due)}</b>
+                      <b className="tnum text-[15px] text-soil-600">{rs(c.due)}</b>
                       <ChevronRight className="size-4 text-ink-3" />
                     </button>
                   </li>

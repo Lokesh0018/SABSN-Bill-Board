@@ -68,7 +68,7 @@ export function BillsPage() {
           {s.total === null ? (
             <>
               <SumChip label="Bills · last 7 days" value={String(s.bills)} />
-              {!!s.later && <SumChip label="Pay later" value={rs(s.later)} tone="text-saffron-700" />}
+              {!!s.later && <SumChip label="Pay later" value={rs(s.later)} tone="text-soil-600" />}
             </>
           ) : (
             <>
@@ -82,7 +82,7 @@ export function BillsPage() {
         </div>
       )}
       {c && (
-        <Card className="flex flex-wrap gap-x-6 gap-y-1 border-saffron-200 bg-saffron-50 px-4 py-3 text-[13px]">
+        <Card className="flex flex-wrap gap-x-6 gap-y-1 border-leaf-200 bg-leaf-50 px-4 py-3 text-[13px]">
           <span>Customer: <b>{c.name}</b> · {c.phone}</span>
           <span><b>{c.bills}</b> bills since {dmy(c.since)}</span>
           <span>Total bought <b>{rs(c.total)}</b></span>

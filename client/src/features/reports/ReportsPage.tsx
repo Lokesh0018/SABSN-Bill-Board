@@ -24,7 +24,7 @@ interface Report {
 }
 
 const FILTERS = [{ value: 'today', label: 'Today' }, { value: 'month', label: 'This month' }, { value: 'last', label: 'Last month' }, { value: 'all', label: 'All' }, { value: 'range', label: 'Pick dates' }];
-const CAT_COLORS = ['#7A1F2B', '#E8801E', '#F2B01E', '#0F766E', '#2563B8', '#7C3AED', '#9CA3AF'];
+const CAT_COLORS = ['#044634', '#88BB55', '#6A4734', '#3F9A70', '#C59A3D', '#2563B8', '#9CA3AF'];
 
 function Delta({ now, before, prev }: { now: number; before?: number; prev?: Summary | null }) {
   if (!prev) return null;
@@ -106,8 +106,8 @@ function ReportBody({ d, planName }: { d: Report; planName: string }) {
       </div>
 
       {locked ? (
-        <Card className="flex flex-wrap items-center gap-4 border-saffron-200 bg-saffron-50 p-4">
-          <div className="grid size-11 place-items-center rounded-xl bg-white text-saffron-600"><Star className="size-5" /></div>
+        <Card className="flex flex-wrap items-center gap-4 border-leaf-200 bg-leaf-50 p-4">
+          <div className="grid size-11 place-items-center rounded-xl bg-white text-leaf-700"><Star className="size-5" /></div>
           <div className="min-w-[220px] flex-1"><b className="block">See more in Pro: best day, busiest hours, top products, categories, top customers</b><span className="text-[13px] text-ink-2">You are on {planName}. Upgrade to understand your shop better.</span></div>
           <Button variant="primary" onClick={() => openDialog(<UpsellDialog feature="reports_full" label="Full reports" />)}>See Pro</Button>
         </Card>
@@ -138,9 +138,9 @@ function ReportBody({ d, planName }: { d: Report; planName: string }) {
         <Card className="p-5">
           <CardHeader title="Payments" subtitle="Cash vs UPI" className="mb-3" />
           <div className="flex flex-wrap items-center gap-5">
-            <Donut parts={[{ v: s.cash, c: '#1F8A55' }, { v: s.upi, c: '#2563B8' }, { v: s.later || 0, c: '#E8801E' }]} center={rsK(s.total)} sub={plural(s.bills, 'bill')} />
+            <Donut parts={[{ v: s.cash, c: '#1F8A55' }, { v: s.upi, c: '#2563B8' }, { v: s.later || 0, c: '#6A4734' }]} center={rsK(s.total)} sub={plural(s.bills, 'bill')} />
             <div className="min-w-[160px] flex-1 space-y-2.5 text-[13px]">
-              {[['Cash', '#1F8A55', s.cash_bills, s.cash], ['UPI', '#2563B8', s.upi_bills, s.upi], ...(s.later_bills ? [['Pay later', '#E8801E', s.later_bills, s.later || 0]] : [])].map(([n, c, b, v]) => (
+              {[['Cash', '#1F8A55', s.cash_bills, s.cash], ['UPI', '#2563B8', s.upi_bills, s.upi], ...(s.later_bills ? [['Pay later', '#6A4734', s.later_bills, s.later || 0]] : [])].map(([n, c, b, v]) => (
                 <div key={n as string} className="flex items-center gap-2">
                   <i className="size-2.5 rounded-full" style={{ background: c as string }} /><b>{n}</b><span className="text-ink-3">{plural(b as number, 'bill')}</span>
                   <em className="tnum ml-auto font-bold not-italic">{rs(v as number)}</em>
@@ -190,7 +190,7 @@ function ReportBody({ d, planName }: { d: Report; planName: string }) {
                       const r = d.hours.find(x => x.h === h), v = r ? r.n / hmax : 0;
                       return (
                         <div key={h} className="flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${hourName(h)}: ${r?.n || 0} bills`}>
-                          <i className="block w-full rounded-t bg-saffron-500" style={{ height: `${Math.max(4, v * 100)}%`, opacity: r ? 0.35 + v * 0.65 : 0.2 }} />
+                          <i className="block w-full rounded-t bg-leaf-500" style={{ height: `${Math.max(4, v * 100)}%`, opacity: r ? 0.35 + v * 0.65 : 0.2 }} />
                           <span className="h-3 text-[9px] text-ink-3">{h % 3 === 0 ? `${h % 12 || 12}${h < 12 ? 'a' : 'p'}` : ''}</span>
                         </div>
                       );
@@ -201,7 +201,7 @@ function ReportBody({ d, planName }: { d: Report; planName: string }) {
                       const r = d.week.find(x => x.w === w);
                       return (
                         <div key={w} className="flex items-center gap-2 text-[12px]" title={`${WEEKDAYS[w - 1]}: ${r?.n || 0} bills, ${rs(r?.t || 0)}`}>
-                          <span className="w-8 text-ink-3">{WEEKDAYS[w - 1]}</span><div className="flex-1"><Bar value={r?.n || 0} max={wmax} color="#7A1F2B" /></div><em className="tnum w-6 text-right not-italic">{r?.n || 0}</em>
+                          <span className="w-8 text-ink-3">{WEEKDAYS[w - 1]}</span><div className="flex-1"><Bar value={r?.n || 0} max={wmax} color="#044634" /></div><em className="tnum w-6 text-right not-italic">{r?.n || 0}</em>
                         </div>
                       );
                     })}

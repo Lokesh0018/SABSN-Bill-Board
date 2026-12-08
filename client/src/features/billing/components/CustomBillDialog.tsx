@@ -64,15 +64,15 @@ export function CustomBillDialog() {
   };
 
   return (
-    <Modal title="📝 Custom Bill" subtitle="Type products by hand. The balance after the advance goes to Pay later." size="lg" onClose={() => closeDialog()}
-      footer={<><Button onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" loading={busy} onClick={go}>🧾 Generate Bill</Button></>}>
+    <Modal title="Custom Bill" subtitle="Type products by hand. The balance after the advance goes to Pay later." size="lg" onClose={() => closeDialog()}
+      footer={<><Button onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" loading={busy} onClick={go}>Generate Bill</Button></>}>
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="👤 Customer name *" className="sm:col-span-2">
+        <Field label="Customer name *" className="sm:col-span-2">
           <CustomerNameInput autoFocus value={f.name} onChange={v => setF(x => ({ ...x, name: v }))} onPick={c => setF(x => ({ ...x, name: c.name, phone: c.phone }))} />
         </Field>
-        <Field label="🔢 Sl. No. *"><input className="input" maxLength={20} placeholder="Your bill book number" value={f.slNo} onChange={e => setF(x => ({ ...x, slNo: e.target.value }))} /></Field>
-        <Field label="📱 Customer phone no. *"><input className="input tnum" inputMode="numeric" maxLength={10} placeholder="10-digit mobile" value={f.phone} onChange={e => setF(x => ({ ...x, phone: cleanPhone(e.target.value) }))} /></Field>
-        <Field label="📅 Date"><input className="input" type="date" value={f.date} max={max} min={min} onChange={e => setF(x => ({ ...x, date: e.target.value }))} /></Field>
+        <Field label="Sl. No. *"><input className="input" maxLength={20} placeholder="Your bill book number" value={f.slNo} onChange={e => setF(x => ({ ...x, slNo: e.target.value }))} /></Field>
+        <Field label="Customer phone no. *"><input className="input tnum" inputMode="numeric" maxLength={10} placeholder="10-digit mobile" value={f.phone} onChange={e => setF(x => ({ ...x, phone: cleanPhone(e.target.value) }))} /></Field>
+        <Field label="Date"><input className="input" type="date" value={f.date} max={max} min={min} onChange={e => setF(x => ({ ...x, date: e.target.value }))} /></Field>
       </div>
       <div className="label !mb-0">Products</div>
       <div className="space-y-2">
@@ -96,12 +96,12 @@ export function CustomBillDialog() {
       <Button size="sm" onClick={() => rows.length < 50 && setRows(x => [...x, { name: '', rate: '', qty: 1 }])}>＋ Another product</Button>
       <div className="flex items-center justify-between rounded-xl bg-soft px-4 py-3"><span className="font-semibold">Total</span><b className="tnum text-[18px]">{rs(total)}</b></div>
       <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto]">
-        <Field label="💵 Advance paid now (optional)"><input className="input tnum" inputMode="decimal" maxLength={11} placeholder="Leave empty if no advance" value={f.advance} onChange={e => setF(x => ({ ...x, advance: cleanMoney(e.target.value) }))} /></Field>
+        <Field label="Advance paid now (optional)"><input className="input tnum" inputMode="decimal" maxLength={11} placeholder="Leave empty if no advance" value={f.advance} onChange={e => setF(x => ({ ...x, advance: cleanMoney(e.target.value) }))} /></Field>
         <Segmented value={by} onChange={setBy} options={[{ value: 'Cash', label: 'Cash' }, { value: 'UPI', label: 'UPI' }]} className="sm:w-44" />
       </div>
-      <div className="flex items-center justify-between rounded-xl border border-saffron-200 bg-saffron-50 px-4 py-3">
+      <div className="flex items-center justify-between rounded-xl border border-soil-400/30 bg-soil-100/70 px-4 py-3">
         <span className="font-semibold">Balance due <small className="font-normal text-ink-3">(goes to Pay later)</small></span>
-        <b className={cn('tnum text-[18px]', adv > total && total > 0 ? 'text-danger' : 'text-saffron-700')}>{rs(Math.max(0, total - adv))}</b>
+        <b className={cn('tnum text-[18px]', adv > total && total > 0 ? 'text-danger' : 'text-soil-600')}>{rs(Math.max(0, total - adv))}</b>
       </div>
       <FormError>{err}</FormError>
     </Modal>

@@ -20,7 +20,7 @@ function Row({ icon, label, right, onClick, danger, badge }: { icon: ReactNode; 
     <button onClick={onClick} className={cn('flex w-full items-center gap-3.5 px-4 py-3.5 text-left hover:bg-soft', danger && 'text-danger')}>
       <span className={cn('grid size-9 place-items-center rounded-xl', danger ? 'bg-danger-soft' : 'bg-brand-50 text-brand-700')}>{icon}</span>
       <span className="flex-1 text-[14px] font-semibold">{label}</span>
-      {!!badge && <b className="grid h-5 min-w-5 place-items-center rounded-full bg-saffron-500 px-1.5 text-[10.5px] text-white">{badge}</b>}
+      {!!badge && <b className="grid h-5 min-w-5 place-items-center rounded-full bg-leaf-500 px-1.5 text-[10.5px] text-brand-900">{badge}</b>}
       {right && <span className="text-[12.5px] text-ink-3">{right}</span>}
       {!danger && <ChevronRight className="size-4 text-ink-3" />}
     </button>

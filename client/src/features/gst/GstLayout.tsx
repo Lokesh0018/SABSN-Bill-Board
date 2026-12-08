@@ -21,7 +21,7 @@ export function GstLayout() {
     return (
       <div className="mx-auto max-w-lg px-4 py-10">
         <div className="card flex flex-col items-center gap-3 p-8 text-center">
-          <div className="grid size-16 place-items-center rounded-2xl bg-saffron-100 text-saffron-700"><FileText className="size-8" /></div>
+          <div className="grid size-16 place-items-center rounded-2xl bg-leaf-100 text-leaf-700"><FileText className="size-8" /></div>
           <h2 className="text-[20px] font-extrabold">GST Returns</h2>
           <p className="text-[13.5px] text-ink-2">Your shop has no GSTIN yet, so bills say <b>BILL</b> and no GST returns are needed.</p>
           <p className="text-[13.5px] text-ink-2">Got a GSTIN? Add it in <b>Settings → Shop profile</b>. GST returns and the GST bill title start at once.</p>

@@ -51,7 +51,7 @@ export function Cmp08Page() {
       {r.isPending ? <PageLoader /> : r.isError ? <ErrorState message={r.error.message} onRetry={() => r.refetch()} /> : x && (
         <Card className="space-y-4 p-5">
           <Cmp08Form x={x} q={q} />
-          <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-saffron-50 p-4">
+          <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-leaf-50 p-4">
             <div className="min-w-[240px] flex-1">
               <small className="text-[12px] font-semibold uppercase tracking-wide text-ink-3">Total tax to pay for Q{q}</small>
               <b className="tnum block text-[24px] font-extrabold text-brand-700">{P2(x.payable.total + (x.filing ? 0 : x.interest))}</b>

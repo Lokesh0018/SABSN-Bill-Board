@@ -2,58 +2,63 @@
 @import "./fonts.css";
 @import "./documents.css";
 
-/* ---------- Design tokens · "Saffron" brand (maroon + saffron + marigold on warm neutrals) ---------- */
+/* ---------- Design tokens · "Nursery" theme from the SABSN logo ----------
+   forest  = logo lettering #044634 (primary)
+   leaf    = logo leaves    #88BB55 (accent, highlights)
+   soil    = logo soil      #6A4734 (warm accent: dues, warnings) */
 @theme {
   --font-sans: Inter, Mukta, ui-sans-serif, system-ui, sans-serif;
   --font-display: "Baloo 2", Inter, sans-serif;
   --font-mono: ui-monospace, Consolas, monospace;
 
-  --color-canvas: #F6F4F1;
+  --color-canvas: #F3F6F1;
   --color-surface: #FFFFFF;
-  --color-soft: #FAF8F6;
-  --color-line: #E9E4DE;
-  --color-line-soft: #F1EDE8;
+  --color-soft: #F7FAF5;
+  --color-line: #DFE7DC;
+  --color-line-soft: #EDF2EA;
 
-  --color-ink: #1E1715;
-  --color-ink-2: #4E4440;
-  --color-ink-3: #8A7F7A;
+  --color-ink: #12261D;
+  --color-ink-2: #3F5148;
+  --color-ink-3: #66776D;
 
-  --color-brand-50: #FBF1F0;
-  --color-brand-100: #F8E6E4;
-  --color-brand-200: #EFC7C3;
-  --color-brand-300: #DE9A94;
-  --color-brand-400: #C4655F;
-  --color-brand-500: #A2383F;
-  --color-brand-600: #8E2635;
-  --color-brand-700: #7A1F2B;
-  --color-brand-800: #5A1520;
-  --color-brand-900: #3A0C14;
+  --color-brand-50: #EEF6F1;
+  --color-brand-100: #D8ECE1;
+  --color-brand-200: #AFD7C1;
+  --color-brand-300: #7CBC9B;
+  --color-brand-400: #3F9A70;
+  --color-brand-500: #187A53;
+  --color-brand-600: #0B6646;
+  --color-brand-700: #055A3E;
+  --color-brand-800: #044634;
+  --color-brand-900: #022E21;
 
-  --color-saffron-50: #FFF8EF;
-  --color-saffron-100: #FDF0E1;
-  --color-saffron-200: #FADBB8;
-  --color-saffron-300: #F5BD80;
-  --color-saffron-400: #EF9C48;
-  --color-saffron-500: #E8801E;
-  --color-saffron-600: #D06C10;
-  --color-saffron-700: #A3520B;
+  --color-leaf-50: #F5FAEF;
+  --color-leaf-100: #E8F3DA;
+  --color-leaf-200: #D2E8B5;
+  --color-leaf-300: #B4D88A;
+  --color-leaf-400: #9CCB6A;
+  --color-leaf-500: #88BB55;
+  --color-leaf-600: #6FA040;
+  --color-leaf-700: #4F7A2C;
 
-  --color-marigold-100: #FFF6DD;
-  --color-marigold-400: #F2B01E;
+  --color-soil-100: #F4ECE5;
+  --color-soil-400: #8C6248;
+  --color-soil-600: #6A4734;
+  --color-soil-800: #4A3022;
 
-  --color-ok: #1F8A55;
-  --color-ok-soft: #E6F5EC;
+  --color-ok: #1E7F4F;
+  --color-ok-soft: #E3F3E9;
   --color-danger: #C2362B;
   --color-danger-soft: #FCEAE8;
   --color-info: #2563B8;
   --color-info-soft: #E8F0FB;
-  --color-warn: #B26A00;
+  --color-warn: #9A5B00;
   --color-warn-soft: #FFF3DC;
 
-  --shadow-card: 0 1px 2px rgba(30,23,21,.04), 0 6px 20px rgba(30,23,21,.05);
-  --shadow-pop: 0 24px 64px rgba(30,23,21,.22);
+  --shadow-card: 0 1px 2px rgba(4,70,52,.05), 0 8px 24px rgba(4,70,52,.06);
+  --shadow-pop: 0 24px 64px rgba(2,46,33,.24);
   --radius-xl: 14px;
-  --radius-2xl: 18px;
+  --radius-2xl: 20px;
 }
 
 @layer base {
@@ -66,7 +71,7 @@
   h1, h2, h3, h4 { letter-spacing: -0.02em; }
   button { cursor: pointer; }
   button:disabled { cursor: not-allowed; }
-  :focus-visible { outline: 2px solid var(--color-saffron-500); outline-offset: 2px; }
+  :focus-visible { outline: 2px solid var(--color-brand-500); outline-offset: 2px; }
   input[type="date"] { min-height: 40px; }
   .tnum { font-variant-numeric: tabular-nums; }
 }
@@ -75,7 +80,7 @@
   /* Inputs share one look everywhere */
   .input {
     @apply w-full h-10 rounded-xl border border-line bg-surface px-3 text-[14px] text-ink outline-none transition
-      placeholder:text-ink-3/80 focus:border-saffron-500 focus:ring-4 focus:ring-saffron-500/15
+      placeholder:text-ink-3/80 focus:border-leaf-500 focus:ring-4 focus:ring-leaf-500/25
       disabled:bg-soft disabled:text-ink-3 read-only:bg-soft;
   }
   textarea.input { @apply h-auto min-h-[84px] py-2 leading-relaxed; }
@@ -99,3 +104,7 @@
 }
 
 @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}

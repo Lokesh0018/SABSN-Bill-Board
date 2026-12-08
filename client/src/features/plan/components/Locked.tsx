@@ -35,7 +35,7 @@ export function LockedPage({ feature, title, points }: { feature: string; title:
   return (
     <div className="mx-auto max-w-lg px-4 py-10">
       <div className="card flex flex-col items-center gap-3 p-8 text-center">
-        <div className="grid size-16 place-items-center rounded-2xl bg-gradient-to-br from-marigold-100 to-saffron-100 text-[32px]">{PLAN_ICON[need]}</div>
+        <div className="grid size-16 place-items-center rounded-2xl bg-gradient-to-br from-soil-100 to-leaf-100 text-[32px]">{PLAN_ICON[need]}</div>
         <h2 className="text-[20px] font-extrabold">{title}</h2>
         <p className="text-[13.5px] text-ink-2">This part is in the <b>{planNameOf(need)}</b> plan. You are on <b>{lic?.plan_name}</b>.</p>
         <ul className="my-2 space-y-1.5 text-left text-[13.5px]">{points.map(p => <li key={p} className="flex items-center gap-2"><Check className="size-4 text-ok" />{p}</li>)}</ul>

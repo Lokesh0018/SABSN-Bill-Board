@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Banknote, ChevronLeft, Clock4, Minus, Plus, Printer, Smartphone, X } from 'lucide-react';
+import { Banknote, ChevronLeft, Clock4, Minus, NotebookPen, Plus, Printer, Smartphone, UserRound, X } from 'lucide-react';
 import { apiGet } from '@/api/client';
 import { Button, Field } from '@/components/ui';
 import { useSettings } from '@/stores/session';
@@ -84,7 +84,7 @@ export function BillPanel({ lines, saving, onSave, onClose, onCustomBill }: {
       <div className="flex items-center gap-3 border-b border-line px-4 py-3">
         <Button size="sm" variant="ghost" icon={<ChevronLeft className="size-4" />} onClick={onClose} className="md:hidden">Products</Button>
         <div className="min-w-0 flex-1">
-          <div className="text-[10.5px] font-extrabold tracking-[.16em] text-saffron-600">{kind}</div>
+          <div className="text-[10.5px] font-extrabold tracking-[.16em] text-brand-500">{kind}</div>
           <h2 className="text-[17px] font-extrabold">New bill</h2>
         </div>
         <div className="text-right text-[11.5px] text-ink-3">Date<b className="block text-[13px] text-ink">{dmy(today())}</b></div>
@@ -92,7 +92,7 @@ export function BillPanel({ lines, saving, onSave, onClose, onCustomBill }: {
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4 scroll-thin">
         <div className="rounded-2xl border border-line bg-soft/70 p-3.5">
-          <div className="mb-2.5 flex items-center justify-between text-[12.5px] font-bold">👤 Customer details <span className="font-semibold text-ink-3">required</span></div>
+          <div className="mb-2.5 flex items-center justify-between text-[12.5px] font-bold"><span className="flex items-center gap-1.5"><UserRound className="size-4 text-brand-600" />Customer details</span> <span className="font-semibold text-ink-3">required</span></div>
           <div className="grid grid-cols-2 gap-2.5">
             <Field label="Customer name *" className="col-span-2">
               <CustomerNameInput value={cart.name} onChange={v => cart.setField('name', v)} onPick={pick} />
@@ -122,7 +122,7 @@ export function BillPanel({ lines, saving, onSave, onClose, onCustomBill }: {
                 <div className="mt-2 flex items-center gap-2">
                   <label className="relative flex-1">
                     <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-bold text-ink-3">₹</span>
-                    <input className={cn('input h-9 pl-7 tnum', !(l.price > 0) && 'border-saffron-300 bg-saffron-50')} inputMode="decimal" maxLength={11} autoComplete="off"
+                    <input className={cn('input h-9 pl-7 tnum', !(l.price > 0) && 'border-soil-400/40 bg-soil-100/60')} inputMode="decimal" maxLength={11} autoComplete="off"
                       placeholder={`Price${l.qty > 1 ? ' each' : ''}`} value={l.rate} onChange={e => cart.setRate(l.id, cleanMoney(e.target.value, 8))} />
                   </label>
                   <span className="flex items-center rounded-xl border border-line">
@@ -139,7 +139,7 @@ export function BillPanel({ lines, saving, onSave, onClose, onCustomBill }: {
           <div className="rounded-2xl border-2 border-dashed border-line px-4 py-8 text-center">
             <b className="block text-[14px]">No products yet</b>
             <span className="text-[12.5px] text-ink-3">Tap a product photo to add it</span>
-            <button onClick={onCustomBill} className="mt-3 block w-full text-[12.5px] font-semibold text-brand-700 hover:underline">📝 Or make a Custom Bill · type products by hand + advance</button>
+            <button onClick={onCustomBill} className="mt-3 block w-full text-[12.5px] font-semibold text-brand-700 hover:underline"><NotebookPen className="mr-1 inline size-3.5" />Or make a Custom Bill · type products by hand + advance</button>
           </div>
         )}
       </div>
@@ -168,7 +168,7 @@ export function BillPanel({ lines, saving, onSave, onClose, onCustomBill }: {
             </button>
           ))}
         </div>
-        {missing && <p className="text-[12.5px] font-semibold text-saffron-700">⚠ {missing}</p>}
+        {missing && <p className="text-[12.5px] font-semibold text-soil-600">⚠ {missing}</p>}
         <Button variant="accent" size="lg" block icon={<Printer className="size-5" />} loading={saving} disabled={!lines.length || !!missing} onClick={onSave}>
           {cart.mode === 'Later' ? 'Save · Pay later' : 'Print Bill'}
         </Button>

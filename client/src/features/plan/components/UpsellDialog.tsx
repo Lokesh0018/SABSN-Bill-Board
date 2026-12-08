@@ -29,7 +29,7 @@ export function UpsellDialog({ feature, label, onSeePlans }: { feature: string; 
         <Button variant="primary" onClick={() => choosePlan(need)}>Choose {planNameOf(need)}</Button>
       </>}>
       <div className="flex gap-3.5 rounded-2xl border border-line bg-soft p-4">
-        <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-marigold-100 to-saffron-100 text-[24px]">{PLAN_ICON[need]}</div>
+        <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-soil-100 to-leaf-100 text-[24px]">{PLAN_ICON[need]}</div>
         <div>
           <b className="block text-[15px]">Available in the {planNameOf(need)} plan{plan ? ` · ₹${plan.price}/month` : ''}</b>
           <span className="text-[13.5px] leading-relaxed text-ink-2">You are on <b>{lic?.plan_name}</b>. Choose {planNameOf(need)} and pay: it works at once.</span>

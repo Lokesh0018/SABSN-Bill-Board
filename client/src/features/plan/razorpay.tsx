@@ -29,7 +29,7 @@ function loadRazorpay() {
   }));
 }
 
-const BRAND = '#7A1F2B';
+const BRAND = '#044634';
 
 function onPaid(license: License) {
   const s = useSession.getState();

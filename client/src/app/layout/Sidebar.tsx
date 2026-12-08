@@ -19,11 +19,11 @@ function Item({ item, badges }: { item: NavItem; badges?: Badges }) {
       )}>
       {({ isActive }) => (
         <>
-          {isActive && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-saffron-400 md:hidden lg:block" />}
+          {isActive && <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-leaf-400 md:hidden lg:block" />}
           <Icon className="size-[19px] shrink-0" strokeWidth={1.9} />
           <span className="truncate">{item.label}</span>
           {n > 0 && (
-            <b className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-saffron-500 px-1.5 text-[10.5px] font-bold text-white md:absolute md:right-1 md:top-1 md:ml-0 lg:static lg:ml-auto">
+            <b className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-leaf-500 px-1.5 text-[10.5px] font-bold text-brand-900 md:absolute md:right-1 md:top-1 md:ml-0 lg:static lg:ml-auto">
               {n > 99 ? '99+' : n}
             </b>
           )}
