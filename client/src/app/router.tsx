@@ -1,12 +1,13 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AppLayout } from './layout/AppLayout';
 import { OwnerOnly } from './guards';
+import { Home } from '@/features/dashboard/DashboardPage';
 import { NewBillPage } from '@/features/billing/NewBillPage';
 import { BillsPage } from '@/features/bills/BillsPage';
 import { PageLoader } from '@/components/ui';
 
 /**
- * New Bill and Bills are in the main bundle (the counter's everyday screens).
+ * Dashboard, New Bill and Bills are in the main bundle (the everyday screens).
  * Owner sections load on first visit.
  */
 export const router = createBrowserRouter([
@@ -15,7 +16,8 @@ export const router = createBrowserRouter([
     element: <AppLayout />,
     HydrateFallback: PageLoader,
     children: [
-      { index: true, element: <NewBillPage /> },
+      { index: true, element: <Home /> },
+      { path: 'bill', element: <NewBillPage /> },
       { path: 'bills', element: <BillsPage /> },
       { path: 'more', lazy: async () => ({ Component: (await import('@/features/more/MorePage')).MorePage }) },
       {

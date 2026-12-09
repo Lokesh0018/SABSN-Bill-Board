@@ -48,42 +48,48 @@
 .gprint .gfh>div:first-child{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .gprint .gt{font-size:11.5px} .gprint .gt tr.gsum td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .gpf{font-size:11px;color:#666;margin-top:6px}
-.a4{width:794px;background:#fff;color:#16233F;font-family:Inter,Arial,sans-serif;padding:36px;transform-origin:top center}
-.a4 .frame{border:1.6px solid #1E3A8A;border-radius:10px;overflow:hidden;position:relative}
-.a4 .strip{display:grid;grid-template-columns:1fr auto 1fr;padding:8px 14px;background:#1E3A8A;color:#fff;font-size:11.5px}
-.a4 .strip .c{text-align:center;font-weight:700;letter-spacing:.12em} .a4 .strip .r{text-align:right}
-.a4 .head{display:grid;grid-template-columns:76px 1fr 76px;align-items:center;gap:12px;padding:14px 16px 10px;border-bottom:1.2px solid #1E3A8A}
-.a4 .omc{width:70px;height:70px;border-radius:50%;border:1.4px solid #1E3A8A;display:grid;place-items:center;color:#1E3A8A;font-size:34px;font-family:'Mukta',serif}
-.a4 .shopn{text-align:center}
-.a4 .doc{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.22em;color:#1E3A8A;border:1.2px solid #1E3A8A;border-radius:20px;padding:2px 14px;margin-bottom:6px}
-.a4 h1{font-family:Cinzel,serif;font-size:31px;color:#1E3A8A;line-height:1.05}
-.a4 .tg{font-size:11px;letter-spacing:.24em;color:#5A6684;font-weight:600;margin-top:4px;text-transform:uppercase}
-.a4 .ad{font-size:11.5px;margin-top:5px}
-.a4 .comp{text-align:center;font-size:10.5px;color:#1E3A8A;font-weight:600;padding:6px;background:#EEF2FB;border-bottom:1px solid #C9D3EA}
-.a4 .meta{display:grid;grid-template-columns:1.55fr 1fr;border-bottom:1.2px solid #1E3A8A}
-.a4 .meta>div{padding:12px 16px} .a4 .meta .to{border-right:1px solid #C9D3EA}
-.a4 .lbl{font-size:9.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:#5A6684;margin-bottom:4px}
-.a4 .nm{font-size:16px;font-weight:700} .a4 .ln{font-size:12px;margin-top:3px}
-.a4 .kv{display:grid;grid-template-columns:90px 1fr;row-gap:5px;font-size:12.5px}
-.a4 .kv span:nth-child(odd){color:#5A6684} .a4 .no2{color:#B42318;font-size:16px;font-weight:800}
+/* ---- A4 bill on the nursery letterhead (public/letterhead.jpg, 1131x1600 = A4). Page: 794 x 1123 px.
+   The paper image carries the shop name, GSTIN, address, phones and the green wave; the bill sits in the
+   empty middle (top 330 px, bottom 72 px kept clear on every page by the repeating .lhw header/footer). ---- */
+.a4{--a4c:#1D6B35;--a4t:#4F6357;--a4l:#CFE0D3;width:794px;min-height:1123px;position:relative;background:#fff;color:#14301F;font-family:Inter,Arial,sans-serif;transform-origin:top center}
+.a4 .lhimg{position:absolute;top:0;left:0;width:794px;height:1123px;z-index:0;pointer-events:none;user-select:none}
+.a4 .lhdate{position:absolute;top:298px;left:660px;width:120px;padding:1px 0;background:#fff;text-align:center;font-size:14px;font-weight:700;color:#2B3990;z-index:1}
+.a4 .lhw{position:relative;z-index:1;width:100%;border-collapse:collapse}
+.a4 .lhw>thead>tr>td,.a4 .lhw>tfoot>tr>td{padding:0;border:0}
+.a4 .lhw>tbody>tr{break-inside:auto}
+.a4 .lhw>tbody>tr>td{padding:0 40px;border:0}
+.a4 .lhtop{height:330px} .a4 .lhbot{height:72px}
+.a4 .frame{border:1.4px solid var(--a4c);border-radius:10px;overflow:hidden;position:relative;background:rgba(255,255,255,.72)}
+.a4 .ttl{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;border-bottom:1.2px solid var(--a4c);background:rgba(232,243,218,.75)}
+.a4 .doc{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.22em;color:#fff;background:var(--a4c);border-radius:20px;padding:3px 14px}
+.a4 .kv1{font-size:12.5px;color:var(--a4t)} .a4 .no2{color:#B42318;font-size:17px;font-weight:800;margin-left:4px}
+.a4 .comp{text-align:center;font-size:10.5px;color:var(--a4c);font-weight:600;padding:5px;background:rgba(245,250,239,.9);border-bottom:1px solid var(--a4l)}
+.a4 .meta{display:grid;grid-template-columns:1.55fr 1fr;border-bottom:1.2px solid var(--a4c)}
+.a4 .meta>div{padding:10px 16px} .a4 .meta .to{border-right:1px solid var(--a4l)}
+.a4 .lbl{font-size:9.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--a4t);margin-bottom:3px}
+.a4 .nm{font-size:15.5px;font-weight:700} .a4 .ln{font-size:12px;margin-top:3px}
+.a4 .kv{display:grid;grid-template-columns:70px 1fr;row-gap:5px;font-size:12.5px;align-content:center;height:100%}
+.a4 .kv span:nth-child(odd){color:var(--a4t)}
 .a4 table{width:100%;border-collapse:collapse}
-.a4 th{background:#EEF2FB;color:#1E3A8A;font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:9px 10px;border-bottom:1.2px solid #1E3A8A;text-align:left}
-.a4 td{padding:9px 10px;font-size:12.5px;border-bottom:1px solid #E3E8F4;vertical-align:top}
-.a4 td small{display:block;color:#5A6684;font-size:10.5px}
+.a4 th{background:rgba(232,243,218,.85);color:var(--a4c);font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:8px 10px;border-bottom:1.2px solid var(--a4c);text-align:left}
+.a4 td{padding:7px 10px;font-size:12.5px;border-bottom:1px solid #E2ECE4;vertical-align:top}
+.a4 td small{display:block;color:var(--a4t);font-size:10.5px}
 .a4 .r{text-align:right} .a4 .c{text-align:center}
-.a4 .fill{height:120px;border-bottom:1.2px solid #1E3A8A}
-.a4 .endblk{break-inside:avoid;border-top:1.2px solid #1E3A8A;margin-top:-1.2px} .a4 tr{break-inside:avoid} .a4 thead{display:table-header-group}
-.a4 .bot{display:grid;grid-template-columns:1.35fr 1fr;border-bottom:1.2px solid #1E3A8A}
-.a4 .wd{padding:12px 16px;border-right:1px solid #C9D3EA} .a4 .wd p{font-size:13px;font-weight:600}
-.a4 .tt{padding:10px 16px}
-.a4 .tt div{display:flex;justify-content:space-between;font-size:12.5px;padding:3px 0}
-.a4 .tt .g{border-top:1.4px solid #1E3A8A;margin-top:4px;padding-top:7px;font-size:17px;font-weight:800;color:#1E3A8A}
+.a4 .fill{height:60px;border-bottom:1.2px solid var(--a4c)}
+.a4 .endblk{break-inside:avoid;border-top:1.2px solid var(--a4c);margin-top:-1.2px} .a4 tr{break-inside:avoid} .a4 thead{display:table-header-group}
+.a4 .bot{display:grid;grid-template-columns:1.35fr 1fr;border-bottom:1.2px solid var(--a4c)}
+.a4 .wd{padding:10px 16px;border-right:1px solid var(--a4l)} .a4 .wd p{font-size:13px;font-weight:600}
+.a4 .tt{padding:8px 16px}
+.a4 .tt div{display:flex;justify-content:space-between;font-size:12.5px;padding:2px 0}
+.a4 .tt .g{border-top:1.4px solid var(--a4c);margin-top:4px;padding-top:6px;font-size:17px;font-weight:800;color:var(--a4c)}
 .a4 .ft{display:grid;grid-template-columns:1.35fr .95fr 1fr}
-.a4 .ft>div{padding:10px 14px;font-size:10.5px} .a4 .ft>div+div{border-left:1px solid #C9D3EA}
+.a4 .ft>div{padding:9px 14px;font-size:10.5px} .a4 .ft>div+div{border-left:1px solid var(--a4l)}
 .a4 .ft ol{padding-left:14px;line-height:1.45}
-.a4 .sg{display:flex;flex-direction:column;justify-content:space-between;text-align:center;min-height:96px}
-.a4 .sg .l{border-top:1px dashed #8C97B3;padding-top:4px;color:#5A6684}
-.a4 .ty{text-align:center;font-size:10px;color:#5A6684;padding:5px;border-top:1px solid #C9D3EA;background:#F7F9FD}
+.a4 .sg{display:flex;flex-direction:column;justify-content:space-between;text-align:center;min-height:84px}
+.a4 .sg .for{font-weight:700;color:var(--a4c)}
+.a4 .sg .l{border-top:1px dashed #8FA597;padding-top:4px;color:var(--a4t)}
+.a4 .ty{text-align:center;font-size:10px;color:var(--a4t);padding:4px;border-top:1px solid var(--a4l);background:rgba(245,250,239,.9)}
+@media print{.a4 .lhimg{position:fixed;width:210mm;height:297mm}.a4,.a4 .lhimg,.a4 .frame,.a4 th,.a4 .ttl,.a4 .doc{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 .a4.cancelled .frame::after{content:"CANCELLED";position:absolute;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);font-size:84px;font-weight:800;color:rgba(180,35,24,.18);letter-spacing:.08em}
 .rcpt{width:300px;background:#fff;color:#000;font-family:Arial,sans-serif;font-size:12.5px;line-height:1.35;padding:12px 12px 16px}
 .rcpt .c{text-align:center} .rcpt h4{font-size:16px;font-weight:800;margin:2px 0}

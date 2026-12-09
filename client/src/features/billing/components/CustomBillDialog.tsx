@@ -55,6 +55,7 @@ export function CustomBillDialog() {
       const s = useSession.getState();
       s.setSettings({ next_bill_no: Math.max(Number(s.settings.next_bill_no) || 0, Number(d.bill.bill_no) + 1) });
       queryClient.invalidateQueries({ queryKey: ['bills'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['dues'] });
       closeDialog();
       openDialog(<BillViewDialog bill={d.bill} fresh />);

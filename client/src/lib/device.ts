@@ -15,7 +15,8 @@ export function installId(): string {
   }
 }
 
-export const savedPhone = {
-  get: () => localStorage.getItem('shm_phone') || '',
-  set: (p: string) => localStorage.setItem('shm_phone', p),
+/** The login email, remembered on this device after a successful login. */
+export const savedEmail = {
+  get: () => { try { return localStorage.getItem('shm_email') || ''; } catch { return ''; } },
+  set: (e: string) => { try { localStorage.setItem('shm_email', e); } catch { /* private mode */ } },
 };

@@ -7,7 +7,7 @@ Written 2026-11-06. **BUILT the same day** (v2.0) — status below.
   My Plan screen (plan cards, pay, receipts, FAQ), plan banner, Telegram admin bot @shm_billing_bot (only chat 688777422), Razorpay code (Payment Links + webhook + return page),
   APK 2.0 (`SHM-Billing-v2.0.apk`, same signing key as 1.1, opens the server directly, no address screen).
 - Tests: 9 suites, 630 checks pass (new `tests/license_test.py` = 103). Emulator: key → PIN → My Plan checked.
-- LIVE on the test site https://billing.testing.shmtechnologies.com — Sri Sai = shop #1, Advanced, valid till 06 Dec 2026, key in `.dev/live-keys.txt`.
+- LIVE on the test site https://billing.testing.shmtechnologies.com — SABSN = shop #1, Advanced, valid till 06 Dec 2026, key in `.dev/live-keys.txt`.
   Backup before the move: `domains/testing.shmtechnologies.com/shm-backups/before-v2-20261106-1010.sql` (+ uploads .tgz, old config copy).
   Telegram webhook → `api/tg.php` (secret in `.dev/live-tg-secret.txt` and the server config).
 - LEFT: Razorpay test keys → put `rzp_key_id`, `rzp_key_secret`, `rzp_webhook_secret` in the server config; in the Razorpay dashboard add webhook
@@ -25,7 +25,7 @@ Admin (you) on Telegram              Shop owner's phone (APK)                 Ho
 → key created                        → sets 6-digit PIN → normal app opens       → every bill/product saved
                                                                                   with that shop's ID only
 End of month:                        "My Plan" → Pay ₹699 (Razorpay)          → Razorpay confirms payment
-bot: "Sri Sai paid ₹699, valid       → receipt shown, valid till next month      → license +1 month
+bot: "SABSN paid ₹699, valid       → receipt shown, valid till next month      → license +1 month
 till 6 Dec"                                                                       → Telegram message to you
 ```
 
@@ -79,7 +79,7 @@ Runs on the same Hostinger server (PHP webhook), so no extra server. It **only a
 - `/shops`: list with plan, valid till, paid / due
 - `/shop <name>`: details + buttons: Change plan · Add 1 month (cash paid) · Block · Unblock · New key · Reset devices
 - `/due`: shops ending in the next 7 days
-- Automatic messages: "Sri Sai Home Needs paid ₹699 · valid till 6 Dec", "3 shops expire tomorrow", daily 9 AM summary
+- Automatic messages: "SABSN paid ₹699 · valid till 6 Dec", "3 shops expire tomorrow", daily 9 AM summary
 
 ## 6. Razorpay
 
@@ -95,7 +95,7 @@ Runs on the same Hostinger server (PHP webhook), so no extra server. It **only a
 - **Every existing table** (products, customers, bills, bill_items, purchases, gst_filings, settings, users, devices, audit_log) gets a `shop_id`. Every query in the server code is changed to filter by the logged-in shop. Bill numbers start at 1 **per shop**, and barcodes / phone numbers are unique **per shop**.
 - Uploaded photos go into a separate folder per shop.
 - New security tests: shop A tries to read, change or print shop B's bills, products, photos and reports → all must fail. This runs along with the 8 existing test suites (527 checks).
-- Sri Sai Home Needs' current data becomes **shop #1**, after a full backup.
+- SABSN' current data becomes **shop #1**, after a full backup.
 - The bot token, Razorpay secret and database password stay in the private config file outside the website folder. They are never put in the APK or the zip.
 
 ## 8. APK changes (v2.0)
@@ -108,7 +108,7 @@ Runs on the same Hostinger server (PHP webhook), so no extra server. It **only a
 ## 9. Build order
 
 0. Put the project in git (right now the laptop is the only copy) and back up the live test database.
-1. Database: shops, licenses, payments + shop_id everywhere + move Sri Sai to shop #1.
+1. Database: shops, licenses, payments + shop_id everywhere + move SABSN to shop #1.
 2. Server: license check, plan limits, read-only lock, device limit.
 3. Telegram bot (webhook on Hostinger, your chat ID only).
 4. My Plan screen + pricing cards + FAQ + upgrade cards (web + APK, same look as the app).

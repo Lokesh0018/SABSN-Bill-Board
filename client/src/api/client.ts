@@ -1,5 +1,5 @@
 /**
- * Thin fetch wrapper for the PHP API (one entry point: api/index.php?r=<route>).
+ * Thin fetch wrapper for the Node.js API (api/<route>, e.g. api/bills/get?id=7).
  * - same-origin session cookie + X-CSRF-Token on every write
  * - retries a write once when the CSRF token went stale
  * - licence / session answers (401, 403 + code) are routed to the app through `apiEvents`
@@ -39,11 +39,10 @@ export const setCsrf = (t: string | undefined) => { if (t) csrfToken = t; };
 type Params = Record<string, string | number | boolean | null | undefined>;
 
 export function apiUrl(route: string, params: Params = {}) {
-  let u = `${BASE}api/index.php?r=${encodeURIComponent(route)}`;
-  for (const [k, v] of Object.entries(params)) {
-    if (v !== '' && v != null) u += `&${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`;
-  }
-  return u;
+  const qs = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) if (v !== '' && v != null) qs.set(k, String(v));
+  const s = qs.toString();
+  return `${BASE}api/${route.split('/').map(encodeURIComponent).join('/')}${s ? '?' + s : ''}`;
 }
 
 /** Server paths like "uploads/products/s1/abc.jpg" → URL that works on every route */

@@ -20,6 +20,7 @@ export function CancelBillDialog({ bill }: { bill: Bill }) {
       const d = await apiPost<{ bill: Bill }>('bills/cancel', { id: bill.id, password, reason });
       toast(`Sl. No. ${billNo(bill)} cancelled`);
       queryClient.invalidateQueries({ queryKey: ['bills'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       closeDialog();                                  // this dialog
       if (useDialogs.getState().stack.length) replaceDialog(<BillViewDialog bill={d.bill} />);   // the bill under it, now cancelled

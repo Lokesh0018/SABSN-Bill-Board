@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { api, setCsrf } from '@/api/client';
 import type { AuthPayload, License, Settings, User } from '@/types/api';
 
-/** Which screen the app is on. Everything before "app" is a full-screen gate. */
+/** Which screen the app is on. Everything before "app" is a full-screen gate; "login" is the first one on a new device. */
 export type Phase = 'loading' | 'error' | 'license' | 'blocked' | 'setup' | 'login' | 'pickPlan' | 'app';
 
 interface SessionState {
@@ -45,7 +45,7 @@ export const useSession = create<SessionState>((set, get) => ({
       const d = await api<AuthPayload>('auth/me');
       setCsrf(d.csrf);
       set({ settings: d.settings || EMPTY_SETTINGS });
-      if (d.license === false || !d.license) return get().showLicense();
+      if (d.license === false || !d.license) return get().showLogin();   // this device has no shop yet: email login finds it
       set({ license: d.license, loginReset: !!d.login_reset });
       if (d.license.state === 'blocked') return get().showBlocked();
       if (d.setup) return get().showSetup();

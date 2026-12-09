@@ -1,50 +1,54 @@
-# SHM Billing (SABSN Bill Board)
+# SHM Billing · Sri Ayyappa Bala Sai Nursery (SABSN)
 
-Billing SaaS for small shops: bills (Bill / Bill of Supply / Tax Invoice), A4 + 3-inch receipts,
-products, pay-later customers, reports, GST returns (CMP-08, GSTR-4, CA pack) and monthly plans (Razorpay).
+Billing app for the nursery: owner login with email + password → dashboard → bills printed on the nursery letterhead
+(Bill / Bill of Supply / Tax Invoice), 3-inch receipts, products (plants, pots, supplies), pay-later customers, reports,
+GST returns (CMP-08, GSTR-4, CA pack) and monthly plans (Razorpay). Everything runs on **Node.js** + MySQL.
 
 ## Folder layout
 
 ```
+package.json            Root: Node.js server dependencies + every command (npm run dev / build / start / test …)
+server/                 Node.js API (no framework): src/index.js = web server + routes, src/core.js = DB, session, login, validation
+  src/modules/          auth, settings (+ dashboard, reports), products, bills, gst, license, pay (Razorpay + Telegram send),
+                        rzp (Razorpay webhook), bot + tg (Telegram admin bot), legal (Terms / Privacy page)
+  src/cron-daily.js     daily check (plan reminders, AutoPay) — also runs by itself after requests
+  sql/                  central.sql + shop-tables.sql (new database), migrate.js (brings any database up to date)
+  scripts/seed-demo.js  local demo data for the nursery (products + a month of bills)
+  uploads/products/     product photos (kept on the server)
 client/                 Web app: React 19 + TypeScript + Vite + Tailwind CSS v4
-  src/
-    app/                App shell: router, layout (sidebar / bottom tabs), query client, API event wiring
-    api/client.ts       fetch wrapper for the PHP API (session cookie, CSRF, licence answers)
-    components/ui/      Shared UI kit: Button, Field, Modal, Segmented, Chips, Card, Notice, Switch …
-    features/
-      auth/             Licence key, first-time setup, login, paused shop
-      billing/          New Bill (product grid, bill panel, Custom Bill)
-      bills/            Bill history, bill view / print / cancel
-      products/         Products, Excel import, bulk photos
-      dues/             Pay later customers
-      reports/          Sales reports + SVG charts
-      gst/              GST overview, CMP-08, GSTR-4, purchases, CA pack, business report
-      plan/             My Plan, plan picker, Razorpay pay + AutoPay, upgrade cards
-      settings/         Shop profile, printers, GST on bills, login, devices, backup
-      print/            A4 bill + receipt documents, print helper
-      more/             Phone "More" menu
-    lib/                Formatting, amount in words, GST maths (same as the server), receipt printer (ESC/POS)
-    stores/             Session + dialog stack (zustand)
-    styles/             Tailwind theme (brand tokens), fonts, printed-document CSS
-server/                 PHP 8 API + MySQL (unchanged logic): api/, sql/, uploads/, .htaccess
-dev/                    Local servers: router.php, start-server.sh, START-DEMO.bat, RESET-DEMO-DATA.bat
-deploy/                 build.py → shm-billing-upload.zip (server/ + client/dist), DEPLOY-GUIDE.md
-docs/                   Plans, task history, security report, design references (bill designs, prototype)
-tests/                  Python API / security tests
+  src/features/         auth (login first), dashboard, billing, bills, products, dues, reports, gst, plan, settings, print, more
+  public/letterhead.jpg the A4 letterhead every A4 bill is printed on
+deploy/                 build.mjs → shm-billing-node.zip, shm-config.sample.json, DEPLOY-GUIDE.md
+tests/                  api.test.mjs — end-to-end API checks (node --test)
+docs/                   plans, task history, security report, approved bill designs + brand logo
 ```
 
 ## Run locally
 
+Needs Node.js 20.11+ and a MySQL / MariaDB database.
+
 ```bash
-bash dev/start-server.sh          # PHP API on http://127.0.0.1:8090 (needs XAMPP PHP + MariaDB)
-cd client && npm install && npm run dev   # web app on http://127.0.0.1:5173 (proxies /api to 8090)
+npm install                          # server packages (+ concurrently)
+npm --prefix client install          # web app packages
+npm run setup                        # asks for the MySQL login, writes shm-config.json, creates the tables,
+                                     # offers the demo nursery data (prints the login email + password)
+npm run dev                          # API on http://127.0.0.1:8090 + web app on http://127.0.0.1:5173, together
+```
+
+`npm run dev` runs both at once (`[api]` restarts when server code changes, `[web]` is Vite with hot reload and
+proxies `/api` + `/uploads` to the API). Open http://127.0.0.1:5173.
+
+## Test
+
+```bash
+npm start            # or npm run dev, in another terminal
+npm test             # node --test tests/ (makes and cancels one bill on the LOCAL server — never run it on live)
 ```
 
 ## Build + deploy
 
 ```bash
-python deploy/build.py            # builds client/ and packs server/ + client/dist into deploy/shm-billing-upload.zip
+npm run build        # builds the web app into client/dist (the server serves it)
+npm start            # production: one Node process serves the API + the web app
+npm run pack         # deploy/shm-billing-node.zip for Hostinger (see deploy/DEPLOY-GUIDE.md)
 ```
-
-Upload and extract the zip into the site folder on Hostinger (see `deploy/DEPLOY-GUIDE.md`).
-`server/.htaccess` sends every screen URL (/bills, /gst/cmp08 …) to `index.html`.

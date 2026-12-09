@@ -57,16 +57,13 @@ export const dayBefore = (ymd: string) => {
   return ymdOf(d);
 };
 
-export const daysTo = (ymd: string) =>
-  Math.round((new Date(ymd + 'T00:00').getTime() - new Date(today() + 'T00:00').getTime()) / 864e5);
-
 export const hourName = (h: number) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 
 export const pct = (n: number) => (Math.round(n * 100) / 100).toString();
 
 export const plural = (n: number, word: string, many = word + 's') => `${n} ${n === 1 ? word : many}`;
 
-/** "Sri Sai Home Needs" → "SS" */
+/** "Sri Ayyappa Bala Sai" → "SA" */
 export const initials = (name: string) =>
   String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 

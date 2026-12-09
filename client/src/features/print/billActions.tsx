@@ -11,7 +11,7 @@ export type BillView = 'a4' | 'rc';
 
 export function printBill(bill: Bill, settings: Settings, kind: BillView) {
   return kind === 'a4'
-    ? printElement(<A4Bill bill={bill} settings={settings} />, { kind: 'a4', title: billFileName(bill) })
+    ? printElement(<A4Bill bill={bill} settings={settings} />, { kind: 'a4', page: 'size:A4;margin:0', title: billFileName(bill) })   // letterhead runs to the paper edge
     : printElement(<Receipt bill={bill} settings={settings} />, { kind: 'rc', title: billFileName(bill) });
 }
 

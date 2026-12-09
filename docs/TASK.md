@@ -24,7 +24,7 @@ The owner sets up their own login; employees use the same key + same login. Ever
 
 ## Step 3 — Same app for every shop  [x] DONE 2026-11-07
 - Every screen, bill, receipt, PDF, WhatsApp text uses the shop's own name, address, mobile, initials.
-- Remove Sri Sai / furniture leftovers: ॐ on A4 bill (only if the top line says OM), mattress examples, HSN 9403 default,
+- Remove SABSN / furniture leftovers: ॐ on A4 bill (only if the top line says OM), mattress examples, HSN 9403 default,
   furniture help text, mattress test bill.
 
 ## Step 4 — Payment with one tap (Razorpay)  [x] DONE 2026-11-07
@@ -57,7 +57,7 @@ The owner sets up their own login; employees use the same key + same login. Ever
 - Emulator (debug APK): key → one setup screen → home → My Plan (Pay ₹699) → lock → login with remembered mobile. Screens in tests/apk/shots/v21-*.
 - Test site billing.testing.shmtechnologies.com = v2.1 (backup shm-backups/before-v21-20261107-0605.sql). Live checks 46/46.
   Real Razorpay window opened there with ₹499 pre-filled (shots/v21/razorpay-window.png); temp shop removed. No money taken.
-- Sri Sai (shop #1) will ask for mobile + password on the next open (old PIN gone).
+- SABSN (shop #1) will ask for mobile + password on the next open (old PIN gone).
 - APK 2.1 = SHM-Billing-v2.1.apk (project + Desktop), installs over 2.0/1.1.
 - WAITING (admin): tick webhook event order.paid in Razorpay; do the ₹1 test from the bot (❓ Help → 🧪 ₹1 test payment).
 
@@ -81,7 +81,7 @@ The owner sets up their own login; employees use the same key + same login. Ever
   payment page never uses the visitor's Host header; webhook ignores odd data; Settings "next bill number" change crash (old v1 bug).
 - Android 2.2: phone features blocked while the Razorpay window is open; browser fallback links https only.
 - Live: deployed + key_secret in server config; 46/46 live checks. Tests: 11 suites, 765 checks.
-- NOTE: Sri Sai (test site) needs a reset code: bot → Shops → Sri Sai → 🔓 Reset Login.
+- NOTE: SABSN (test site) needs a reset code: bot → Shops → SABSN → 🔓 Reset Login.
 
 ## Step 9 — Fix everything from the correctness review → bulletproof v2.3 (started 2026-11-09)
 Smart idea behind each fix in brackets.
@@ -106,11 +106,11 @@ Smart idea behind each fix in brackets.
 **Still needs the admin:** business details for the Terms/Contact page + receipts (seller_address, seller_email, support_phone, seller_gstin in the server config); real ₹1 payment + real AutoPay approval on a phone; rotate the bot token; delete Downloads/rzp-key.csv.
 **2026-11-09:** admin said no morning Telegram reminder → removed (daily check now only asks Razorpay about AutoPay shops; no cron needed).
 
-**Server cleaned 2026-11-09** (backup shm-backups/before-clean-20261109-0537.sql + uploads-before-clean.tgz + shm-config-before-clean.php): Sri Sai kept (plan, settings, owner login) but test bills, customers, demo products + photos, logs and all phones removed; next bill no = 1. Test shop "Billing_shop" (#2) removed. Contact details from shmtechnologies.com in the server config (seller_* + support_phone). **₹1 real-money test:** shop #6 "SHM Test Shop" (Standard, ends today), config `test_price => [6 => 1]` → Pay and AutoPay both ₹1. After the test: remove the test_price line and the test shop.
+**Server cleaned 2026-11-09** (backup shm-backups/before-clean-20261109-0537.sql + uploads-before-clean.tgz + shm-config-before-clean.php): SABSN kept (plan, settings, owner login) but test bills, customers, demo products + photos, logs and all phones removed; next bill no = 1. Test shop "Billing_shop" (#2) removed. Contact details from shmtechnologies.com in the server config (seller_* + support_phone). **₹1 real-money test:** shop #6 "SHM Test Shop" (Standard, ends today), config `test_price => [6 => 1]` → Pay and AutoPay both ₹1. After the test: remove the test_price line and the test shop.
 
 **💲 Prices from the bot (2026-11-09, LIVE test site):** ❓ Help → 💲 Prices → tap a plan → type the new price → ✅ Yes. Saved as kv price_<plan>; app, Pay, AutoPay, Terms page and bot use it at once (no new APK). AutoPay shops on that plan are stopped and asked to approve the new amount once. History under "Last changes". The config `test_price` line was removed from the live server (the bot now controls prices). Tests 797 checks.
 
-**Final clean 2026-11-09** (backup shm-backups/before-final-clean-20261109-0851.sql): ₹1 test passed (Razorpay pay_Ty0njfSXTJCF4e captured, receipt SHM-R-00008, bot showed it); test shop #6 removed, its unapproved AutoPay cancelled at Razorpay; Standard back to ₹499. Server now has only Sri Sai (no bills/products/devices/payments). live_check 54/54, Health all ✅. Client APK = SHM-Billing-v2.4.apk (versionCode 7). Not tested with real money: AutoPay (₹1 AutoPay test skipped by admin).
+**Final clean 2026-11-09** (backup shm-backups/before-final-clean-20261109-0851.sql): ₹1 test passed (Razorpay pay_Ty0njfSXTJCF4e captured, receipt SHM-R-00008, bot showed it); test shop #6 removed, its unapproved AutoPay cancelled at Razorpay; Standard back to ₹499. Server now has only SABSN (no bills/products/devices/payments). live_check 54/54, Health all ✅. Client APK = SHM-Billing-v2.4.apk (versionCode 7). Not tested with real money: AutoPay (₹1 AutoPay test skipped by admin).
 
 ## Step 10 — Owner picks the plan + 18% GST + billing changes (agreed 2026-11-11, BUILT + LIVE 2026-11-11)
 
@@ -146,7 +146,7 @@ Smart idea behind each fix in brackets.
 
 ### 10.6 Clear file names
 - [x] Bill PDF: bill no + customer name + date, e.g. `Bill-12-Hari-Prasad-11-Nov-2026.pdf`
-- [x] GST / CA files: shop name + return + period, e.g. `SRI-SAI-HOME-NEEDS-CMP-08-Q3-2026-27.pdf`, `SRI-SAI-HOME-NEEDS-CA-Pack-Nov-2026.xlsx`
+- [x] GST / CA files: shop name + return + period, e.g. `SABSN-CMP-08-Q3-2026-27.pdf`, `SABSN-CA-Pack-Nov-2026.xlsx`
 
 ### Order: 10.5 → 10.3 → 10.4 → 10.6 → 10.1 → 10.2 · backup + all tests before each deploy · no new APK needed
 
@@ -160,7 +160,7 @@ Smart idea behind each fix in brackets.
 - Note: one key can now be used on any number of phones. If a key leaks, the owner removes the strange phones; the admin makes a new key in the bot (🔁 Make a new key)
 
 ## Step 12 — Simpler My Plan, Pay later number, fast products, cleaner Settings  [x] DONE + LIVE 2026-11-11
-- [x] Sri Sai back to "new" (first_paid 0): it was made before "owner picks the plan", so it showed Standard. Next open = Pick your plan + pay
+- [x] SABSN back to "new" (first_paid 0): it was made before "owner picks the plan", so it showed Standard. Next open = Pick your plan + pay
 - [x] My Plan: only "₹499 + GST · a month" + **Pay now** (Razorpay window shows the total with 18% GST). Removed: Questions, How monthly payment works, License card, "You pay ₹X", amounts on Pay buttons / banner / AutoPay card. Kept: Compare plans (+ GST), Payment history + receipts, Terms/Refund links (Razorpay needs them)
 - [x] Pay later red number = only customers with a NEW Pay later bill since the owner last opened Pay later (kv dues_seen_<shop>, same on every phone)
 - [x] Product save fast: photo made ~800 px on the phone before upload (9.7 MB camera photo → saved in ~1 s on live; before it was refused over 5 MB), no reload of all products after save
@@ -173,14 +173,14 @@ Smart idea behind each fix in brackets.
 - [x] Bill items: ✕ remove button on every item; − / + / ✕ no longer lose the tap when the keyboard is open (mousedown preventDefault)
 - [x] Bills list on phone: card fits (amount inside), phone name short ("RMX3771")
 - [x] GST on bills: "The price you type on the bill… Has no GST (added on top) / Already has GST (customer pays the same price)"
-- [x] Sri Sai: Advanced, active till 2026-12-10 for owner testing (no payment) — set back to "Pick your plan" when testing is done
+- [x] SABSN: Advanced, active till 2026-12-10 for owner testing (no payment) — set back to "Pick your plan" when testing is done
 - [x] New tests/phone_ui_test.py (13) in run_all → 14/14 suites
-- [x] 2026-11-12 fix: AutoPay ON + owner pays once for ANOTHER plan → the old plan's AutoPay is now stopped (before: it kept charging the old amount and moved the shop back). App asks to turn AutoPay on again; plan sheet warns. license_test 171. LIVE. Also live: Advanced price ₹1 (test) + Sri Sai end date set to 12 Nov for the ₹1.18 AutoPay test — set Advanced back to ₹999 in the bot after testing
-- [x] 2026-11-12: Sri Sai set back to NEW (no plan, first_paid=0, Pick your plan screen). Unfinished AutoPay sub_Tz8SgZGGlCAG9T (0 paid) cancelled at Razorpay. Bills/products/phones kept. Backup: shm-backups/before-srisai-new-20261112-0443.sql
-- [x] 2026-11-12: Advanced test price ₹1 → ₹10 (₹11.80; ₹1 failed AutoPay: Razorpay ₹5 check > ₹1.18 mandate). Sri Sai pending AutoPay stopped. New test shop **Jai Shop** id 8, key BBEA-UK9H-28UL (new, picks plan). Set Advanced back to ₹999 after testing
+- [x] 2026-11-12 fix: AutoPay ON + owner pays once for ANOTHER plan → the old plan's AutoPay is now stopped (before: it kept charging the old amount and moved the shop back). App asks to turn AutoPay on again; plan sheet warns. license_test 171. LIVE. Also live: Advanced price ₹1 (test) + SABSN end date set to 12 Nov for the ₹1.18 AutoPay test — set Advanced back to ₹999 in the bot after testing
+- [x] 2026-11-12: SABSN set back to NEW (no plan, first_paid=0, Pick your plan screen). Unfinished AutoPay sub_Tz8SgZGGlCAG9T (0 paid) cancelled at Razorpay. Bills/products/phones kept. Backup: shm-backups/before-srisai-new-20261112-0443.sql
+- [x] 2026-11-12: Advanced test price ₹1 → ₹10 (₹11.80; ₹1 failed AutoPay: Razorpay ₹5 check > ₹1.18 mandate). SABSN pending AutoPay stopped. New test shop **Jai Shop** id 8, key BBEA-UK9H-28UL (new, picks plan). Set Advanced back to ₹999 after testing
 - [x] 2026-11-12: Jai Shop AutoPay test PASSED (₹11.80 pay_Tz96uiqUvGVdEU, sub_Tz96dwQoVXSYK9 active, Advanced till 11 Dec, next charge 12 Dec). Refunded in full: rfnd_Tz99pGuHNEixi2. AutoPay still ON (next ₹11.80 on 12 Dec) unless stopped
-- [x] 2026-11-12: tests done → Jai AutoPay cancelled at Razorpay, Sri Sai ₹1.18 refunded (rfnd_Tz9HGi2LnUNn1E), Advanced back to ₹999 (₹1,178.82). Both shops: Advanced till 11 Dec, no AutoPay
-- [x] 2026-11-12 HANDOVER CLEAN: Jai Shop deleted (its unapproved AutoPay sub_Tz9J6ahDarJsQj cancelled, 0 paid). Sri Sai wiped (bills, products, customers, logins, phones, test payments) → NEW, owner creates login + picks plan. NEW KEY DVXQ-FEJA-U9HW (old 4V9W key dead). Backups: shm-backups/before-handover-20261112-0533.sql + uploads-before-handover-*.tgz. Only shop left: #1 Sri Sai
+- [x] 2026-11-12: tests done → Jai AutoPay cancelled at Razorpay, SABSN ₹1.18 refunded (rfnd_Tz9HGi2LnUNn1E), Advanced back to ₹999 (₹1,178.82). Both shops: Advanced till 11 Dec, no AutoPay
+- [x] 2026-11-12 HANDOVER CLEAN: Jai Shop deleted (its unapproved AutoPay sub_Tz9J6ahDarJsQj cancelled, 0 paid). SABSN wiped (bills, products, customers, logins, phones, test payments) → NEW, owner creates login + picks plan. NEW KEY DVXQ-FEJA-U9HW (old 4V9W key dead). Backups: shm-backups/before-handover-20261112-0533.sql + uploads-before-handover-*.tgz. Only shop left: #1 SABSN
 
 ## Demo Shop for showing clients  [x] LIVE 2026-11-16
 - Shop #9 "Demo Shop" · Advanced · paid till 2027-11-16 (no payment record) · key SKP8-6KZX-QKRT · login 9999912345 / Demo@1234
@@ -190,15 +190,15 @@ Smart idea behind each fix in brackets.
 - [x] "📝 Custom Bill" button on New Bill (all plans). Form: customer name (old customers suggested) + phone, date (today, editable back to 1 year, not future, not a filed GST period), product rows (typed name + price; − 1 + shows once a name is typed; ✕; "+ Another product"), Total, Advance (required, > 0, ≤ total) Cash/UPI, Balance due, Generate Bill
 - [x] Saved as a normal bill (same number series, GST setting, PDF/print/WhatsApp) with bills.kind='custom', advance, advance_by; paid_by='Later' so the balance (total − advance) is in Pay later; cancel removes it
 - [x] Bills totals/reports: advance counts as Cash/UPI, only the balance as Pay later. Bill/receipt/thermal print show Advance paid + BALANCE DUE. List pill "Custom"
-- [x] migrate-v23.php (adds 3 empty columns to every shop's bills; old bills unchanged). Live: Sri Sai plan/payment/data checked identical before/after. Backup shm-backups/before-custom-bill-20261117-0518.sql + files tgz
+- [x] migrate-v23.php (adds 3 empty columns to every shop's bills; old bills unchanged). Live: SABSN plan/payment/data checked identical before/after. Backup shm-backups/before-custom-bill-20261117-0518.sql + files tgz
 - [x] tests/custom_bill_test.py (37) in run_all → 15 suites. Live check on a temporary shop (#10, deleted). Screenshots: shots/custom-bill/. No new APK
 - Receipt: "HSN -" no longer printed when a product has no HSN
 
-## Step 15 — Sl. No. + advance optional + Sri Sai bill-book details  [x] DONE + LIVE 2026-11-19
+## Step 15 — Sl. No. + advance optional + SABSN bill-book details  [x] DONE + LIVE 2026-11-19
 - [x] "🔢 Sl. No. (optional)" box right below Customer name on New Bill and Custom Bill (shop's own bill-book number, up to 20 letters/numbers/-/). Saved in bills.sl_no (migrate-v24.php, empty for old bills)
 - [x] A4 bill: Sl. No. in RED + our automatic number now labelled "Bill No."; receipt preview: Sl. No. red; thermal printer: Sl. No. big + bold (black-only printers); Bills list shows "Sl …" in red; search + Excel include Sl. No.
 - [x] Custom Bill: Advance optional (empty/0 → whole total goes to Pay later; "Advance paid" row hidden, paid-by says Pay later)
-- [x] Live Sri Sai: address "D.No.6-107/1C, Chandrampalem Junction, Madhurawada, Visakhapatnam - 530 048.", Cell 8341651860 + 9701497974 (from the bill book photo); 2 bills removed, next bill No. 1. Plan Standard paid till 15 Dec, login, 4 phones, customer kept
+- [x] Live SABSN: address "D.No.6-107/1C, Chandrampalem Junction, Madhurawada, Visakhapatnam - 530 048.", Cell 8341651860 + 9701497974 (from the bill book photo); 2 bills removed, next bill No. 1. Plan Standard paid till 15 Dec, login, 4 phones, customer kept
 - [x] Tests: custom_bill_test 48, all 15 suites pass; live_check 46/46. Backup shm-backups/before-slno-20261119-1009.sql + files-before-slno-*.tgz. No new APK
 - [x] 2026-11-19 (2nd change, LIVE): Sl. No. is THE bill number — typed by hand on every New Bill + Custom Bill (REQUIRED, no auto-fill). Our internal bill_no hidden from owners/customers: A4, receipt, thermal, PDF/file name, WhatsApp text, bill titles, cancel, Bills list, Pay later, reports "biggest bill", GST B2B + CA pack Sales register + Bills Excel all show Sl. No. (old bills without one show their old number). Settings "Next bill number" hidden. Duplicate Sl. No. allowed. Tests: helpers type Sl. No. = next internal number; all 15 suites pass (custom_bill 50). Backup before-slno2-20261119-1125.sql
 
@@ -206,4 +206,4 @@ Smart idea behind each fix in brackets.
 - [x] targetSdk/compileSdk 35 → 36 (Play requirement), versionCode 9, versionName 1.0.0 (was 2.6, changed for Play). Signed with the same release key (SHA-256 A7:F4:15:9E…). Files: SHM-Billing-1.0.0.aab + -mapping.txt (+ Desktop copies), SHM-Billing-1.0.0.apk (upload to Play for crash reports). Smoke test on Android 15 emulator: installs, opens the license screen, no crash. No code changes besides the version/target
 - [x] Play review shop on live: #11 "Play Review Shop", Advanced paid till 2027-11-22, key AG3Z-4C2D-WGAJ, login 9000012345 / PlayReview@2026, 3 sample products. Only for Google reviewers; delete after approval if wanted
 - [x] 2026-11-23 Play Store assets: Desktop/SHM Billing Play Store Assets (icon-512, feature-graphic-1024x500, screenshot-1..8 1080x1920, store-listing-text.txt). Made from LOCAL demo shop #301 'Sri Lakshmi Furniture' (key FL3G-UEXZ-WC3N, 9876543210 / Demo@12345); scripts .dev/play_demo_shop.py, play_raw_shots.py, play_assets.py
-- [x] 2026-11-23: phone app name → "SHM Bill : Sri Sai Home Needs" (strings.xml app_name); AAB rebuilt same version 1.0.0 / code 9, copied to Desktop + Desktop/SHM Billing Play Store Assets (with new mapping.txt)
+- [x] 2026-11-23: phone app name → "SHM Bill : SABSN" (strings.xml app_name); AAB rebuilt same version 1.0.0 / code 9, copied to Desktop + Desktop/SHM Billing Play Store Assets (with new mapping.txt)

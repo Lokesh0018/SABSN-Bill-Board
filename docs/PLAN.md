@@ -1,6 +1,6 @@
 # SHM Billing — plan of action (end to end)
 
-Client: **SRI SAI HOME NEEDS**, Madhurawada, Visakhapatnam (composition dealer → **Bill of Supply**).
+Client: **SABSN**, Madhurawada, Visakhapatnam (composition dealer → **Bill of Supply**).
 Design: **Saffron — simple** (`designs/02-saffron-simple.html`). Clickable prototype: `prototype.html`.
 Hosting: the client's **Hostinger web hosting** (PHP + MySQL). Date: 2026-10-07.
 

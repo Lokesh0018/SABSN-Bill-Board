@@ -1,0 +1,564 @@
+/**
+ * SHM Billing — shared core (the Node.js version of the old bootstrap.php): config, database, request context,
+ * JSON replies, session, login helpers, CSRF, input validation, audit log, CSV, dates.
+ *
+ * How a request works: index.js creates a context (AsyncLocalStorage), so every helper here — q(), body(), out(),
+ * shopId(), me() — works without passing the request around, the same way the PHP globals did.
+ * out()/fail() THROW a Reply; index.js catches it and sends it. Each request gets ONE database connection of its own,
+ * so transactions, SELECT … FOR UPDATE and GET_LOCK behave exactly as they did in PHP (released when the request ends).
+ */
+import { AsyncLocalStorage } from 'node:async_hooks';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import mysql from 'mysql2/promise';
+import bcrypt from 'bcryptjs';
+import { currentDevice } from './modules/license.js';
+
+process.env.TZ = 'Asia/Kolkata';
+
+export const APP_VERSION = '3.0.0';
+export const SESSION_MAX = 400 * 86400;    // stays logged in until "Log out" (the phone's login token brings the login back anyway)
+export const SESSION_IDLE = 400 * 86400;
+export const DEVICE_COOKIE = 'shm_dev';
+export const MAX_JSON = 1_000_000;         // 1 MB JSON body
+export const SERVER_DIR = path.resolve(import.meta.dirname, '..');
+export const ROOT = path.resolve(SERVER_DIR, '..');
+/** server/uploads — product photos (served at /uploads/products/…) */
+export const UPLOADS_DIR = path.join(SERVER_DIR, 'uploads');
+
+/* ---------------- config ----------------
+   shm-config.json is looked for ABOVE the app first (Hostinger home folder, outside the website), then in the project
+   folder (gitignored). Every value can also come from an environment variable: SHM_DB_PASS, SHM_RZP_KEY_ID, … */
+let CFG = null;
+/** Where shm-config.json may be (first found wins). The last one is the project folder. */
+export const CONFIG_PLACES = () => [process.env.SHM_CONFIG, path.join(ROOT, '..', 'shm-config.json'), path.join(ROOT, '..', '..', 'shm-config.json'), path.join(ROOT, 'shm-config.json')].filter(Boolean);
+export class ConfigError extends Error {}
+export function cfg() {
+  if (CFG) return CFG;
+  let c = null, dir = ROOT;
+  for (const f of CONFIG_PLACES()) {
+    if (!fs.existsSync(f)) continue;
+    try { c = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { throw new ConfigError(`${f} is not valid JSON: ${e.message}`); }
+    dir = path.dirname(f); break;
+  }
+  c ??= {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (!k.startsWith('SHM_') || k === 'SHM_CONFIG' || k === 'SHM_PORT') continue;
+    const key = k.slice(4).toLowerCase();
+    let val = v;
+    if (v === 'true' || v === 'false') val = v === 'true';
+    else if (/^[[{]/.test(v)) { try { val = JSON.parse(v); } catch { /* keep text */ } }      // SHM_TG_ADMIN_CHATS=[688777422]
+    else if (/^\d{1,9}$/.test(v) && key.endsWith('port')) val = Number(v);
+    c[key] = val;
+  }
+  if (!c.db_name) throw new ConfigError('Server is not configured yet: run `npm run setup` (or copy deploy/shm-config.sample.json to shm-config.json and fill it in).');
+  c = { db_port: 3306, https_only: true, log_dir: path.join(dir, 'shm-logs'), data_dir: path.join(dir, 'shm-data'), setup_key: '', trust_proxy_header: '', ...c };
+  const k = String(c.setup_key || '');
+  if (k.toUpperCase().includes('PUT-') || k.toUpperCase().includes('CHANGE')) c.setup_key = '';
+  else if (k !== '' && k.length < 24 && c.https_only) c.setup_key = '';
+  for (const [n, v] of Object.entries(c)) if (typeof v === 'string' && v.includes('PUT-')) c[n] = '';   // a sample value left in the config = not set
+  for (const [n, v] of Object.entries(c)) if (n.endsWith('_dir') && typeof v === 'string' && !path.isAbsolute(v)) c[n] = path.resolve(dir, v);
+  return (CFG = c);
+}
+
+/* ---------------- logging ---------------- */
+export function logError(msg) {
+  try {
+    const d = cfg().log_dir;
+    fs.mkdirSync(d, { recursive: true, mode: 0o700 });
+    fs.appendFileSync(path.join(d, `app-${date('Y-m')}.log`), `[${new Date().toISOString()}] ${msg}\n`);
+  } catch { console.error(msg); }
+}
+
+/* ---------------- replies ---------------- */
+/** Thrown by out()/fail()/send*(); index.js turns it into the HTTP response. */
+export class Reply {
+  constructor(status, body, headers = {}) { this.status = status; this.body = body; this.headers = headers; }
+}
+export function out(data, code = 200) {
+  throw new Reply(code, JSON.stringify(data), { 'Content-Type': 'application/json; charset=utf-8' });
+}
+export function fail(msg, code = 400, extra = undefined) { out({ error: msg, ...(extra || {}) }, code); }
+/** Any other answer: a file download, a picture, an HTML page. */
+export function sendRaw(body, contentType, { filename, status = 200, headers = {} } = {}) {
+  const h = { 'Content-Type': contentType, ...headers };
+  if (filename) h['Content-Disposition'] = `attachment; filename="${String(filename).replace(/[^A-Za-z0-9._-]/g, '_')}"`;
+  throw new Reply(status, body, h);
+}
+export function setHeader(name, value) { ctx().headers[name] = value; }
+
+/* ---------------- request context ---------------- */
+const als = new AsyncLocalStorage();
+/** The current request (or script) context. */
+export function ctx() {
+  const c = als.getStore();
+  if (!c) throw new Error('No request context');
+  return c;
+}
+export function newContext(extra = {}) {
+  return { method: 'GET', query: {}, reqHeaders: {}, ip: '127.0.0.1', cookies: {}, setCookies: [], headers: {},
+    json: {}, form: {}, files: {}, raw: Buffer.alloc(0), session: null, sid: null, sidNew: false, sessionStart: '',
+    conn: null, inTx: false, shopId: null, cache: new Map(), after: [], ...extra };
+}
+/** Runs fn inside a context with its own database connection (used by index.js, cron, migrations, scripts). */
+export async function withContext(c, fn) {
+  return als.run(c, async () => {
+    try { return await fn(); }
+    finally { await releaseConn(c); }
+  });
+}
+/** Work to do after the answer was sent (Telegram messages, the daily check). */
+export function afterResponse(fn) { ctx().after.push(fn); }
+/** Per-request cache: the PHP `static $x` values. */
+export async function cached(key, make, fresh = false) {
+  const m = ctx().cache;
+  if (!fresh && m.has(key)) return m.get(key);
+  const v = await make();
+  m.set(key, v);
+  return v;
+}
+export const forget = key => ctx().cache.delete(key);
+
+/** ?name= from the URL ($_GET). Always a string or undefined. */
+export const qs = name => { const v = ctx().query[name]; return v === undefined ? undefined : String(v); };
+/** JSON body (php://input). Empty object when there is none. */
+export const body = () => ctx().json || {};
+/** Fields of a multipart form ($_POST). */
+export const form = () => ctx().form || {};
+/** Uploaded files of a multipart field ($_FILES): [{ name, type, data: Buffer, size }] */
+export const files = field => ctx().files[field] || [];
+
+/* ---------------- cookies ---------------- */
+export const getCookie = name => ctx().cookies[name];
+export function setCookie(name, value, { expires = 0, path: p = '/', secure = isHttps(), httpOnly = true, sameSite = 'Strict' } = {}) {
+  let s = `${name}=${encodeURIComponent(value)}; Path=${p}`;
+  if (expires) s += `; Expires=${new Date(expires * 1000).toUTCString()}`;
+  if (secure) s += '; Secure';
+  if (httpOnly) s += '; HttpOnly';
+  if (sameSite) s += `; SameSite=${sameSite}`;
+  ctx().setCookies.push(s);
+}
+
+/* ---------------- database ---------------- */
+let POOL = null;
+function pool() {
+  if (POOL) return POOL;
+  const c = cfg();
+  POOL = mysql.createPool({
+    host: c.db_host, port: Number(c.db_port), user: c.db_user, password: c.db_pass, database: c.db_name, charset: 'utf8mb4',
+    decimalNumbers: true, dateStrings: true, supportBigNumbers: true, connectionLimit: Number(c.db_pool || 20),
+    flags: ['-FOUND_ROWS'],       // UPDATE … tells the rows really CHANGED (same as PHP PDO)
+    timezone: '+05:30',
+  });
+  return POOL;
+}
+export async function closePool() { if (POOL) { await POOL.end(); POOL = null; } }
+async function conn() {
+  const c = ctx();
+  if (!c.conn) {
+    c.conn = await pool().getConnection();
+    if (!c.conn.__tz) { await c.conn.query("SET time_zone = '+05:30'"); c.conn.__tz = true; }
+  }
+  return c.conn;
+}
+async function releaseConn(c) {
+  if (!c.conn) return;
+  const cn = c.conn; c.conn = null;
+  try {
+    if (c.inTx) await cn.query('ROLLBACK');
+    await cn.query('SELECT RELEASE_ALL_LOCKS()');
+    cn.release();
+  } catch { try { cn.destroy(); } catch { /* gone */ } }
+  c.inTx = false;
+}
+
+/* one shop per request: every shop has its own tables (s1_bills, s2_bills, …). Queries name shop tables as {bills};
+   q() fills in the current shop's prefix. With no shop chosen a shop query throws, so one shop can never read another's rows. */
+export const SHOP_TABLES = ['settings', 'users', 'login_attempts', 'products', 'customers', 'bills', 'bill_items', 'purchases', 'gst_filings', 'dues_payments', 'audit_log'];
+export function shopUse(id) { ctx().shopId = id ? Number(id) : null; ctx().cache.clear(); }
+export const shopId = () => ctx().shopId;
+export function shopPrefix(id = undefined) {
+  const n = Number(id ?? shopId());
+  if (!n || n < 1) throw new Error('No shop chosen for a shop query');
+  return `s${n}_`;
+}
+export function shopSql(sql) {
+  if (!sql.includes('{')) return sql;
+  return sql.replace(/\{([a-z_]+)\}/g, (_, t) => {
+    if (!SHOP_TABLES.includes(t)) throw new Error(`Unknown table {${t}}`);
+    return '`' + shopPrefix() + t + '`';
+  });
+}
+
+/** One query result — the PDOStatement fetch styles. */
+class Result {
+  constructor(rows) { this.rows = Array.isArray(rows) ? rows : []; this.header = Array.isArray(rows) ? null : rows; }
+  /** fetch(): first row or null */
+  get row() { return this.rows[0] ?? null; }
+  /** fetchColumn(): first column of the first row, or null */
+  get col() { const r = this.rows[0]; return r ? Object.values(r)[0] ?? null : null; }
+  /** fetchAll(PDO::FETCH_COLUMN): first column of every row */
+  get cols() { return this.rows.map(r => Object.values(r)[0]); }
+  /** rowCount() */
+  get affected() { return this.header ? this.header.affectedRows : this.rows.length; }
+  /** lastInsertId() */
+  get insertId() { return this.header ? this.header.insertId : 0; }
+}
+/** Runs SQL with ? placeholders. {table} names become this shop's tables. */
+export async function q(sql, args = []) {
+  const cn = await conn();
+  const [rows] = await cn.query(shopSql(sql), args.map(a => (a === undefined ? null : typeof a === 'bigint' ? String(a) : a)));
+  return new Result(rows);
+}
+export async function begin() { await q('START TRANSACTION'); ctx().inTx = true; }
+export async function commit() { await q('COMMIT'); ctx().inTx = false; }
+export async function rollback() { if (ctx().inTx) { await q('ROLLBACK'); ctx().inTx = false; } }
+
+/* ---------------- request basics ---------------- */
+export function isHttps() {
+  const h = ctx().reqHeaders;
+  return ctx().https === true || h['x-forwarded-proto'] === 'https';
+}
+export function clientIp() {
+  const h = cfg().trust_proxy_header;
+  const c = ctx();
+  if (h) {
+    const v = c.reqHeaders[String(h).toLowerCase().replace(/^http_/, '').replace(/_/g, '-')];
+    if (v) { const ip = String(v).split(',').pop().trim(); if (isIp(ip)) return ip; }
+  }
+  return String(c.ip || '0.0.0.0').replace(/^::ffff:/, '');
+}
+export const isIp = s => /^(\d{1,3}\.){3}\d{1,3}$/.test(s) || (s.includes(':') && /^[0-9a-f:.]+$/i.test(s));
+
+/** Security headers for every API answer. */
+export function apiHeaders() {
+  return {
+    'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+    'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", 'Cross-Origin-Resource-Policy': 'same-origin',
+    'Cache-Control': 'no-store', ...(isHttps() ? { 'Strict-Transport-Security': 'max-age=31536000' } : {}),
+  };
+}
+
+/* ---------------- session (MySQL table `sessions`, the id is stored hashed) ---------------- */
+const sessCookie = () => (isHttps() ? '__Host-shm_sid' : 'shm_sid');
+const sidHash = sid => sha256(`sess|${sid}`);
+export async function startSession() {
+  const c = ctx();
+  const sid = c.cookies[sessCookie()];
+  let data = null;
+  if (sid && /^[A-Za-z0-9_-]{40,128}$/.test(sid)) {
+    const r = (await q('SELECT data FROM sessions WHERE id = ? AND expires > ?', [sidHash(sid), now()])).row;
+    if (r) { try { data = JSON.parse(r.data); c.sid = sid; } catch { data = null; } }
+  }
+  if (!data) { data = {}; c.sid = randomToken(36); c.sidNew = true; }   // strict mode: an unknown id is never taken over
+  c.session = data;
+  if (data.uid) {
+    if (now() - Number(data.last || 0) > SESSION_IDLE || now() - Number(data.born || 0) > SESSION_MAX) { c.session = {}; await sessionRegenerate(); }
+    else c.session.last = now();
+  }
+  if (!c.session.csrf) c.session.csrf = randomHex(32);
+  c.sessionStart = JSON.stringify(c.session);
+}
+/** session_regenerate_id(true): a new id; the old one stops working. */
+export async function sessionRegenerate() {
+  const c = ctx();
+  if (c.sid && !c.sidNew) await q('DELETE FROM sessions WHERE id = ?', [sidHash(c.sid)]);
+  c.sid = randomToken(36); c.sidNew = true;
+}
+/** $_SESSION = [...] */
+export function sessionSet(obj) { ctx().session = obj; }
+/** Saves the session (called by index.js after the handler). */
+export async function saveSession() {
+  const c = ctx();
+  if (!c.session || !c.sid) return;
+  const s = JSON.stringify(c.session);
+  if (c.sidNew || s !== c.sessionStart || Math.random() < 0.02) {
+    await q('INSERT INTO sessions (id, data, expires) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE data = VALUES(data), expires = VALUES(expires)', [sidHash(c.sid), s, now() + SESSION_IDLE]);
+    if (Math.random() < 0.01) await q('DELETE FROM sessions WHERE expires < ?', [now()]);
+  }
+  if (c.sidNew) setCookie(sessCookie(), c.sid, { expires: 0 });
+}
+export const session = () => ctx().session;
+
+/* ---------------- login ---------------- */
+export async function me() {
+  return cached('me', async () => {
+    const s = session();
+    if (!s.uid) await rememberLogin();   // app / phone restarted: this phone's login token logs it back in
+    const ss = session();
+    if (!ss.uid) return null;
+    const dev = await currentDevice();
+    if (Number(ss.shop || 0) !== Number(shopId()) || Number(ss.dev || 0) !== Number(dev ? dev.id : -1)) {   // a login belongs to one shop and one device
+      sessionSet({ csrf: ss.csrf || randomHex(32) }); return null;
+    }
+    const row = (await q('SELECT id, name, role, login_ver FROM {users} WHERE id = ? AND active = 1 AND role = "owner"', [Number(ss.uid)])).row;
+    if (!row || Number(row.login_ver) !== Number(ss.ver ?? -1)) { sessionSet({ csrf: ss.csrf || randomHex(32) }); return null; }   // password changed / login reset
+    delete row.login_ver;
+    return row;
+  });
+}
+export const loginCookie = () => (isHttps() ? '__Host-shm_login' : 'shm_login');
+/** After login: a random token saved (hashed) on this phone's device row + an httponly cookie for 400 days. */
+export async function rememberSet(dev, uid, ver) {
+  const t = randomHex(32);
+  await q('UPDATE shop_devices SET login_hash = ?, login_uid = ?, login_ver = ? WHERE id = ?', [sha256(t), uid, ver, dev]);
+  setCookie(loginCookie(), t, { expires: now() + 400 * 86400 });
+}
+export async function rememberClear(dev) {
+  if (dev) await q('UPDATE shop_devices SET login_hash = NULL, login_uid = NULL, login_ver = NULL WHERE id = ?', [dev]);
+  setCookie(loginCookie(), '', { expires: now() - 3600 });
+}
+/** The token only works on the same phone (device not removed), for the same shop, and only while the password is unchanged. */
+async function rememberLogin() {
+  const t = String(getCookie(loginCookie()) || '');
+  if (!/^[a-f0-9]{64}$/.test(t) || !shopId()) return;
+  const d = await currentDevice(); if (!d) return;
+  const r = (await q('SELECT login_uid, login_ver FROM shop_devices WHERE id = ? AND revoked = 0 AND shop_id = ? AND login_hash = ?', [d.id, shopId(), sha256(t)])).row;
+  if (!r || !r.login_uid) return;
+  const csrf = session().csrf || randomHex(32);
+  await sessionRegenerate();
+  sessionSet({ uid: Number(r.login_uid), dev: Number(d.id), shop: Number(shopId()), ver: Number(r.login_ver), last: now(), born: now(), csrf });
+}
+/** Wrong password inside a logged-in session (cancel bill, change password): 5 in 15 minutes ends the session. */
+export async function pinGuardFail(why) {
+  const s = session();
+  const f = (s.pin_fails || []).filter(t => t > now() - 900); f.push(now());
+  if (f.length >= 5) {
+    await audit(Number(s.uid || 0) || null, 'pin_lockout', why);
+    await rememberClear(Number(s.dev || 0));
+    sessionSet({}); await sessionRegenerate(); session().csrf = randomHex(32);
+    fail('Too many wrong passwords. Please log in again.', 401);
+  }
+  s.pin_fails = f; await sleep(400); fail('Wrong password.', 403);
+}
+export async function needAuth() { const u = await me(); if (!u) fail('Please log in again.', 401); return u; }
+export async function needOwner() { const u = await needAuth(); if (u.role !== 'owner') fail('Only the owner can do this.', 403); return u; }
+
+export function csrfCheck() {
+  const c = ctx();
+  if (c.method === 'GET') return;
+  const t = String(c.reqHeaders['x-csrf-token'] || '');
+  if (t === '' || !session().csrf || !hashEquals(session().csrf, t)) fail('Security check failed. Please reload the page.', 403);
+  const origin = String(c.reqHeaders.origin || '');
+  if (origin !== '') {
+    let host = '';
+    try { host = new URL(origin).host; } catch { /* bad origin */ }
+    if (host.toLowerCase() !== String(c.reqHeaders.host || '').toLowerCase()) fail('Request blocked.', 403);
+  }
+}
+export const passwordHash = p => bcrypt.hashSync(p, 10);
+export const passwordVerify = (p, h) => { try { return !!h && bcrypt.compareSync(p, h); } catch { return false; } };
+
+/* ---------------- validation (same messages as before) ---------------- */
+/** Scalar → string; arrays/objects are refused. */
+export function strOf(v, field = 'Value') {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' && Number.isFinite(v)) return String(v);
+  fail(`${field}: invalid value`);
+}
+export const clean = v => String(v).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '').trim();
+export function vStr(v, field, max, req = false) {
+  if (v === null || v === undefined) v = '';
+  if (typeof v !== 'string' && typeof v !== 'number') fail(`${field}: invalid value`);
+  v = clean(String(v)).replace(/\s+/gu, ' ');
+  if (!isWellFormed(v)) fail(`${field}: invalid text`);
+  if (req && v === '') fail(`${field} is required`);
+  if (mbLen(v) > max) fail(`${field} is too long (max ${max} letters)`);
+  return v;
+}
+export function vText(v, field, max) {
+  if (typeof v !== 'string') v = '';
+  v = clean(v.replace(/\r/g, ''));
+  if (!isWellFormed(v)) fail(`${field}: invalid text`);
+  if (mbLen(v) > max) fail(`${field} is too long`);
+  return v;
+}
+export function vInt(v, field, min, max) {
+  if (typeof v === 'string' && /^-?\d{1,10}$/.test(v)) v = parseInt(v, 10);
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < min || v > max) fail(`${field}: please enter a number from ${min} to ${max}`);
+  return v;
+}
+/** Money → paise (int). Accepts 1234, 1234.5, "1,234.50". */
+export function vMoney(v, field) {
+  if (typeof v === 'number') v = String(v);
+  if (typeof v !== 'string') fail(`${field}: enter a valid amount`);
+  v = v.trim().replace(/[, ₹]/g, '');
+  if (!/^\d{1,9}(\.\d{1,2})?$/.test(v)) fail(`${field}: enter a valid amount`);
+  const p = Math.round(parseFloat(v) * 100);
+  if (p <= 0) fail(`${field} must be more than zero`);
+  return p;
+}
+export function vPhone(v) {
+  v = strOf(v).replace(/\D/g, '');
+  if (v === '') return '';
+  if (v.length === 12 && v.startsWith('91')) v = v.slice(2);
+  if (!/^[6-9]\d{9}$/.test(v)) fail('Phone must be a 10-digit mobile number');
+  return v;
+}
+/** Login email: trimmed + lower case. '' when empty (callers decide if it is required). */
+export function vEmail(v) {
+  v = strOf(v, 'Email').trim().toLowerCase();
+  if (v === '') return '';
+  if (v.length > 120 || !EMAIL_RE.test(v)) fail('Please type a valid email address, like name@gmail.com');
+  return v;
+}
+export const EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i;
+export function vGstin(v) {
+  v = strOf(v).replace(/\s/g, '').toUpperCase();
+  if (v === '') return '';
+  if (!/^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(v)) fail('GSTIN looks wrong. It has 15 letters/numbers, e.g. 37ABCDE1234F1Z5');
+  return v;
+}
+export function vHsn(v) {
+  v = strOf(v).replace(/\s/g, '');
+  if (v !== '' && !/^\d{4,8}$/.test(v)) fail('HSN must be 4 to 8 digits');
+  return v;
+}
+export function vBarcode(v) {
+  v = strOf(v).replace(/\s/g, '');
+  if (v === '') return null;
+  if (!/^[0-9A-Za-z-]{3,40}$/.test(v)) fail('Barcode can only have letters, numbers and -');
+  return v;
+}
+export function vDate(v, field) {
+  v = strOf(v);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) fail(`${field}: invalid date`);
+  const [y, m, d] = v.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || dt.getMonth() !== m - 1 || dt.getDate() !== d) fail(`${field}: invalid date`);
+  return v;
+}
+/** paise → "1234.50" */
+export const money = paise => (paise / 100).toFixed(2);
+/** DECIMAL → paise */
+export const toPaise = dec => Math.round(Number(dec || 0) * 100);
+
+/* ---------------- audit + small saved values ---------------- */
+export async function audit(uid, action, detail = '') {
+  await q('INSERT INTO {audit_log} (user_id, action, detail, ip, at) VALUES (?, ?, ?, ?, NOW())', [uid, action, mbSubstr(detail, 0, 500), clientIp()]);
+}
+export async function kvRead(k) { const v = (await q('SELECT v FROM kv WHERE k = ?', [k])).col; return v === null ? null : String(v); }
+export async function kvPut(k, v) { await q('INSERT INTO kv (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)', [k, String(v)]); }
+
+/* ---------------- CSV (safe against Excel formula injection) ---------------- */
+export function csvCell(v) {
+  let s = v === null || v === undefined ? '' : String(v);
+  if (s !== '' && ['=', '+', '-', '@', '\t', '\r'].includes(s[0]) && !isNumeric(s)) s = "'" + s;
+  return '"' + s.replace(/"/g, '""') + '"';
+}
+/** SABSN: the shop name as a file-name part (CA and owner see whose file it is). */
+export async function shopFileName() {
+  const n = String((await q('SELECT shop_name FROM {settings} WHERE id = 1')).col || 'Shop').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toUpperCase();
+  return (n !== '' ? n : 'SHOP').slice(0, 40);
+}
+export function sendCsv(filename, rows) {
+  const text = '﻿' + rows.map(r => r.map(csvCell).join(',') + '\r\n').join('');
+  sendRaw(Buffer.from(text, 'utf8'), 'text/csv; charset=utf-8', { filename });
+}
+
+/* ---------------- small PHP-like helpers ---------------- */
+export const now = () => Math.floor(Date.now() / 1000);
+export const sleep = ms => new Promise(r => setTimeout(r, ms));
+/** random_int(min, max), both included */
+export const randomInt = (min, max) => crypto.randomInt(min, max + 1);
+export const randomHex = bytes => crypto.randomBytes(bytes).toString('hex');
+export const randomToken = bytes => crypto.randomBytes(bytes).toString('base64url');
+export const sha256 = (s, raw = false) => crypto.createHash('sha256').update(s).digest(raw ? undefined : 'hex');
+export const hmacSha256 = (s, key) => crypto.createHmac('sha256', key).update(s).digest('hex');
+export function hashEquals(a, b) {
+  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+export const mbLen = s => [...String(s)].length;
+export const mbSubstr = (s, start, len = undefined) => [...String(s)].slice(start, len === undefined ? undefined : start + len).join('');
+export const isNumeric = s => typeof s === 'number' ? Number.isFinite(s) : /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(String(s));
+const isWellFormed = s => (typeof s.isWellFormed === 'function' ? s.isWellFormed() : !/[\uD800-\uDFFF]/.test(s));
+/** number_format($n, $dec, '.', $thousands) */
+export function numberFormat(n, dec = 0, point = '.', thousands = ',') {
+  const [i, f] = Math.abs(Number(n)).toFixed(dec).split('.');
+  return (Number(n) < 0 && Number(Math.abs(Number(n)).toFixed(dec)) !== 0 ? '-' : '') + i.replace(/\B(?=(\d{3})+(?!\d))/g, thousands) + (f ? point + f : '');
+}
+/** PHP round($n, $dec): halves go AWAY from zero (JS Math.round sends -2.5 to -2). */
+export function phpRound(n, dec = 0) {
+  const f = 10 ** dec, x = Number(n) * f;
+  const r = Math.sign(x) * Math.round(Math.abs(x) + 1e-9);
+  return r / f;
+}
+/** Empty PHP associative array encodes as [] in JSON — keep the same API shape. */
+export const assoc = o => (Object.keys(o).length ? o : []);
+/** htmlspecialchars */
+export const h = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+
+/* ---------------- dates (India time, like PHP with date_default_timezone_set('Asia/Kolkata')) ---------------- */
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTH = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const DAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const DAYL = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const p2 = n => String(n).padStart(2, '0');
+/** PHP date(format, unixSeconds). Supports d D j l N w F m M n t Y y a A g G h H i s c U and \\escapes. */
+export function date(fmt, ts = now()) {
+  const d = new Date(ts * 1000);
+  let o = '';
+  for (let i = 0; i < fmt.length; i++) {
+    const ch = fmt[i];
+    if (ch === '\\') { o += fmt[++i] ?? ''; continue; }
+    const H = d.getHours();
+    o += ({
+      d: () => p2(d.getDate()), D: () => DAY[d.getDay()], j: () => String(d.getDate()), l: () => DAYL[d.getDay()],
+      N: () => String(d.getDay() || 7), w: () => String(d.getDay()), F: () => MONTH[d.getMonth()], m: () => p2(d.getMonth() + 1),
+      M: () => MON[d.getMonth()], n: () => String(d.getMonth() + 1), t: () => String(new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()),
+      Y: () => String(d.getFullYear()), y: () => p2(d.getFullYear() % 100), a: () => (H < 12 ? 'am' : 'pm'), A: () => (H < 12 ? 'AM' : 'PM'),
+      g: () => String(H % 12 || 12), G: () => String(H), h: () => p2(H % 12 || 12), H: () => p2(H), i: () => p2(d.getMinutes()), s: () => p2(d.getSeconds()),
+      c: () => date('Y-m-d\\TH:i:s', ts) + '+05:30', U: () => String(ts),
+    }[ch] || (() => ch))();
+  }
+  return o;
+}
+/**
+ * PHP strtotime() for the forms this app uses: "YYYY-MM-DD", "YYYY-MM-DD HH:MM[:SS]", "now", "today", "tomorrow", "yesterday",
+ * relative parts "+1 day", "-3 days", "+1 month", "-1 year", "+2 weeks", and "first day of next month" / "last day of last month" / "first day of this month".
+ * Returns unix seconds (or false). base = unix seconds the relative parts start from.
+ */
+export function strtotime(str, base = now()) {
+  let s = String(str).trim().toLowerCase();
+  let d = new Date(base * 1000);
+  const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ t](\d{2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) {
+    d = new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0));
+    if (Number.isNaN(d.getTime())) return false;
+    s = s.slice(m[0].length).trim();
+  }
+  const mid = () => d.setHours(0, 0, 0, 0);
+  if (/^(now)?$/.test(s)) return Math.floor(d.getTime() / 1000);
+  let firstLast = null;
+  s = s.replace(/^(first|last) day of\s*/, (_, w) => { firstLast = w; return ''; });
+  for (const w of [['today', 0], ['midnight', 0], ['tomorrow', 1], ['yesterday', -1]]) {
+    if (s.startsWith(w[0])) { mid(); d.setDate(d.getDate() + w[1]); s = s.slice(w[0].length).trim(); }
+  }
+  const named = s.match(/^(next|last|this) month/);
+  if (named) { d.setDate(1); d.setMonth(d.getMonth() + (named[1] === 'next' ? 1 : named[1] === 'last' ? -1 : 0)); s = s.slice(named[0].length).trim(); }
+  const re = /([+-]?\s*\d+)\s*(sec|second|min|minute|hour|day|week|month|year)s?/g;
+  let r, any = !!named || !!firstLast || s === '';
+  while ((r = re.exec(s))) {
+    any = true;
+    const n = parseInt(r[1].replace(/\s/g, ''), 10);
+    const u = r[2];
+    if (u === 'day') d.setDate(d.getDate() + n);
+    else if (u === 'week') d.setDate(d.getDate() + 7 * n);
+    else if (u === 'month') d.setMonth(d.getMonth() + n);
+    else if (u === 'year') d.setFullYear(d.getFullYear() + n);
+    else if (u === 'hour') d.setHours(d.getHours() + n);
+    else if (u === 'min' || u === 'minute') d.setMinutes(d.getMinutes() + n);
+    else d.setSeconds(d.getSeconds() + n);
+  }
+  if (firstLast === 'first') { d.setDate(1); mid(); }
+  if (firstLast === 'last') { d.setMonth(d.getMonth() + 1, 0); mid(); }
+  if (!any) return false;
+  return Math.floor(d.getTime() / 1000);
+}
+/** "today" as YYYY-MM-DD */
+export const today = () => date('Y-m-d');
+/** YYYY-MM-DD + n days */
+export const addDays = (ymd, n) => date('Y-m-d', strtotime(`${ymd} ${n >= 0 ? '+' : ''}${n} day`));

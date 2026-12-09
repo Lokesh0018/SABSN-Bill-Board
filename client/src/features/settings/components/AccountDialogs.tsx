@@ -5,7 +5,7 @@ import { Button, Field, FormError, Modal, Notice, PasswordInput, Spacer } from '
 import { closeDialog } from '@/stores/dialogs';
 import { useSession } from '@/stores/session';
 import { cleanPhone } from '@/lib/format';
-import { savedPhone } from '@/lib/device';
+import { savedEmail } from '@/lib/device';
 import { errorText, toast } from '@/lib/notify';
 import type { Settings } from '@/types/api';
 
@@ -41,17 +41,41 @@ export function ChangePhoneDialog({ current }: { current: string }) {
     try {
       const d = await apiPost<{ settings: Settings }>('auth/phone', { phone, password });
       useSession.getState().setSettings(d.settings);
-      savedPhone.set(cleanPhone(phone));
       queryClient.invalidateQueries({ queryKey: ['account'] });
-      closeDialog(); toast.success('Login mobile changed');
+      closeDialog(); toast.success('Mobile number changed');
     } catch (e) { setErr(errorText(e)); setBusy(false); }
   };
   return (
-    <Modal title="Change login mobile" size="sm" onClose={() => closeDialog()}
+    <Modal title="Change mobile number" size="sm" onClose={() => closeDialog()}
       footer={<><Button onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" loading={busy} onClick={save}>Save</Button></>}>
       <Field label="New mobile number"><input className="input" data-autofocus type="tel" inputMode="numeric" maxLength={10} value={phone} onChange={e => setPhone(cleanPhone(e.target.value))} /></Field>
       <Field label="Your password"><PasswordInput maxLength={64} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></Field>
-      <Notice>Owner and staff log in with this number from now on. The bill phone changes too (if it was the same number).</Notice>
+      <Notice>The shop's own mobile number. The bill phone changes too (if it was the same number).</Notice>
+      <FormError>{err}</FormError>
+    </Modal>
+  );
+}
+
+export function ChangeEmailDialog({ current }: { current: string }) {
+  const [email, setEmail] = useState(current);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const save = async () => {
+    setBusy(true); setErr('');
+    try {
+      const d = await apiPost<{ email: string }>('auth/email', { email: email.trim().toLowerCase(), password });
+      savedEmail.set(d.email);
+      queryClient.invalidateQueries({ queryKey: ['account'] });
+      closeDialog(); toast.success('Login email changed');
+    } catch (e) { setErr(errorText(e)); setBusy(false); }
+  };
+  return (
+    <Modal title="Change login email" size="sm" onClose={() => closeDialog()}
+      footer={<><Button onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" loading={busy} onClick={save}>Save</Button></>}>
+      <Field label="New email address"><input className="input" data-autofocus type="email" inputMode="email" maxLength={120} spellCheck={false} autoCapitalize="none" value={email} onChange={e => setEmail(e.target.value)} /></Field>
+      <Field label="Your password"><PasswordInput maxLength={64} autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></Field>
+      <Notice>Owner and staff log in with this email from now on. The password stays the same.</Notice>
       <FormError>{err}</FormError>
     </Modal>
   );

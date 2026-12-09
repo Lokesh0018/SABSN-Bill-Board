@@ -45,6 +45,7 @@ export function NewBillPage() {
       const s = useSession.getState();
       s.setSettings({ next_bill_no: Number(d.bill.bill_no) + 1 });
       queryClient.invalidateQueries({ queryKey: ['bills'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       openDialog(<BillViewDialog bill={d.bill} fresh />);
       autoPrint(d.bill, s.settings);

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, KeyRound, Printer, Smartphone } from 'lucide-react';
+import { Download, KeyRound, Mail, Printer, Smartphone } from 'lucide-react';
 import { apiGet, apiPost, download } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
 import { Page } from '@/app/layout/AppLayout';
@@ -14,7 +14,7 @@ import { useProducts } from '@/features/products/queries';
 import { BillViewDialog } from '@/features/bills/BillViewDialog';
 import { GstBillDialog } from '@/features/gst/components/GstBillDialog';
 import { FeatureButton, useFeatureGate } from '@/features/plan/components/Locked';
-import { ChangePasswordDialog, ChangePhoneDialog } from './components/AccountDialogs';
+import { ChangeEmailDialog, ChangePasswordDialog, ChangePhoneDialog } from './components/AccountDialogs';
 import { DevicesCard } from './components/DevicesCard';
 import { PrinterCard } from './components/PrinterCard';
 import { makeTestBill } from './testBill';
@@ -33,7 +33,7 @@ export function SettingsPage() {
 function SettingsForm() {
   const settings = useSession(s => s.settings);
   const products = useProducts().data?.products || [];
-  const account = useQuery({ queryKey: ['account'], queryFn: () => apiGet<{ phone: string }>('auth/account') });
+  const account = useQuery({ queryKey: ['account'], queryFn: () => apiGet<{ phone: string; email: string }>('auth/account') });
   const [f, setF] = useState<Record<TextField, string>>(() => Object.fromEntries(TEXT_FIELDS.map(k => [k, String(settings[k] ?? '')])) as Record<TextField, string>);
   const [mode, setMode] = useState<PrintMode>(settings.print_mode || 'a4');
   const [scheme, setScheme] = useState<GstScheme>(settings.gst_scheme === 'regular' ? 'regular' : 'composition');
@@ -108,10 +108,14 @@ function SettingsForm() {
 
         <div className="space-y-4">
           <Card className="p-5">
-            <CardHeader title="Login" subtitle="Owner and staff log in with this mobile number and password on every phone and computer." />
-            <div className="my-3 flex items-center justify-between rounded-xl bg-soft px-4 py-3 text-[13.5px]"><span className="text-ink-2">Mobile</span><b className="tnum">{account.data?.phone || '…'}</b></div>
+            <CardHeader title="Login" subtitle="Owner and staff log in with this email and password on every phone and computer." />
+            <div className="my-3 divide-y divide-line rounded-xl bg-soft text-[13.5px]">
+              <div className="flex items-center justify-between gap-3 px-4 py-3"><span className="text-ink-2">Email</span><b className="truncate">{account.data ? account.data.email || 'Not set' : '…'}</b></div>
+              <div className="flex items-center justify-between gap-3 px-4 py-3"><span className="text-ink-2">Mobile</span><b className="tnum">{account.data?.phone || '…'}</b></div>
+            </div>
             <div className="flex flex-wrap gap-2">
               <Button icon={<KeyRound className="size-4" />} onClick={() => openDialog(<ChangePasswordDialog />)}>Change password</Button>
+              <Button icon={<Mail className="size-4" />} onClick={() => openDialog(<ChangeEmailDialog current={account.data?.email || ''} />)}>Change email</Button>
               <Button icon={<Smartphone className="size-4" />} onClick={() => openDialog(<ChangePhoneDialog current={(account.data?.phone || '').replace(/\D/g, '')} />)}>Change mobile</Button>
             </div>
           </Card>

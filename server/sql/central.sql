@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS shops (
   id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name          VARCHAR(120) NOT NULL,
   owner_phone   VARCHAR(10)  NOT NULL DEFAULT '',
+  owner_email   VARCHAR(120) NULL,                   -- owner's login email (finds the shop on the login page; one shop per email)
   plan          ENUM('standard','pro','advanced') NOT NULL DEFAULT 'standard',
   status        ENUM('active','blocked') NOT NULL DEFAULT 'active',
   valid_till    DATE         NOT NULL,               -- last day the plan is paid for (inclusive)
@@ -24,6 +25,7 @@ CREATE TABLE IF NOT EXISTS shops (
   reset_code    CHAR(64)     NULL,                   -- sha256 of the one-time code for a login reset (bot shows it to the admin)     -- admin asked: owner sets a new PIN on an already activated device
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_key (key_hash),
+  UNIQUE KEY uq_owner_email (owner_email),
   KEY idx_valid (valid_till)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -97,3 +99,6 @@ CREATE TABLE IF NOT EXISTS kv (
   k  VARCHAR(40)  NOT NULL PRIMARY KEY,
   v  VARCHAR(200) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Node.js login sessions (server/src/core.js). id = sha256 of the session cookie (the cookie itself is never stored); expires = unix seconds.
+CREATE TABLE IF NOT EXISTS sessions (id CHAR(64) NOT NULL PRIMARY KEY, data MEDIUMTEXT NOT NULL, expires INT UNSIGNED NOT NULL, KEY idx_expires (expires)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

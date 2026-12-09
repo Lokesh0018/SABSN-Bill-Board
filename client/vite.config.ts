@@ -3,7 +3,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-// The PHP API (server/) runs separately. In development every /api and /uploads
+// The Node.js API (server/, `npm run dev` in the project folder) runs separately. In development every /api and /uploads
 // request is proxied to it, so the browser sees one origin (session cookie + CSRF work as in production).
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');

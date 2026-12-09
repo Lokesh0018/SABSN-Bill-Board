@@ -15,7 +15,7 @@ export function wireApiEvents() {
   };
   apiEvents.onLicense = (code, data) => {
     const s = useSession.getState();
-    if (code === 'license') { closeAllDialogs(); queryClient.clear(); s.showLicense(s.user ? 'This device was removed. Type the license key again.' : ''); }
+    if (code === 'license') { closeAllDialogs(); queryClient.clear(); s.showLogin(s.user ? 'This device was removed from the shop. Log in again.' : ''); }
     else if (code === 'blocked') { closeAllDialogs(); s.showBlocked(data.error); }
     else if (code === 'newshop') s.showPickPlan();
     else if (code === 'readonly') openDialog(<ReadonlyDialog message={data.error} />);

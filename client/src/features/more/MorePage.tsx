@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { ChevronRight, Clock4, Crown, Download, LogOut, Package, ReceiptText, Settings, Smartphone, FileText } from 'lucide-react';
+import { BarChart3, ChevronRight, Clock4, Crown, Download, LogOut, Package, ReceiptText, Settings, Smartphone, FileText } from 'lucide-react';
 import { Page } from '@/app/layout/AppLayout';
 import { useBadges } from '@/app/useBadges';
 import { PageHeader } from '@/components/ui';
@@ -47,6 +47,7 @@ export function MorePage() {
     <Page>
       <PageHeader title="More" subtitle={`Logged in as ${user?.name}`} />
       <div className="card divide-y divide-line-soft overflow-hidden">
+        <Row icon={<BarChart3 className="size-4.5" />} label="Sales reports" onClick={() => navigate('/reports')} />
         <Row icon={<Crown className="size-4.5" />} label="My Plan & payment" right={planRight} badge={badges?.plan} onClick={() => navigate('/plan')} />
         <Row icon={<Clock4 className="size-4.5" />} label="Pay later (dues)" badge={badges?.dues} onClick={() => navigate('/dues')} />
         <Row icon={<Package className="size-4.5" />} label="Products" right={products.length} onClick={() => navigate('/products')} />
