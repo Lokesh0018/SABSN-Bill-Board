@@ -6,11 +6,11 @@ import { Page } from '@/app/layout/AppLayout';
 import { Button, Card, CardHeader, Chips, Empty, ErrorState, PageHeader, PageLoader } from '@/components/ui';
 import { useLicense } from '@/stores/session';
 import { openDialog } from '@/stores/dialogs';
-import { WEEKDAYS, daysAgo, dmy, hourName, plural, rs, rsK, today } from '@/lib/format';
+import { WEEKDAYS, daysAgo, dmy, hourName, plural, rs, today } from '@/lib/format';
 import { toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
 import { UpsellDialog } from '@/features/plan/components/UpsellDialog';
-import { Bar, Donut, TrendChart, type Point } from './charts';
+import { Bar, ColumnChart, PAY_COLORS, SegmentedBar, SeriesTable, TrendChart, ViewToggle, type Point } from './charts';
 
 interface Summary { total: number; bills: number; pcs: number; customers: number; cash: number; upi: number; later?: number; cash_bills: number; upi_bills: number; later_bills?: number }
 interface Report {
@@ -24,7 +24,6 @@ interface Report {
 }
 
 const FILTERS = [{ value: 'today', label: 'Today' }, { value: 'month', label: 'This month' }, { value: 'last', label: 'Last month' }, { value: 'all', label: 'All' }, { value: 'range', label: 'Pick dates' }];
-const CAT_COLORS = ['#044634', '#88BB55', '#6A4734', '#3F9A70', '#C59A3D', '#2563B8', '#9CA3AF'];
 
 function Delta({ now, before, prev }: { now: number; before?: number; prev?: Summary | null }) {
   if (!prev) return null;
@@ -72,6 +71,7 @@ export function ReportsPage() {
 }
 
 function ReportBody({ d, planName }: { d: Report; planName: string }) {
+  const [view, setView] = useState<'chart' | 'table'>('chart');
   const s = d.summary, p = d.prev;
   const avg = s.bills ? Math.round(s.total / s.bills) : 0;
   const pavg = p && p.bills ? Math.round(p.total / p.bills) : 0;
@@ -93,7 +93,8 @@ function ReportBody({ d, planName }: { d: Report; planName: string }) {
 
   const cats = d.cats.length > 7 ? [...d.cats.slice(0, 6), { name: `Other categories (${d.cats.length - 6})`, amount: d.cats.slice(6).reduce((a, c) => a + c.amount, 0) }] : d.cats;
   const hrs = Array.from(new Set([...Array.from({ length: 13 }, (_, i) => i + 9), ...d.hours.map(h => h.h)])).sort((a, b) => a - b);
-  const hmax = Math.max(1, ...d.hours.map(h => h.n)), wmax = Math.max(1, ...d.week.map(w => w.n));
+  const wmax = Math.max(1, ...d.week.map(w => w.n));
+  const busiest = d.hours.reduce<(typeof d.hours)[number] | undefined>((a, h) => (!a || h.n > a.n ? h : a), undefined);   // the busiest hour is drawn in the accent
 
   return (
     <>
@@ -131,23 +132,19 @@ function ReportBody({ d, planName }: { d: Report; planName: string }) {
 
       <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         <Card className="p-5">
-          <CardHeader title={byDay ? 'Sales trend' : 'Sales by hour'} subtitle={byDay ? `${d.by_month ? 'Monthly' : 'Daily'} sales · hover a point to see the amount` : 'Hour by hour'} className="mb-3" />
-          {s.bills ? <TrendChart points={byDay ? d.trend : hourly} label={byDay ? trendLabel : pt => hourName(Number(pt.k))} />
-            : <Empty title="No sales in this period">Bills you make will show here.</Empty>}
+          <CardHeader title={byDay ? 'Sales trend' : 'Sales by hour'} subtitle={byDay ? `${d.by_month ? 'Monthly' : 'Daily'} sales · point at the chart, or tab to it and use ← →` : 'Hour by hour'} className="mb-3"
+            actions={s.bills ? <ViewToggle value={view} onChange={setView} /> : undefined} />
+          {!s.bills ? <Empty title="No sales in this period">Bills you make will show here.</Empty>
+            : view === 'chart' ? <TrendChart points={byDay ? d.trend : hourly} label={byDay ? trendLabel : pt => hourName(Number(pt.k))} />
+            : <SeriesTable points={byDay ? d.trend : hourly} label={byDay ? pt => trendLabel(pt, true) : pt => hourName(Number(pt.k))} />}
         </Card>
         <Card className="p-5">
-          <CardHeader title="Payments" subtitle="Cash vs UPI" className="mb-3" />
-          <div className="flex flex-wrap items-center gap-5">
-            <Donut parts={[{ v: s.cash, c: '#1F8A55' }, { v: s.upi, c: '#2563B8' }, { v: s.later || 0, c: '#6A4734' }]} center={rsK(s.total)} sub={plural(s.bills, 'bill')} />
-            <div className="min-w-[160px] flex-1 space-y-2.5 text-[13px]">
-              {[['Cash', '#1F8A55', s.cash_bills, s.cash], ['UPI', '#2563B8', s.upi_bills, s.upi], ...(s.later_bills ? [['Pay later', '#6A4734', s.later_bills, s.later || 0]] : [])].map(([n, c, b, v]) => (
-                <div key={n as string} className="flex items-center gap-2">
-                  <i className="size-2.5 rounded-full" style={{ background: c as string }} /><b>{n}</b><span className="text-ink-3">{plural(b as number, 'bill')}</span>
-                  <em className="tnum ml-auto font-bold not-italic">{rs(v as number)}</em>
-                </div>
-              ))}
-            </div>
-          </div>
+          <CardHeader title="Payments" subtitle={`How ${rs(s.total)} was paid · ${plural(s.bills, 'bill')}`} className="mb-4" />
+          <SegmentedBar parts={[
+            { name: 'Cash', value: s.cash, color: PAY_COLORS.Cash, note: plural(s.cash_bills, 'bill') },
+            { name: 'UPI', value: s.upi, color: PAY_COLORS.UPI, note: plural(s.upi_bills, 'bill') },
+            ...(s.later_bills ? [{ name: 'Pay later', value: s.later || 0, color: PAY_COLORS['Pay later'], note: plural(s.later_bills, 'bill') }] : []),
+          ]} />
         </Card>
       </div>
 
@@ -157,11 +154,11 @@ function ReportBody({ d, planName }: { d: Report; planName: string }) {
             <Card className="p-5">
               <CardHeader title="By category" subtitle="Share of sales" className="mb-3" />
               <div className="space-y-3">
-                {cats.length ? cats.map((c, i) => (
+                {cats.length ? cats.map(c => (
                   <div key={c.name}>
-                    <div className="mb-1 flex justify-between gap-2 text-[13px]"><b className="flex items-center gap-2 truncate"><i className="size-2.5 shrink-0 rounded-full" style={{ background: CAT_COLORS[i % 7] }} />{c.name}</b>
+                    <div className="mb-1 flex justify-between gap-2 text-[13px]"><b className="truncate">{c.name}</b>
                       <span className="tnum shrink-0 text-ink-2">{rs(c.amount)} · {s.total ? Math.round((c.amount * 100) / s.total) : 0}%</span></div>
-                    <Bar value={c.amount} max={Math.max(...cats.map(x => x.amount))} color={CAT_COLORS[i % 7]} />
+                    <Bar value={c.amount} max={Math.max(...cats.map(x => x.amount))} />
                   </div>
                 )) : <Empty title="No sales yet" />}
               </div>
@@ -185,23 +182,15 @@ function ReportBody({ d, planName }: { d: Report; planName: string }) {
               <CardHeader title="Busiest times" subtitle="Bills by hour and day" className="mb-3" />
               {s.bills ? (
                 <>
-                  <div className="flex h-24 items-end gap-1">
-                    {hrs.map(h => {
-                      const r = d.hours.find(x => x.h === h), v = r ? r.n / hmax : 0;
-                      return (
-                        <div key={h} className="flex h-full flex-1 flex-col items-center justify-end gap-1" title={`${hourName(h)}: ${r?.n || 0} bills`}>
-                          <i className="block w-full rounded-t bg-leaf-500" style={{ height: `${Math.max(4, v * 100)}%`, opacity: r ? 0.35 + v * 0.65 : 0.2 }} />
-                          <span className="h-3 text-[9px] text-ink-3">{h % 3 === 0 ? `${h % 12 || 12}${h < 12 ? 'a' : 'p'}` : ''}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <ColumnChart measure="count" width={360} height={170} highlight={busiest?.h}
+                    points={hrs.map(h => { const r = d.hours.find(x => x.h === h); return { k: h, t: r?.t || 0, n: r?.n || 0 }; })}
+                    label={p => hourName(Number(p.k))} tick={p => (Number(p.k) % 3 === 0 ? `${Number(p.k) % 12 || 12}${Number(p.k) < 12 ? 'a' : 'p'}` : '')} />
                   <div className="mt-4 space-y-1.5">
                     {[2, 3, 4, 5, 6, 7, 1].map(w => {
                       const r = d.week.find(x => x.w === w);
                       return (
                         <div key={w} className="flex items-center gap-2 text-[12px]" title={`${WEEKDAYS[w - 1]}: ${r?.n || 0} bills, ${rs(r?.t || 0)}`}>
-                          <span className="w-8 text-ink-3">{WEEKDAYS[w - 1]}</span><div className="flex-1"><Bar value={r?.n || 0} max={wmax} color="#044634" /></div><em className="tnum w-6 text-right not-italic">{r?.n || 0}</em>
+                          <span className="w-8 text-ink-3">{WEEKDAYS[w - 1]}</span><div className="flex-1"><Bar value={r?.n || 0} max={wmax} /></div><em className="tnum w-6 text-right not-italic">{r?.n || 0}</em>
                         </div>
                       );
                     })}

@@ -170,33 +170,40 @@ export async function rBackup() {
   sendRaw(Buffer.from(parts.join(''), 'utf8'), 'application/sql; charset=utf-8', { filename: `${await shopFileName()}-Backup-${date('d-M-Y-His')}.sql` });
 }
 
-/* ---------------- Dashboard (home screen after login): today, this month, last 14 days, latest bills, money to collect ---------------- */
+/* ---------------- Dashboard (home screen after login): today, 14-day trend, month, latest bills, money to collect ---------------- */
 export async function rDashboard() {
   await needOwner();
   const t = today();
-  const day = async (a, z) => nums((await q(`SELECT COUNT(*) bills, COALESCE(SUM(total),0) total, COALESCE(SUM(items_count),0) pcs,
+  const span = async (a, z) => nums((await q(`SELECT COUNT(*) bills, COALESCE(SUM(total),0) total, COALESCE(SUM(items_count),0) pcs,
           COALESCE(SUM(CASE WHEN paid_by='Cash' THEN total WHEN advance_by='Cash' THEN advance END),0) cash,
           COALESCE(SUM(CASE WHEN paid_by='UPI' THEN total WHEN advance_by='UPI' THEN advance END),0) upi,
           COALESCE(SUM(CASE WHEN paid_by='Later' THEN total - advance END),0) later
       FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ?`, [a, z])).row);
-  const yday = date('Y-m-d', strtotime('-1 day'));
+  const day = ymd => span(ymd, ymd);
+  // 14 days, empty days = 0
   const from14 = date('Y-m-d', strtotime('-13 days'));
   const got = {};
   for (const r of (await q("SELECT bill_date k, SUM(total) t, COUNT(*) n FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY k", [from14, t])).rows) got[r.k] = [Number(r.t), Number(r.n)];
   const trend = [];
-  for (let d = ts(from14); d <= ts(t); d = strtotime(date('Y-m-d', d) + ' +1 day')) { const k = date('Y-m-d', d); trend.push({ k, t: got[k]?.[0] ?? 0, n: got[k]?.[1] ?? 0 }); }
-  const recent = (await q('SELECT id, bill_no, sl_no, bill_date, bill_time, customer_name, total, items_count, paid_by, kind, status FROM {bills} ORDER BY id DESC LIMIT 6')).rows;
-  const top = (await q(`SELECT i.name, SUM(i.qty) qty, SUM(i.amount) amount FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id
-            WHERE b.status='ok' AND b.bill_date BETWEEN ? AND ? GROUP BY i.name ORDER BY amount DESC LIMIT 5`, [date('Y-m-01'), t])).rows;
-  const due = Object.values(await duesByCustomer()).filter(v => v > 0);
+  for (let d = strtotime(from14); d <= strtotime(t); d = strtotime(date('Y-m-d', d) + ' +1 day')) { const k = date('Y-m-d', d); trend.push({ k, t: got[k]?.[0] ?? 0, n: got[k]?.[1] ?? 0 }); }
+  // this month vs the same days of last month
+  const lmFrom = date('Y-m-01', strtotime('first day of last month'));
+  const lmEnd = date('Y-m-t', strtotime(lmFrom));
+  const lmTo = lmFrom.slice(0, 8) + date('d') <= lmEnd ? lmFrom.slice(0, 8) + date('d') : lmEnd;
+  const recent = (await q('SELECT id, bill_no, sl_no, bill_date, bill_time, customer_name, total, items_count, paid_by, kind, status FROM {bills} ORDER BY id DESC LIMIT 8')).rows;
+  const dueMap = Object.entries(await duesByCustomer()).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const topIds = dueMap.slice(0, 5).map(([id]) => Number(id));
+  const names = topIds.length ? (await q(`SELECT id, name, phone FROM {customers} WHERE id IN (${topIds.map(() => '?').join(',')})`, topIds)).rows : [];
   out({
-    today: await day(t, t), yesterday: await day(yday, yday), month: await day(date('Y-m-01'), t),
+    today: await day(t), yesterday: await day(date('Y-m-d', strtotime('-1 day'))),
+    month: await span(date('Y-m-01'), t), last_month: await span(lmFrom, lmTo),
     trend,
     recent: recent.map(r => ({ id: Number(r.id), bill_no: Number(r.bill_no), sl_no: String(r.sl_no), date: r.bill_date, time: String(r.bill_time).slice(0, 5),
       customer: String(r.customer_name), total: Number(r.total), items: Number(r.items_count), paid_by: r.paid_by, kind: r.kind, status: r.status })),
-    top: top.map(r => ({ name: r.name, qty: Math.trunc(Number(r.qty)), amount: Number(r.amount) })),
-    dues: { total: due.reduce((a, v) => a + v, 0) / 100, customers: due.length },
-    products: Number((await q('SELECT COUNT(*) FROM {products} WHERE active = 1')).col),
+    dues: {
+      total: dueMap.reduce((a, [, v]) => a + v, 0) / 100, customers: dueMap.length,
+      top: topIds.map(id => { const c = names.find(n => Number(n.id) === id) || {}; return { id, name: String(c.name || 'Customer'), phone: String(c.phone || ''), due: dueMap.find(([k]) => Number(k) === id)[1] / 100 }; }),
+    },
   });
 }
 

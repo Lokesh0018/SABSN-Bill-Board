@@ -2,7 +2,7 @@
  * LOCAL ONLY — fills ONE shop with clean demo data for the nursery (Sri Ayyappa Bala Sai Nursery), straight into the
  * database (no HTTP). Replaces tests/reset_demo.py + tests/seed_demo.py.
  *
- *   npm run seed:demo -- --shop=3 [--password=Sabsn@2026] [--email=uppadakumaraswamy@gmail.com]
+ *   npm run seed:demo -- --shop=3 [--password=sabsn@123] [--email=sabsnnursery@gmail.com]
  *
  * 1. wipes the shop's bills, bill items, customers, dues payments, products, audit log, login attempts, purchases, GST filings
  * 2. settings = the nursery letterhead (composition scheme, A4 bills, bill numbers from 1)
@@ -16,8 +16,8 @@ import { parseArgs } from 'node:util';
 import { cfg, q, newContext, withContext, closePool, shopUse, shopPrefix, passwordHash, begin, commit, rollback,
   today, addDays, date, now, strtotime, randomHex, money, EMAIL_RE } from '../src/core.js';
 
-const DEFAULT_PASSWORD = 'Sabsn@2026';
-const DEFAULT_EMAIL = 'uppadakumaraswamy@gmail.com';   // from the letterhead
+const DEFAULT_PASSWORD = 'sabsn@123';
+const DEFAULT_EMAIL = 'sabsnnursery@gmail.com';   // the nursery owner login
 const OWNER_PHONE = '9849936169';
 const DEVICE = 'Counter PC · Chrome';
 const WIPE = ['bill_items', 'bills', 'customers', 'dues_payments', 'products', 'audit_log', 'login_attempts', 'purchases', 'gst_filings'];

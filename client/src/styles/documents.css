@@ -53,7 +53,7 @@
    empty middle (top 330 px, bottom 72 px kept clear on every page by the repeating .lhw header/footer). ---- */
 .a4{--a4c:#1D6B35;--a4t:#4F6357;--a4l:#CFE0D3;width:794px;min-height:1123px;position:relative;background:#fff;color:#14301F;font-family:Inter,Arial,sans-serif;transform-origin:top center}
 .a4 .lhimg{position:absolute;top:0;left:0;width:794px;height:1123px;z-index:0;pointer-events:none;user-select:none}
-.a4 .lhdate{position:absolute;top:298px;left:660px;width:120px;padding:1px 0;background:#fff;text-align:center;font-size:14px;font-weight:700;color:#2B3990;z-index:1}
+.a4 .lhdate{position:absolute;top:298px;left:654px;width:128px;padding:1px 0 1px 4px;background:#fff;text-align:center;font-size:14px;font-weight:700;color:#2B3990;z-index:1}
 .a4 .lhw{position:relative;z-index:1;width:100%;border-collapse:collapse}
 .a4 .lhw>thead>tr>td,.a4 .lhw>tfoot>tr>td{padding:0;border:0}
 .a4 .lhw>tbody>tr{break-inside:auto}

@@ -13,7 +13,7 @@ hPanel → **Domains → Subdomains** → create `billing`; **Security → SSL**
 1. hPanel → **Databases → MySQL** → database + user with a long random password (or keep the existing database).
 2. **Take a backup first if it already has data.**
 3. Tables are created / upgraded by `npm run migrate` (step 5). It is safe to run again: it only adds what is missing.
-   It also sets the owner's login email (default `uppadakumaraswamy@gmail.com`; `npm run migrate -- --shop=ID --email=…`).
+   It also sets the owner's login email (default `sabsnnursery@gmail.com`; `npm run migrate -- --shop=ID --email=…`).
    The owner's password stays the same.
 
 ## 3. Create the Node.js app

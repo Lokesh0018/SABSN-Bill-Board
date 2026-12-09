@@ -1,73 +1,291 @@
+/**
+ * Chart kit (dashboard + reports). Follows one set of rules everywhere:
+ *  - marks are thin: columns <= 24px, 4px rounded data-end and square on the baseline, lines 2px, end-dots r=4 with a 2px surface ring;
+ *  - grid + axes are hairline, solid and recessive; text uses the text inks, never the series colour;
+ *  - every mark answers hover AND keyboard focus with one HTML tooltip (value first, label second);
+ *  - values are never only in a tooltip: a few direct labels + a table view carry them too.
+ * Payment colours were checked with the colour-blind validator (all pairs, light surface): worst ΔE 11.9.
+ */
+import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { cn } from '@/lib/cn';
 import { rs, rsK } from '@/lib/format';
+
+/* ---------------- tokens ---------------- */
+export const CHART = {
+  series: '#187A53',      // single-series hue (brand forest, sequential)
+  accent: '#88BB55',      // "current period" accent (today, this month)
+  muted: '#9DB3A6',       // de-emphasis (sparkline history)
+  wash: '#187A53',        // area fill, used at 10%
+  grid: '#E8EEE6',        // hairline grid, one step off the surface
+  axis: '#C5D1C3',        // baseline
+  surface: '#FFFFFF',
+};
+/** Payment methods: fixed order + validated colours (Cash, UPI, Pay later). Always shown with a name + value. */
+export const PAY_COLORS = { Cash: '#1F8A55', UPI: '#2563B8', 'Pay later': '#C99A1E' } as const;
+/** Text that sits INSIDE a coloured block: white or near-black by the fill's luminance. */
+const INK_ON: Record<string, string> = { '#1F8A55': '#FFFFFF', '#2563B8': '#FFFFFF', '#C99A1E': '#1B1A12' };
 
 export interface Point { k: string | number; t: number; n: number }
 
-/** Area + line chart with a rounded y-axis scale and hover titles on every point. */
-export function TrendChart({ points, label }: { points: Point[]; label: (p: Point, full?: boolean) => string }) {
-  const W = 640, H = 220, L = 48, R = 10, T = 14, B = 26, n = points.length;
-  const mx = Math.max(1, ...points.map(p => p.t));
+/** Clean y-axis: 4 steps of a round number. */
+function niceScale(max: number) {
+  const mx = Math.max(1, max);
   const mag = Math.pow(10, Math.floor(Math.log10(mx / 4)));
   const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v * 4 >= mx) || mx / 4;
-  const top = step * 4;
+  return { step, top: step * 4 };
+}
+
+/* ---------------- tooltip ---------------- */
+interface Tip { x: number; y: number; value: ReactNode; label: ReactNode; sub?: ReactNode; color?: string }
+/** One tooltip per chart, positioned in % of the chart box (no measuring). Value is the strong element. */
+function Tooltip({ tip, w, h }: { tip: Tip | null; w: number; h: number }) {
+  if (!tip) return null;
+  const fx = tip.x / w, fy = tip.y / h;
+  const shift = fx < 0.14 ? '0%' : fx > 0.86 ? '-100%' : '-50%';
+  return (
+    <div role="status" aria-live="polite"
+      className="pointer-events-none absolute z-10 min-w-[96px] whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2 text-left shadow-[0_10px_30px_rgba(18,38,29,.16)]"
+      style={{ left: `${fx * 100}%`, top: `${fy * 100}%`, transform: `translate(${shift}, calc(-100% - 10px))` }}>
+      <div className="text-[15px] font-extrabold leading-tight text-ink">{tip.value}</div>
+      <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-ink-3">
+        {tip.color && <i aria-hidden className="inline-block h-0.5 w-3 rounded-full" style={{ background: tip.color }} />}
+        {tip.label}
+      </div>
+      {tip.sub && <div className="text-[11.5px] text-ink-3">{tip.sub}</div>}
+    </div>
+  );
+}
+
+/* ---------------- column chart (one series over time) ---------------- */
+/** Column path: square on the baseline, 4px rounded data-end. */
+function columnPath(x: number, y: number, w: number, base: number, r = 4) {
+  const h = base - y;
+  if (h <= 0) return '';
+  const rr = Math.min(r, h, w / 2);
+  return `M${x} ${base}V${y + rr}Q${x} ${y} ${x + rr} ${y}H${x + w - rr}Q${x + w} ${y} ${x + w} ${y + rr}V${base}Z`;
+}
+
+/**
+ * Columns for one measure over time (daily sales). `highlight` = the current period, drawn in the accent.
+ * Direct labels only on the highest column and the highlighted one; every column has a hover/focus tooltip.
+ */
+export function ColumnChart({ points, label, tick, highlight, height = 240, width = 680, unit = 'bill', measure = 'money' }: {
+  points: Point[]; label: (p: Point) => string; tick: (p: Point, i: number) => string; highlight?: string | number; height?: number;
+  /** drawing width: use about the card's real width so text stays ~11px (a narrow card → 340) */
+  width?: number; unit?: string;
+  /** 'money' plots p.t in rupees; 'count' plots p.n (bills) as plain numbers */
+  measure?: 'money' | 'count';
+}) {
+  const val = (p: Point) => (measure === 'count' ? p.n : p.t);
+  const full = (v: number) => (measure === 'count' ? `${v} ${unit}${v === 1 ? '' : 's'}` : rs(v));
+  const short = (v: number) => (measure === 'count' ? String(Math.round(v)) : rsK(v));
+  const W = width, H = height, L = measure === 'count' ? 28 : 46, R = 8, T = 26, B = 28, n = points.length;
+  const { step: rawStep, top: rawTop } = niceScale(Math.max(...points.map(val)));
+  const step = measure === 'count' ? Math.max(1, Math.ceil(rawStep)) : rawStep, top = measure === 'count' ? step * 4 : rawTop;
+  const slot = (W - L - R) / Math.max(1, n), bw = Math.min(24, slot * 0.6);
+  const y = (v: number) => T + (H - T - B) * (1 - v / top);
+  const base = y(0);
+  const maxI = points.reduce((a, p, i) => (val(p) > val(points[a]) ? i : a), 0);
+  const [tip, setTip] = useState<Tip | null>(null);
+  const [hover, setHover] = useState<number | null>(null);
+  const show = (i: number) => {
+    const p = points[i];
+    setHover(i);
+    setTip({ x: L + i * slot + slot / 2, y: Math.min(y(val(p)), base - 4), value: full(val(p)), label: label(p), sub: measure === 'money' ? `${p.n} ${unit}${p.n === 1 ? '' : 's'}` : p.t ? rs(p.t) : undefined, color: p.k === highlight ? CHART.accent : CHART.series });
+  };
+  const hide = () => { setHover(null); setTip(null); };
+  return (
+    <div className="relative" onPointerLeave={hide}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full overflow-visible" role="group" aria-label={`Column chart, ${n} periods, highest ${full(points[maxI] ? val(points[maxI]) : 0)}`}>
+        {[0, 1, 2, 3, 4].map(i => (
+          <g key={i}>
+            <line x1={L} x2={W - R} y1={y(step * i)} y2={y(step * i)} stroke={i ? CHART.grid : CHART.axis} strokeWidth="1" shapeRendering="crispEdges" />
+            <text x={L - 10} y={y(step * i) + 4} textAnchor="end" className="fill-ink-3 text-[11px] tnum">{short(step * i)}</text>
+          </g>
+        ))}
+        {points.map((p, i) => {
+          const v = val(p), x = L + i * slot + (slot - bw) / 2, yt = y(v), hl = p.k === highlight, on = hover === i;
+          const labelled = v > 0 && (i === maxI || hl);
+          return (
+            <g key={String(p.k)} tabIndex={0} role="img" aria-label={`${label(p)}: ${full(v)}${measure === 'money' ? `, ${p.n} ${unit}${p.n === 1 ? '' : 's'}` : ''}`}
+              className="cursor-pointer outline-none [&:focus-visible>rect:first-child]:stroke-brand-500" onPointerEnter={() => show(i)} onFocus={() => show(i)} onBlur={hide}>
+              <rect x={L + i * slot + 1} y={T - 6} width={slot - 2} height={base - T + 6} rx={6} fill={on ? 'rgba(24,122,83,.06)' : 'transparent'} stroke="transparent" strokeWidth="2" />
+              {v > 0
+                ? <path d={columnPath(x, Math.min(yt, base - 2), bw, base)} fill={hl ? CHART.accent : CHART.series} opacity={hover !== null && !on ? 0.55 : 1} className="transition-opacity duration-150" />
+                : <rect x={x} y={base - 1.5} width={bw} height={1.5} fill={CHART.axis} />}
+              {labelled && !on && <text x={x + bw / 2} y={yt - 7} textAnchor="middle" className="fill-ink-2 text-[11px] font-semibold tnum">{short(v)}</text>}
+              <text x={x + bw / 2} y={H - 8} textAnchor="middle" className={cn('text-[11px] tnum', hl ? 'fill-ink font-bold' : 'fill-ink-3')}>{tick(p, i)}</text>
+            </g>
+          );
+        })}
+      </svg>
+      <Tooltip tip={tip} w={W} h={H} />
+    </div>
+  );
+}
+
+/* ---------------- trend (line + wash) with crosshair ---------------- */
+/** One series over time: 2px line, 10% wash, crosshair snapping to the nearest point (pointer + arrow keys), value label at the end. */
+export function TrendChart({ points, label, height = 230 }: { points: Point[]; label: (p: Point, full?: boolean) => string; height?: number }) {
+  const W = 680, H = height, L = 46, R = 14, T = 22, B = 28, n = points.length;
+  const { step, top } = niceScale(Math.max(...points.map(p => p.t)));
   const x = (i: number) => L + (n === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (n - 1));
   const y = (v: number) => T + (H - T - B) * (1 - v / top);
   const pts = points.map((p, i) => [x(i), y(p.t)] as const);
-  const line = pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join(' ');
-  const area = `${line} L${pts[n - 1][0].toFixed(1)} ${y(0)} L${pts[0][0].toFixed(1)} ${y(0)} Z`;
-  const every = Math.max(1, Math.ceil(n / 10));
-  const colW = (W - L - R) / Math.max(1, n);
+  const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
+  const area = n ? `${line}L${pts[n - 1][0].toFixed(1)} ${y(0)}L${pts[0][0].toFixed(1)} ${y(0)}Z` : '';
+  const every = Math.max(1, Math.ceil(n / 8));
+  const [i, setI] = useState<number | null>(null);
+  const gid = useId().replace(/:/g, '');
+
+  const pick = (e: PointerEvent<SVGRectElement>) => {
+    const r = e.currentTarget.ownerSVGElement!.getBoundingClientRect();
+    const px = ((e.clientX - r.left) / r.width) * W;
+    setI(Math.max(0, Math.min(n - 1, Math.round(((px - L) / (W - L - R)) * (n - 1)))));
+  };
+  const key = (e: KeyboardEvent) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setI(c => Math.max(0, Math.min(n - 1, (c ?? n - 1) + (e.key === 'ArrowRight' ? 1 : -1))));
+    }
+  };
+  const cur = i === null ? null : points[i];
+  const last = points[n - 1];
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label="Sales trend">
-      <defs>
-        <linearGradient id="trend-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#88BB55" stopOpacity=".3" /><stop offset="1" stopColor="#88BB55" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      {[0, 0.25, 0.5, 0.75, 1].map(f => (
-        <g key={f}>
-          <line x1={L} x2={W - R} y1={y(top * f)} y2={y(top * f)} stroke="#EFE9E2" />
-          <text x={L - 8} y={y(top * f) + 4} textAnchor="end" className="fill-ink-3 text-[10px]">{rsK(top * f)}</text>
-        </g>
-      ))}
-      <path d={area} fill="url(#trend-fill)" />
-      <path d={line} fill="none" stroke="#0B6646" strokeWidth={2.4} strokeLinejoin="round" strokeLinecap="round" />
-      {pts.map((p, i) => (
-        <g key={i}>
-          {n <= 40 && <circle cx={p[0]} cy={p[1]} r={3.2} fill="#fff" stroke="#0B6646" strokeWidth={2} />}
-          <rect x={p[0] - colW / 2} y={T} width={colW} height={H - T - B} fill="transparent">
-            <title>{`${label(points[i], true)}: ${rs(points[i].t)} · ${points[i].n} bills`}</title>
-          </rect>
-          {(i % every === 0 || i === n - 1) && !(i === n - 1 && i % every && i % every < every / 2) && (
-            <text x={p[0]} y={H - 6} textAnchor="middle" className="fill-ink-3 text-[10px]">{label(points[i])}</text>
-          )}
-        </g>
-      ))}
-    </svg>
+    <div className="relative" onPointerLeave={() => setI(null)}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full overflow-visible outline-none focus-visible:[&>rect:last-child]:stroke-brand-400"
+        role="group" tabIndex={0} aria-label="Sales trend. Use the left and right arrow keys to read each point." onKeyDown={key} onFocus={() => setI(c => c ?? n - 1)} onBlur={() => setI(null)}>
+        <defs>
+          <linearGradient id={`wash-${gid}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor={CHART.wash} stopOpacity=".12" /><stop offset="1" stopColor={CHART.wash} stopOpacity=".02" />
+          </linearGradient>
+        </defs>
+        {[0, 1, 2, 3, 4].map(k => (
+          <g key={k}>
+            <line x1={L} x2={W - R} y1={y(step * k)} y2={y(step * k)} stroke={k ? CHART.grid : CHART.axis} strokeWidth="1" shapeRendering="crispEdges" />
+            <text x={L - 10} y={y(step * k) + 4} textAnchor="end" className="fill-ink-3 text-[11px] tnum">{rsK(step * k)}</text>
+          </g>
+        ))}
+        {points.map((p, k) => (k % every === 0 || k === n - 1) && !(k === n - 1 && k % every && k % every < every / 2)
+          ? <text key={k} x={x(k)} y={H - 8} textAnchor="middle" className="fill-ink-3 text-[11px] tnum">{label(p)}</text> : null)}
+        {n > 0 && <path d={area} fill={`url(#wash-${gid})`} />}
+        {n > 0 && <path d={line} fill="none" stroke={CHART.series} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
+        {cur && i !== null && (
+          <g aria-hidden>
+            <line x1={x(i)} x2={x(i)} y1={T - 6} y2={y(0)} stroke={CHART.axis} strokeWidth="1" />
+            <circle cx={x(i)} cy={y(cur.t)} r="5" fill={CHART.series} stroke={CHART.surface} strokeWidth="2" />
+          </g>
+        )}
+        {last && i === null && (
+          <g aria-hidden>
+            <circle cx={x(n - 1)} cy={y(last.t)} r="5" fill={CHART.series} stroke={CHART.surface} strokeWidth="2" />
+            <text x={x(n - 1) - 8} y={y(last.t) - 10} textAnchor="end" className="fill-ink text-[11.5px] font-bold tnum">{rsK(last.t)}</text>
+          </g>
+        )}
+        <rect x={L} y={0} width={W - L - R} height={H} fill="transparent" stroke="transparent" strokeWidth="2" rx="8" onPointerMove={pick} onPointerDown={pick} />
+      </svg>
+      <Tooltip tip={cur && i !== null ? { x: x(i), y: y(cur.t), value: rs(cur.t), label: label(cur, true), sub: `${cur.n} bill${cur.n === 1 ? '' : 's'}`, color: CHART.series } : null} w={W} h={H} />
+    </div>
   );
 }
 
-export function Donut({ parts, center, sub }: { parts: { v: number; c: string }[]; center: string; sub: string }) {
-  const r = 52, c = 2 * Math.PI * r, tot = parts.reduce((a, p) => a + p.v, 0);
-  let off = 0;
+/* ---------------- segmented bar (one whole, split into parts) ---------------- */
+export interface Part { name: string; value: number; color: string; note?: string }
+/**
+ * Tall segmented bar (28px): parts proportional to their value with a 2px surface gap, 4px corners,
+ * the share printed inside only when it fits; a legend underneath names every part in block order with its amount.
+ */
+export function SegmentedBar({ parts, total: totalIn, legend = true }: { parts: Part[]; total?: number; legend?: boolean }) {
+  const total = totalIn ?? parts.reduce((a, p) => a + p.value, 0);
+  const shown = parts.filter(p => p.value > 0);
+  const [tip, setTip] = useState<{ p: Part; at: number } | null>(null);
+  const pct = (v: number) => (total ? Math.round((v / total) * 100) : 0);
+  let acc = 0;
+  const name = parts.map(p => `${p.name} ${rs(p.value)} (${pct(p.value)}%)`).join(', ');
   return (
-    <svg viewBox="0 0 140 140" className="size-36 shrink-0">
-      <circle r={r} cx={70} cy={70} fill="none" stroke="#F1EDE8" strokeWidth={16} />
-      {tot > 0 && parts.filter(p => p.v > 0).map((p, i) => {
-        const len = (p.v / tot) * c;
-        const el = <circle key={i} r={r} cx={70} cy={70} fill="none" stroke={p.c} strokeWidth={16} strokeDasharray={`${len} ${c - len}`} strokeDashoffset={-off} transform="rotate(-90 70 70)" />;
-        off += len;
-        return el;
-      })}
-      <text x={70} y={68} textAnchor="middle" className="fill-ink text-[17px] font-extrabold">{center}</text>
-      <text x={70} y={86} textAnchor="middle" className="fill-ink-3 text-[10.5px]">{sub}</text>
-    </svg>
+    <div>
+      <div className="relative" onPointerLeave={() => setTip(null)}>
+        <div className="flex h-7 w-full gap-[2px] overflow-hidden rounded-[4px]" role="img" aria-label={total ? name : 'Nothing yet'}>
+          {total ? shown.map(p => {
+            const w = (p.value / total) * 100, mid = acc + w / 2;
+            acc += w;
+            return (
+              <button key={p.name} type="button" aria-label={`${p.name}: ${rs(p.value)}, ${pct(p.value)}%`}
+                className="relative h-full min-w-[3px] cursor-pointer rounded-[4px] outline-none transition-opacity duration-150 focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 hover:opacity-90"
+                style={{ width: `${w}%`, background: p.color }}
+                onPointerEnter={() => setTip({ p, at: mid })} onFocus={() => setTip({ p, at: mid })} onBlur={() => setTip(null)}>
+                {w >= 13 && <span className="absolute inset-y-0 left-2 flex items-center text-[12px] font-bold" style={{ color: INK_ON[p.color] || '#fff' }}>{pct(p.value)}%</span>}
+              </button>
+            );
+          }) : <div className="h-full w-full rounded-[4px] bg-line-soft" />}
+        </div>
+        {tip && (
+          <div role="status" className="pointer-events-none absolute bottom-full z-10 mb-2 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2 shadow-[0_10px_30px_rgba(18,38,29,.16)]"
+            style={{ left: `${tip.at}%`, transform: `translateX(${tip.at < 15 ? '-10%' : tip.at > 85 ? '-90%' : '-50%'})` }}>
+            <div className="text-[15px] font-extrabold leading-tight text-ink">{rs(tip.p.value)}</div>
+            <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-ink-3">
+              <i aria-hidden className="inline-block h-0.5 w-3 rounded-full" style={{ background: tip.p.color }} />{tip.p.name} · {pct(tip.p.value)}%{tip.p.note ? ` · ${tip.p.note}` : ''}
+            </div>
+          </div>
+        )}
+      </div>
+      {legend && (
+        <ul className="mt-4 space-y-2.5">
+          {parts.map(p => (
+            <li key={p.name} className="flex items-center gap-2.5 text-[13.5px]">
+              <i aria-hidden className="size-3 shrink-0 rounded-[3px]" style={{ background: p.color }} />
+              <span className="font-semibold text-ink-2">{p.name}</span>
+              {p.note && <span className="text-[12px] text-ink-3">{p.note}</span>}
+              <b className="ml-auto tnum text-ink">{rs(p.value)}</b>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
-export function Bar({ value, max, color = '#88BB55' }: { value: number; max: number; color?: string }) {
+/* ---------------- small figures ---------------- */
+/** Thin meter for ranked lists: one hue, the track is a lighter step of the same ramp, fully rounded. */
+export function Bar({ value, max, color = CHART.series, track = '#E3EFE7' }: { value: number; max: number; color?: string; track?: string }) {
   return (
-    <div className="h-2 overflow-hidden rounded-full bg-line-soft">
-      <i className="block h-full rounded-full" style={{ width: `${Math.max(0, (value / Math.max(1, max)) * 100)}%`, background: color }} />
+    <div className="h-2 overflow-hidden rounded-full" style={{ background: track }} role="presentation">
+      <i className="block h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100))}%`, background: color }} />
+    </div>
+  );
+}
+
+/* ---------------- table view ---------------- */
+/** "Chart | Table" switch for a chart card. */
+export function ViewToggle({ value, onChange }: { value: 'chart' | 'table'; onChange: (v: 'chart' | 'table') => void }) {
+  return (
+    <div role="radiogroup" aria-label="Show as" className="inline-flex rounded-lg bg-line-soft p-0.5 text-[12px] font-semibold">
+      {(['chart', 'table'] as const).map(v => (
+        <button key={v} type="button" role="radio" aria-checked={value === v} onClick={() => onChange(v)}
+          className={cn('min-h-8 cursor-pointer rounded-md px-2.5 capitalize transition-colors duration-150', value === v ? 'bg-surface text-ink shadow-sm' : 'text-ink-3 hover:text-ink')}>
+          {v}
+        </button>
+      ))}
+    </div>
+  );
+}
+/** The same numbers as the chart, as a table (newest first). */
+export function SeriesTable({ points, label, unit = 'Bills' }: { points: Point[]; label: (p: Point) => string; unit?: string }) {
+  const rows = useMemo(() => [...points].reverse(), [points]);
+  const total = points.reduce((a, p) => a + p.t, 0);
+  return (
+    <div className="max-h-[260px] overflow-y-auto rounded-xl border border-line scroll-thin">
+      <table className="w-full text-[13px]">
+        <thead className="sticky top-0 bg-soft text-[11.5px] uppercase tracking-wide text-ink-3">
+          <tr><th className="px-3 py-2 text-left font-semibold">Period</th><th className="px-3 py-2 text-right font-semibold">{unit}</th><th className="px-3 py-2 text-right font-semibold">Sales</th></tr>
+        </thead>
+        <tbody className="divide-y divide-line-soft">
+          {rows.map(p => (
+            <tr key={String(p.k)}><td className="px-3 py-1.5">{label(p)}</td><td className="px-3 py-1.5 text-right tnum">{p.n}</td><td className="px-3 py-1.5 text-right font-semibold tnum">{rs(p.t)}</td></tr>
+          ))}
+        </tbody>
+        <tfoot className="bg-soft font-bold"><tr><td className="px-3 py-2">Total</td><td className="px-3 py-2 text-right tnum">{points.reduce((a, p) => a + p.n, 0)}</td><td className="px-3 py-2 text-right tnum">{rs(total)}</td></tr></tfoot>
+      </table>
     </div>
   );
 }

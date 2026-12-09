@@ -250,6 +250,10 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://local');
     let p;
     try { p = decodeURIComponent(url.pathname); } catch { return plain(res, 400, 'Bad request'); }
+    if (notReady) {   // no shm-config.json yet: the app shows the setup hint on the login screen
+      if (p.startsWith('/api/') || p === '/api') { res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ error: notReady })); }
+      return serveStatic(req, res, p);
+    }
     const host = String(req.headers.host || '');
     const https = !!req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
     if (cfg().https_only && !https && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) && !p.startsWith('/api/')) {   // always use https (except local testing)
@@ -268,25 +272,29 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-/** Starts once the config can be read. Without one (fresh checkout) it explains what to do and waits for the file. */
+/**
+ * Starts at once. Without a config (fresh checkout) it still listens, so the browser shows what to do: every API call
+ * answers 503 "run npm run setup"; as soon as shm-config.json appears it works normally (no restart needed).
+ */
+let notReady = null;
 function start() {
-  let c;
-  try { c = cfg(); } catch (e) {
+  let c = null;
+  try { c = cfg(); notReady = null; } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
-    if (!start.told) {
-      start.told = true;
-      console.log(`
+    notReady = e.message;
+  }
+  if (!server.listening) {
+    const port = Number(process.env.PORT || process.env.SHM_PORT || c?.port || 8090);
+    const hostName = process.env.HOST || (c?.https_only ? '0.0.0.0' : '127.0.0.1');
+    server.listen(port, hostName, () => console.log(`SHM Billing on http://${hostName}:${port}`));
+    if (notReady) console.log(`
   SHM Billing is not set up on this computer yet.
-  ${e.message}
+  ${notReady}
   Looked for: ${CONFIG_PLACES().join(' · ')}
   Waiting for shm-config.json …
 `);
-    }
-    return setTimeout(start, 2000);
-  }
-  const port = Number(process.env.PORT || process.env.SHM_PORT || c.port || 8090);
-  const hostName = process.env.HOST || (c.https_only ? '0.0.0.0' : '127.0.0.1');
-  server.listen(port, hostName, () => console.log(`SHM Billing on http://${hostName}:${port}`));
+  } else if (!notReady) console.log('  ✓ shm-config.json found: the API is ready.');
+  if (notReady) setTimeout(start, 2000);
 }
 start();
 for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });

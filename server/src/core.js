@@ -52,7 +52,7 @@ export function cfg() {
     else if (/^\d{1,9}$/.test(v) && key.endsWith('port')) val = Number(v);
     c[key] = val;
   }
-  if (!c.db_name) throw new ConfigError('Server is not configured yet: run `npm run setup` (or copy deploy/shm-config.sample.json to shm-config.json and fill it in).');
+  if (!c.db_name) throw new ConfigError('The server is not set up on this computer yet. In the project folder run: npm run setup');
   c = { db_port: 3306, https_only: true, log_dir: path.join(dir, 'shm-logs'), data_dir: path.join(dir, 'shm-data'), setup_key: '', trust_proxy_header: '', ...c };
   const k = String(c.setup_key || '');
   if (k.toUpperCase().includes('PUT-') || k.toUpperCase().includes('CHANGE')) c.setup_key = '';
@@ -141,6 +141,18 @@ export function setCookie(name, value, { expires = 0, path: p = '/', secure = is
 }
 
 /* ---------------- database ---------------- */
+/**
+ * MySQL 8 logs users in with caching_sha2_password: without TLS the driver must fetch the server's RSA key.
+ * That is safe when the database is on THIS machine (localhost / 127.0.0.1 / ::1, as on Hostinger and the laptop);
+ * for a database elsewhere use TLS ("db_ssl": true) or set "db_allow_public_key": true deliberately.
+ */
+export function dbAuthOptions(host, c = {}) {
+  const local = /^(localhost|127\.\d+\.\d+\.\d+|::1)$/i.test(String(host || ''));
+  return {
+    allowPublicKeyRetrieval: local || c.db_allow_public_key === true,
+    ...(c.db_ssl ? { ssl: c.db_ssl === true ? {} : c.db_ssl } : {}),
+  };
+}
 let POOL = null;
 function pool() {
   if (POOL) return POOL;
@@ -150,6 +162,7 @@ function pool() {
     decimalNumbers: true, dateStrings: true, supportBigNumbers: true, connectionLimit: Number(c.db_pool || 20),
     flags: ['-FOUND_ROWS'],       // UPDATE … tells the rows really CHANGED (same as PHP PDO)
     timezone: '+05:30',
+    ...dbAuthOptions(c.db_host, c),
   });
   return POOL;
 }

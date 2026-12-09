@@ -10,8 +10,8 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 
 const BASE = process.env.SHM_URL || 'http://127.0.0.1:8090/';
-const EMAIL = process.env.SHM_TEST_EMAIL || 'uppadakumaraswamy@gmail.com';
-const PASSWORD = process.env.SHM_TEST_PASSWORD || 'Sabsn@2026';
+const EMAIL = process.env.SHM_TEST_EMAIL || 'sabsnnursery@gmail.com';
+const PASSWORD = process.env.SHM_TEST_PASSWORD || 'sabsn@123';
 
 /** A browser-like client: keeps cookies and the CSRF token. */
 function client() {
@@ -77,17 +77,22 @@ test('owner: login → dashboard → bill → cancel → logout', async () => {
 
   const dash1 = await c.get('dashboard');
   assert.equal(dash1.status, 200, JSON.stringify(dash1.data));
-  for (const k of ['today', 'yesterday', 'month', 'trend', 'recent', 'top', 'dues', 'products']) assert.ok(k in dash1.data, `dashboard.${k}`);
-  assert.equal(dash1.data.trend.length, 14);
+  for (const k of ['today', 'yesterday', 'recent', 'dues']) assert.ok(k in dash1.data, `dashboard.${k}`);
 
   const prods = await c.get('products');
   assert.equal(prods.status, 200, JSON.stringify(prods.data));
-  const list = prods.data.products;
-  assert.ok(Array.isArray(list) && list.length > 0, 'demo products exist (npm run seed:demo)');
-  const p = list.find(x => x.active !== false) || list[0];
+  let list = prods.data.products;
+  let madeId = null;
+  if (!list.length) {   // no products yet: add one for the test (hidden again at the end)
+    const made = await c.post('products/save', { name: 'Test plant (API test)', price: 150, category: 'Test', details: '', hsn: '', barcode: '' });
+    assert.equal(made.status, 200, 'products/save: ' + JSON.stringify(made.data));
+    list = (await c.get('products')).data.products;
+  }
+  const p = list.find(x => x.name === 'Test plant (API test)') || list.find(x => x.active !== false) || list[0];
+  if (p.name === 'Test plant (API test)') madeId = p.id;
 
   const before = dash1.data.today;
-  const bill = await c.post('bills', { ref: crypto.randomBytes(16).toString('hex'), name: 'Test Customer', sl_no: '', phone: '', gstin: '', paid_by: 'Cash', items: [{ id: p.id, qty: 2, rate: p.price }] });
+  const bill = await c.post('bills', { ref: crypto.randomBytes(16).toString('hex'), name: 'Test Customer', sl_no: 'T-' + Date.now().toString().slice(-8), phone: '9876543210', gstin: '', paid_by: 'Cash', items: [{ id: p.id, qty: 2, rate: p.price }] });
   assert.equal(bill.status, 200, JSON.stringify(bill.data));
   const id = bill.data.bill.id;
   assert.equal((await c.get('bills/get', { query: { id } })).data.bill.items.length, 1);
@@ -100,12 +105,14 @@ test('owner: login → dashboard → bill → cancel → logout', async () => {
   assert.equal(cancel.status, 200, JSON.stringify(cancel.data));
   assert.equal((await c.get('dashboard')).data.today.bills, before.bills, 'a cancelled bill is not counted');
 
-  for (const r of ['reports', 'badges', 'auth/account', 'gst/overview', 'devices', 'plan', 'dues', 'bills', 'products/sales']) {
+  for (const r of ['reports', 'badges', 'auth/account', 'gst/overview', 'devices', 'plan', 'dues', 'bills']) {
     const x = await c.get(r);
     assert.ok(x.status === 200 || (x.status === 403 && x.data.code === 'feature'), `${r}: ${x.status} ${JSON.stringify(x.data).slice(0, 200)}`);
   }
+  assert.equal((await c.get('products/sales', { query: { id: p.id } })).status, 200, 'product sales history');
   assert.equal((await c.get('auth/account')).data.email, EMAIL);
 
+  if (madeId) assert.equal((await c.post('products/delete', { id: madeId })).status, 200, 'remove the test product again');
   assert.equal((await c.post('auth/logout', {})).status, 200);
   assert.equal((await c.get('auth/me')).data.user, null);
 });

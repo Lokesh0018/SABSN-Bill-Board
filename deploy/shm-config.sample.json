@@ -1,9 +1,9 @@
 {
   "_readme": "SHM Billing server config. Save as shm-config.json in the folder ABOVE the app (or in the app folder; it is gitignored) and fill in every PUT-… value. Instead of this file you can set environment variables with the same names in upper case and SHM_ in front: SHM_DB_HOST, SHM_DB_NAME, SHM_DB_USER, SHM_DB_PASS, SHM_SITE_URL, SHM_KEY_SECRET, SHM_TG_ADMIN_CHATS=[123] … A value that still says PUT- counts as empty. Locally set https_only to false.",
 
-  "db_host": "127.0.0.1",
+  "db_host": "localhost",
   "db_port": 3306,
-  "db_name": "shm_billing",
+  "db_name": "sabsn_billing",
   "db_user": "PUT-THE-DATABASE-USER",
   "db_pass": "PUT-THE-DATABASE-PASSWORD-HERE",
 

@@ -27,7 +27,7 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { cfg, q, newContext, withContext, closePool, shopPrefix, randomInt, sha256, h, date, logError, EMAIL_RE } from '../src/core.js';
 
-const DEFAULT_EMAIL = 'uppadakumaraswamy@gmail.com';   // from the Sri Ayyappa Bala Sai Nursery letterhead
+const DEFAULT_EMAIL = 'sabsnnursery@gmail.com';   // the nursery owner login
 const DIR = import.meta.dirname;
 const SESSIONS_SQL = `CREATE TABLE IF NOT EXISTS sessions (id CHAR(64) NOT NULL PRIMARY KEY, data MEDIUMTEXT NOT NULL, expires INT UNSIGNED NOT NULL, KEY idx_expires (expires)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`;
 const DEFAULT_TERMS = 'Goods once sold will not be taken back or exchanged.\nOur responsibility ceases once the goods leave our premises.';
