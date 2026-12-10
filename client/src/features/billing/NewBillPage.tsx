@@ -321,7 +321,7 @@ function BillForm({ editing }: { editing?: Bill }) {
         {/* Summary */}
         <aside className="card flex flex-col gap-4 p-4 no-scrollbar md:p-5 lg:min-h-0 lg:overflow-y-auto">
           <SectionTitle icon={<Wallet className="size-4" />} title="Payment" />
-          <div className="rounded-2xl bg-brand-800 px-4 py-4 text-white">
+          <div className="relative overflow-hidden rounded-[20px] bg-[radial-gradient(120%_90%_at_100%_0%,#1F7A4D_0%,#0B3F2B_60%,#06281B_100%)] px-5 py-4 text-white shadow-[0_14px_30px_rgba(11,63,43,.22)]">
             <span className="text-[12px] font-medium text-white/70">Bill total</span>
             <b className="tnum block text-[28px] leading-tight">{rs(total)}</b>
             <span className="text-[12px] text-white/70">{filled.length ? `${plural(filled.length, 'product')} · ${plural(pcs, 'piece')}` : 'Add products to see the total'}</span>
@@ -338,14 +338,14 @@ function BillForm({ editing }: { editing?: Bill }) {
             <div role="radiogroup" aria-label="Payment method" className="grid grid-cols-3 gap-2">
               {PAY.map(o => (
                 <button key={o.value} type="button" role="radio" aria-checked={pay === o.value} onClick={() => setPay(o.value)}
-                  className={cn('flex min-h-[68px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 text-[13px] font-semibold transition-colors duration-200',
-                    pay === o.value ? 'border-leaf-500 bg-leaf-500/10 text-brand-800' : 'border-line bg-surface text-ink-2 hover:border-leaf-500/50 hover:text-ink')}>
+                  className={cn('flex min-h-[68px] cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border-2 text-[13px] font-semibold transition-colors duration-200',
+                    pay === o.value ? 'border-brand-800 bg-brand-800 text-white shadow-[0_8px_18px_rgba(11,63,43,.22)]' : 'border-line bg-white text-ink-2 hover:border-brand-700/50 hover:text-ink')}>
                   {o.icon}{o.label}
                 </button>
               ))}
             </div>
           </div>
-          <div className="space-y-2 rounded-xl bg-soft p-3">
+          <div className="space-y-2 rounded-2xl bg-[#F5F7F3] p-3.5">
             <Field label="Advance paid now (optional)"
               hint={partial ? `Paid by ${pay} now · ${rs(total - adv)} goes to Pay later` : undefined}>
               <span className="relative block">

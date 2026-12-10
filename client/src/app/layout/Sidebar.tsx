@@ -5,6 +5,7 @@ import { useBadges } from '../useBadges';
 import { useIsOwner, useSession } from '@/stores/session';
 import { ShopMark } from '@/features/print/ShopMark';
 import { cn } from '@/lib/cn';
+import { confirmLogout } from './LogoutDialog';
 import type { Badges } from '@/types/api';
 
 /** One menu row: grey icon + label; the open page is bold ink with a green bar at the panel's left edge. */
@@ -41,7 +42,6 @@ const Group = ({ label }: { label: string }) => (
 export function Sidebar() {
   const owner = useIsOwner();
   const settings = useSession(s => s.settings);
-  const logout = useSession(s => s.logout);
   const badges = useBadges();
   const navigate = useNavigate();
   const items = NAV.filter(i => !i.ownerOnly || owner);
@@ -64,7 +64,7 @@ export function Sidebar() {
         <Group label="General" />
         <div className="flex flex-col gap-0.5">
           {owner && <Item item={NAV_SETTINGS} />}
-          <button type="button" onClick={logout}
+          <button type="button" onClick={confirmLogout}
             className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-[14px] font-medium text-ink-3 transition-colors duration-150 hover:bg-white hover:text-danger [@media(max-height:860px)]:min-h-10 [@media(max-height:720px)]:min-h-9
               md:flex-col md:justify-center md:gap-1 md:px-1 md:text-[10.5px] lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-[14px]">
             <LogOut className="size-[19px] shrink-0" strokeWidth={1.9} aria-hidden />

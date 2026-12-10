@@ -185,7 +185,7 @@ export function BillsPage() {
                                   <b className={cn('tnum shrink-0 text-[15px]', off && 'text-ink-3 line-through')}>{rs(b.total)}</b>
                                 </div>
                                 <div className="mt-0.5 flex items-center gap-2 text-[12px] text-ink-3">
-                                  <span className="font-bold text-[#B42318]">{billNo(b)}</span><span>· {b.time}</span>
+                                  <span className="font-mono font-bold text-ink">{billNo(b)}</span><span>· {b.time}</span>
                                   <span className="ml-auto"><BillPill b={b} /></span>
                                 </div>
                                 <div className="mt-1 truncate text-[12px] text-ink-2">{summaryText(b)}</div>
@@ -255,7 +255,7 @@ function DayHead({ date, count, total, showTotal }: { date: string; count: numbe
 }
 
 function SlNo({ b }: { b: BillRow }) {
-  return <span className="inline-block rounded-md bg-[#B42318]/[.07] px-2 py-0.5 font-mono text-[12.5px] font-bold tracking-tight text-[#B42318]">{billNo(b)}</span>;
+  return <span className="inline-block rounded-full bg-[#F5F7F3] px-2.5 py-0.5 font-mono text-[12.5px] font-bold tracking-tight text-ink ring-1 ring-line-soft">{billNo(b)}</span>;
 }
 
 function Who({ name, phone }: { name: string; phone: string }) {

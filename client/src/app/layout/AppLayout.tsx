@@ -48,5 +48,6 @@ export function AppLayout() {
 
 /** Standard page container */
 export function Page({ children, wide }: { children: React.ReactNode; wide?: boolean }) {
-  return <div className={`mx-auto flex w-full flex-col gap-4 px-4 py-5 md:px-6 md:py-6 ${wide ? 'max-w-[1400px]' : 'max-w-[1180px]'}`}>{children}</div>;
+  // same frame as the dashboard: wide, roomy, 20px between blocks
+  return <div className={`mx-auto flex w-full flex-col gap-5 px-4 py-5 md:px-7 md:py-7 ${wide ? 'max-w-[1400px]' : 'max-w-[1280px]'}`}>{children}</div>;
 }

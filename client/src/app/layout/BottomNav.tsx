@@ -2,13 +2,13 @@ import { NavLink, useLocation } from 'react-router';
 import { LogOut } from 'lucide-react';
 import { MORE_ROUTES, TABS } from '../nav';
 import { useBadges } from '../useBadges';
-import { useIsOwner, useSession } from '@/stores/session';
+import { useIsOwner } from '@/stores/session';
+import { confirmLogout } from './LogoutDialog';
 import { cn } from '@/lib/cn';
 
 /** Phone navigation. Staff get Bill, Bills and Log out. */
 export function BottomNav() {
   const owner = useIsOwner();
-  const logout = useSession(s => s.logout);
   const badges = useBadges();
   const { pathname } = useLocation();
   const tabs = owner ? TABS : TABS.filter(t => t.to === '/bill' || t.to === '/bills');
@@ -30,7 +30,7 @@ export function BottomNav() {
         );
       })}
       {!owner && (
-        <button onClick={logout} className={cn(tabCls, 'text-ink-3')}>
+        <button onClick={confirmLogout} className={cn(tabCls, 'text-ink-3')}>
           <span className="grid h-7 w-12 place-items-center"><LogOut className="size-5" /></span>Log out
         </button>
       )}

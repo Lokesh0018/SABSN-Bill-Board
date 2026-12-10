@@ -10,8 +10,8 @@ export function Chips<T extends string | number>({ options, value, onChange, cla
       {options.map(o => (
         <button key={String(o.value)} type="button" onClick={() => onChange(o.value)}
           className={cn(
-            'h-10 md:h-8 shrink-0 rounded-full border px-3.5 text-[12.5px] font-semibold transition',
-            o.value === value ? 'border-brand-700 bg-brand-700 text-white' : 'border-line bg-surface text-ink-2 hover:border-ink-3/40 hover:text-ink',
+            'h-10 shrink-0 cursor-pointer rounded-full border px-4 text-[13px] font-semibold transition-colors duration-150',
+            o.value === value ? 'border-brand-800 bg-brand-800 text-white shadow-[0_6px_14px_rgba(11,63,43,.2)]' : 'border-transparent bg-transparent text-ink-3 hover:bg-soft hover:text-ink',
           )}>
           {o.label}
         </button>

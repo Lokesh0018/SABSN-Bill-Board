@@ -20,13 +20,14 @@ export function Kpi({ icon, label, value, tone = 'brand', sub, strong, className
   icon: ReactNode; label: ReactNode; value: ReactNode; tone?: KpiTone; sub?: ReactNode; strong?: boolean; className?: string;
 }) {
   return (
-    <div className={cn('card flex items-center gap-3 px-3.5 py-3', strong && 'border-brand-700/30 bg-brand-700/[.04]', className)}>
-      <span className={cn('grid size-10 shrink-0 place-items-center rounded-xl [&>svg]:size-5', KPI_TONES[tone])} aria-hidden>{icon}</span>
-      <div className="min-w-0">
-        <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-3">{label}</div>
-        <b className={cn('tnum block truncate leading-tight', strong ? 'text-[20px] text-brand-800' : 'text-[17px]')}>{value}</b>
-        {sub && <div className="truncate text-[11.5px] text-ink-3">{sub}</div>}
+    <div className={cn('flex min-w-0 flex-col rounded-[24px] p-4 md:p-5',
+      strong ? 'bg-[radial-gradient(120%_90%_at_100%_0%,#1F7A4D_0%,#0B3F2B_60%,#06281B_100%)] text-white shadow-[0_14px_30px_rgba(11,63,43,.25)]' : 'bg-white shadow-[0_1px_2px_rgba(16,40,28,.04)]', className)}>
+      <div className="flex items-center gap-2">
+        <span className={cn('min-w-0 flex-1 truncate text-[13px] font-semibold', strong ? 'text-white/85' : 'text-ink')}>{label}</span>
+        <span className={cn('grid size-9 shrink-0 place-items-center rounded-full [&>svg]:size-4', strong ? 'bg-white/15 text-white' : KPI_TONES[tone])} aria-hidden>{icon}</span>
       </div>
+      <b className={cn('tnum mt-2 block truncate text-[22px] font-bold leading-tight tracking-tight md:text-[26px]', strong ? 'text-white' : 'text-ink')}>{value}</b>
+      {sub && <div className={cn('mt-0.5 truncate text-[11.5px]', strong ? 'text-white/70' : 'text-ink-3')}>{sub}</div>}
     </div>
   );
 }

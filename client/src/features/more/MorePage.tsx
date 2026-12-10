@@ -4,6 +4,7 @@ import { BarChart3, ChevronRight, Clock4, Download, FileText, LogOut, Package, S
 import { Page } from '@/app/layout/AppLayout';
 import { useBadges } from '@/app/useBadges';
 import { Avatar, IconBadge, PageHeader, type KpiTone } from '@/components/ui';
+import { confirmLogout } from '@/app/layout/LogoutDialog';
 import { useIsOwner, useSession } from '@/stores/session';
 import { download } from '@/api/client';
 import { toast } from '@/lib/notify';
@@ -43,7 +44,7 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 export function MorePage() {
   const navigate = useNavigate();
   const owner = useIsOwner();
-  const { user, logout } = useSession();
+  const { user } = useSession();
   const badges = useBadges();
   const products = activeProducts(useProducts().data);
   // on a computer the sidebar has everything: no "More" page there
@@ -74,7 +75,7 @@ export function MorePage() {
         <Row icon={<Download />} label="Backup" hint="Download all your data" onClick={() => { download('backup'); toast('Backup downloading…'); }} />
       </Group>
 
-      <button onClick={logout}
+      <button onClick={confirmLogout}
         className={cn('card flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 text-[14px] font-semibold text-danger',
           'transition-colors duration-150 hover:bg-danger-soft active:bg-danger-soft')}>
         <LogOut className="size-4.5" aria-hidden />Log out
