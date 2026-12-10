@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarClock, ChevronRight, Clock4, HandCoins, MessageCircle, SearchX, TrendingUp } from 'lucide-react';
+import { ArrowUpRight, CalendarClock, ChevronRight, Clock4, HandCoins, MessageCircle, RefreshCw, Search, SearchX, TrendingUp } from 'lucide-react';
 import { apiGet } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
-import { Page } from '@/app/layout/AppLayout';
-import { Avatar, Card, Chips, Empty, ErrorState, KpiSkeleton, ListSkeleton, PageHeader, SearchInput, Segmented } from '@/components/ui';
+import { Avatar, Empty, ErrorState } from '@/components/ui';
 import { openDialog } from '@/stores/dialogs';
 import { useSettings } from '@/stores/session';
 import { dmy, plural, prettyPhone, rs } from '@/lib/format';
@@ -26,6 +25,9 @@ const ageDays = (ymd: string) => {
   return Math.max(0, Math.round((now.getTime() - t) / 864e5));
 };
 const ageText = (d: number) => (d === 0 ? 'today' : d === 1 ? '1 day' : `${d} days`);
+
+/** Band colours on the dark total card */
+const ON_DARK = { fine: '#8FD3A8', chase: '#F2C14E', late: '#FF8A7A' } as const;
 
 /** Age bands: up to 30 days = fine, 31–60 = chase, over 60 = late */
 const band = (d: number) => (d > 60 ? 'late' : d > 30 ? 'chase' : 'fine');
@@ -87,45 +89,58 @@ export function DuesPage() {
   ];
 
   return (
-    <Page wide>
-      <PageHeader title="Pay later" subtitle="Who owes you money. Collect a payment or send a WhatsApp reminder from any row." />
+    <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 px-4 py-5 md:px-7 md:py-7">
+      {/* header (dashboard style) */}
+      <div className="flex flex-wrap items-end gap-4">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[30px] font-bold leading-tight tracking-tight text-ink md:text-[38px]">Pay later</h1>
+          <p className="mt-1 text-[14px] text-ink-3">Who owes you money. Collect a payment or send a WhatsApp reminder from any row.</p>
+        </div>
+        <button type="button" onClick={() => q.refetch()} aria-label="Refresh" title="Refresh"
+          className="grid size-12 cursor-pointer place-items-center rounded-full border border-line bg-white text-ink-2 transition-colors duration-150 hover:text-ink">
+          <RefreshCw className={cn('size-[18px]', q.isFetching && 'animate-spin motion-reduce:animate-none')} aria-hidden />
+        </button>
+      </div>
 
       {q.isPending ? (
         <>
-          <KpiSkeleton count={3} className="md:grid-cols-3" />
-          <ListSkeleton />
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">{[0, 1, 2].map(i => <div key={i} className="h-[170px] animate-pulse rounded-[24px] bg-white motion-reduce:animate-none" />)}</div>
+          <div className="h-[320px] animate-pulse rounded-[24px] bg-white motion-reduce:animate-none" />
         </>
       ) : q.isError ? <ErrorState message={q.error.message} onRetry={() => q.refetch()} /> : (
         <>
           {/* summary */}
-          <div className="grid gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="card overflow-hidden border-soil-400/30 bg-gradient-to-br from-soil-100/80 to-surface p-4">
-              <div className="flex items-start gap-3">
-                <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-soil-600 text-white" aria-hidden><HandCoins className="size-5" /></span>
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-soil-600">Total to collect</div>
-                  <b className="tnum block text-[28px] leading-tight text-soil-600">{rs(q.data.total)}</b>
-                  <span className="text-[12.5px] text-ink-2">{plural(customers.length, 'customer')} · {plural(stats?.bills || 0, 'unpaid bill')}</span>
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">
+            <section aria-label="Total to collect" className="relative overflow-hidden rounded-[24px] bg-[radial-gradient(120%_90%_at_100%_0%,#1F7A4D_0%,#0B3F2B_60%,#06281B_100%)] p-5 text-white shadow-[0_14px_30px_rgba(11,63,43,.25)] md:p-6">
+              <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-20" viewBox="0 0 400 200" preserveAspectRatio="none" fill="none" stroke="#8FD3A8" strokeWidth=".8">
+                {Array.from({ length: 8 }, (_, i) => <path key={i} d={`M -20 ${120 + i * 10} C 120 ${70 + i * 12}, 240 ${190 - i * 6}, 420 ${80 + i * 12}`} />)}
+              </svg>
+              <div className="relative flex items-start gap-3">
+                <div className="min-w-0 flex-1">
+                  <div className="text-[14px] font-semibold text-white/85">Total to collect</div>
+                  <b className="tnum mt-2 block text-[34px] font-bold leading-tight tracking-tight md:text-[40px]">{rs(q.data.total)}</b>
+                  <span className="text-[12.5px] text-white/70">{plural(customers.length, 'customer')} · {plural(stats?.bills || 0, 'unpaid bill')}</span>
                 </div>
+                <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white/15" aria-hidden><HandCoins className="size-5" /></span>
               </div>
               {stats && q.data.total > 0 && (
-                <div className="mt-4">
-                  <div className="flex h-2.5 overflow-hidden rounded-full bg-line-soft" role="img"
+                <div className="relative mt-5">
+                  <div className="flex h-3 gap-[3px] overflow-hidden rounded-full bg-white/10" role="img"
                     aria-label={(['fine', 'chase', 'late'] as const).map(k => `${BAND[k].label}: ${rs(stats.bands[k])}`).join(', ')}>
                     {(['fine', 'chase', 'late'] as const).map(k => stats.bands[k] > 0 &&
-                      <span key={k} className={BAND[k].bar} style={{ width: `${(stats.bands[k] / q.data.total) * 100}%` }} />)}
+                      <span key={k} className="rounded-full" style={{ width: `${(stats.bands[k] / q.data.total) * 100}%`, background: ON_DARK[k] }} />)}
                   </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2">
+                  <div className="mt-3 grid grid-cols-3 gap-2">
                     {(['fine', 'chase', 'late'] as const).map(k => (
                       <div key={k} className="min-w-0">
-                        <span className="flex items-center gap-1.5 text-[11.5px] text-ink-3"><i className={cn('size-2 shrink-0 rounded-full', BAND[k].dot)} />{BAND[k].label}</span>
-                        <b className="tnum block truncate text-[13.5px]">{rs(stats.bands[k])}</b>
+                        <span className="flex items-center gap-1.5 text-[11.5px] text-white/70"><i className="size-2 shrink-0 rounded-full" style={{ background: ON_DARK[k] }} />{BAND[k].label}</span>
+                        <b className="tnum block truncate text-[14px]">{rs(stats.bands[k])}</b>
                       </div>
                     ))}
                   </div>
                 </div>
               )}
-            </div>
+            </section>
             <Spotlight icon={<TrendingUp />} tone="bg-warn/10 text-warn" label="Biggest due" c={stats?.biggest} onOpen={open}
               value={stats ? rs(stats.biggest.due) : '—'} line={stats ? `${stats.biggest.name} · ${plural(stats.biggest.bills, 'bill')}` : 'Nobody'} />
             <Spotlight icon={<CalendarClock />} tone="bg-danger/10 text-danger" label="Waiting longest" c={stats?.oldest} onOpen={open}
@@ -134,26 +149,29 @@ export function DuesPage() {
 
           {/* search + filters */}
           {customers.length > 0 && (
-            <Card className="flex flex-col gap-3 p-3 lg:flex-row lg:items-center">
-              <SearchInput className="lg:w-[320px] lg:shrink-0" placeholder="Search name or mobile…" maxLength={40} aria-label="Search customers"
-                value={search} onChange={e => setSearch(e.target.value)} />
-              <Chips options={AGES} value={age} onChange={setAge} className="min-w-0 flex-1" />
-              <div className="flex items-center gap-2">
+            <div className="flex flex-col gap-3 rounded-[24px] bg-white shadow-[0_1px_2px_rgba(16,40,28,.04)] p-2 lg:flex-row lg:items-center lg:rounded-full lg:pr-2">
+              <label className="relative block lg:w-[300px] lg:shrink-0">
+                <Search className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-ink-3" aria-hidden />
+                <input type="search" className="h-12 w-full rounded-full bg-[#F5F7F3] pl-11 pr-4 text-[14px] text-ink outline-none ring-brand-700/40 placeholder:text-ink-3/80 focus:ring-2"
+                  placeholder="Search name or mobile…" maxLength={40} aria-label="Search customers" value={search} onChange={e => setSearch(e.target.value)} />
+              </label>
+              <Pills label="Waiting" options={AGES} value={age} onChange={setAge} className="min-w-0 flex-1" />
+              <div className="flex items-center gap-2 max-lg:px-1 max-lg:pb-1">
                 <span className="text-[12px] font-semibold text-ink-3">Sort</span>
-                <Segmented size="sm" value={sort} onChange={setSort} options={SORTS} className="w-56" />
+                <Pills label="Sort" options={SORTS} value={sort} onChange={setSort} soft />
               </div>
-            </Card>
+            </div>
           )}
 
           {/* the customers */}
-          <Card className="overflow-hidden">
+          <section aria-label="Customers who owe" className="overflow-hidden rounded-[24px] bg-white shadow-[0_1px_2px_rgba(16,40,28,.04)]">
             {list.length ? (
               <>
                 {/* desktop */}
                 <table className="hidden w-full text-[13px] md:table">
-                  <thead className="bg-soft text-left text-[11px] font-semibold uppercase tracking-wide text-ink-3">
+                  <thead className="bg-[#F5F7F3] text-left text-[11px] font-semibold uppercase tracking-[.1em] text-ink-3">
                     <tr>
-                      <th className="py-2.5 pl-5 pr-3">Customer</th>
+                      <th className="py-3 pl-6 pr-3">Customer</th>
                       <th className="px-3 py-2.5">Unpaid bills</th>
                       <th className="px-3 py-2.5">Owing since</th>
                       <th className="px-3 py-2.5 text-right">Owes</th>
@@ -168,7 +186,7 @@ export function DuesPage() {
                           onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(c); } }}
                           className="group cursor-pointer transition-colors duration-150 hover:bg-soft focus-visible:bg-soft focus-visible:outline-none">
                           {/* the coloured age edge sits inside the first cell (a ::before on <tr> would become an extra table cell) */}
-                          <td className={cn('relative py-3 pl-5 pr-3 before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r-full', BAND[band(d)].edge)}>
+                          <td className={cn('relative py-3.5 pl-6 pr-3 before:absolute before:inset-y-2 before:left-0 before:w-1 before:rounded-r-full', BAND[band(d)].edge)}>
                             <span className="flex min-w-0 items-center gap-3">
                               <Avatar name={c.name} />
                               <span className="min-w-0">
@@ -178,7 +196,7 @@ export function DuesPage() {
                             </span>
                           </td>
                           <td className="px-3 py-3">
-                            <span className="inline-flex h-7 min-w-7 items-center justify-center rounded-lg bg-line-soft px-2 text-[12.5px] font-bold text-ink-2">{c.bills}</span>
+                            <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-[#F5F7F3] px-2.5 text-[12.5px] font-bold text-ink-2">{c.bills}</span>
                           </td>
                           <td className="px-3 py-3">
                             <span className="flex items-center gap-2">
@@ -189,19 +207,19 @@ export function DuesPage() {
                           <td className="px-3 py-3 text-right">
                             <b className="tnum block text-[15px] text-soil-600">{rs(c.due)}</b>
                             <span className="ml-auto mt-1 block h-1.5 w-28 overflow-hidden rounded-full bg-line-soft" aria-hidden>
-                              <span className="block h-full rounded-full bg-soil-400" style={{ width: `${Math.max(4, (c.due / top) * 100)}%` }} />
+                              <span className="block h-full rounded-full bg-[linear-gradient(90deg,#C98B5A,#9A5B2E)]" style={{ width: `${Math.max(4, (c.due / top) * 100)}%` }} />
                             </span>
                           </td>
                           <td className="px-4 py-3" onClick={e => e.stopPropagation()}>
                             <span className="flex items-center justify-end gap-2">
                               {c.phone && (
                                 <button type="button" onClick={() => remind(c, shop)} aria-label={`Send WhatsApp reminder to ${c.name}`} title="WhatsApp reminder"
-                                  className="grid size-9 cursor-pointer place-items-center rounded-lg border border-line text-[#1FA855] transition-colors duration-150 hover:bg-[#1FA855]/10">
+                                  className="grid size-10 cursor-pointer place-items-center rounded-full border border-line bg-white text-[#1FA855] transition-colors duration-150 hover:border-[#1FA855]/40 hover:bg-[#1FA855]/10">
                                   <MessageCircle className="size-4" />
                                 </button>
                               )}
                               <button type="button" onClick={() => open(c)}
-                                className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-brand-700 px-3 text-[12.5px] font-semibold text-white transition-colors duration-150 hover:bg-brand-800">
+                                className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] px-4 text-[13px] font-semibold text-white shadow-[0_6px_14px_rgba(11,63,43,.2)] transition-[filter] duration-150 hover:brightness-110">
                                 <HandCoins className="size-4" aria-hidden />Collect
                               </button>
                               <ChevronRight className="size-4 text-ink-3 transition-colors group-hover:text-ink" aria-hidden />
@@ -212,8 +230,8 @@ export function DuesPage() {
                     })}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t border-line bg-soft">
-                      <td className="py-3 pl-5 pr-3 text-[12px] font-semibold text-ink-3" colSpan={3}>
+                    <tr className="border-t border-line-soft bg-[#F5F7F3]">
+                      <td className="py-3.5 pl-6 pr-3 text-[12px] font-semibold text-ink-3" colSpan={3}>
                         {list.length === customers.length ? `All ${plural(list.length, 'customer')}` : `${plural(list.length, 'customer')} shown of ${customers.length}`}
                       </td>
                       <td className="tnum px-3 py-3 text-right text-[15px] font-extrabold text-soil-600">{rs(shownTotal)}</td>
@@ -245,19 +263,19 @@ export function DuesPage() {
                         <div className="flex gap-2 px-4 pb-3 pl-16">
                           {c.phone && (
                             <button type="button" onClick={() => remind(c, shop)}
-                              className="inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-line text-[13px] font-semibold text-[#1FA855] active:bg-[#1FA855]/10">
+                              className="inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-line text-[13px] font-semibold text-[#1FA855] active:bg-[#1FA855]/10">
                               <MessageCircle className="size-4" aria-hidden />Remind
                             </button>
                           )}
                           <button type="button" onClick={() => open(c)}
-                            className="inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-brand-700 text-[13px] font-semibold text-white active:bg-brand-800">
+                            className="inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] text-[13px] font-semibold text-white active:brightness-110">
                             <HandCoins className="size-4" aria-hidden />Collect
                           </button>
                         </div>
                       </li>
                     );
                   })}
-                  <li className="flex items-center justify-between bg-soft px-4 py-3 text-[12.5px]">
+                  <li className="flex items-center justify-between bg-[#F5F7F3] px-4 py-3.5 text-[12.5px]">
                     <span className="font-semibold text-ink-3">{plural(list.length, 'customer')}</span>
                     <b className="tnum text-[15px] text-soil-600">{rs(shownTotal)}</b>
                   </li>
@@ -272,7 +290,7 @@ export function DuesPage() {
                 All paid up. Bills saved with "Pay later" show here until the customer pays.
               </Empty>
             )}
-          </Card>
+          </section>
           {list.length > 0 && (
             <p className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-[12px] text-ink-3">
               <span>Waiting time counts from the oldest unpaid bill:</span>
@@ -281,24 +299,47 @@ export function DuesPage() {
           )}
         </>
       )}
-    </Page>
+    </div>
   );
 }
 
-/** Small card that points at one customer (biggest due / waiting longest); tap to open them */
+/** Card that points at one customer (biggest due / waiting longest); tap to open them */
 function Spotlight({ icon, tone, label, value, line, c, onOpen }: {
   icon: ReactNode; tone: string; label: string; value: string; line: string; c?: Customer; onOpen: (c: Customer) => void;
 }) {
   return (
     <button type="button" disabled={!c} onClick={() => c && onOpen(c)}
-      className="card flex cursor-pointer items-center gap-3 p-4 text-left transition-colors duration-150 hover:bg-soft disabled:cursor-default disabled:hover:bg-surface">
-      <span className={cn('grid size-10 shrink-0 place-items-center rounded-xl [&>svg]:size-5', tone)} aria-hidden>{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[11px] font-semibold uppercase tracking-wide text-ink-3">{label}</span>
-        <b className="tnum block truncate text-[18px] leading-tight">{value}</b>
-        <span className="block truncate text-[12px] text-ink-3">{line}</span>
+      className="group flex min-w-0 cursor-pointer flex-col rounded-[24px] bg-white p-5 text-left shadow-[0_1px_2px_rgba(16,40,28,.04)] transition-shadow duration-200 hover:shadow-[0_14px_34px_rgba(16,40,28,.10)] disabled:cursor-default disabled:hover:shadow-none md:p-6">
+      <span className="flex w-full items-center gap-2">
+        <span className="flex-1 text-[14px] font-semibold text-ink">{label}</span>
+        <span className={cn('grid size-10 shrink-0 place-items-center rounded-full [&>svg]:size-[18px]', tone)} aria-hidden>{icon}</span>
       </span>
-      {c && <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden />}
+      <b className="tnum mt-3 block truncate text-[26px] font-bold leading-tight tracking-tight text-ink">{value}</b>
+      <span className="mt-1 flex w-full items-center gap-1 text-[12.5px] text-ink-3">
+        <span className="min-w-0 flex-1 truncate">{line}</span>
+        {c && <ArrowUpRight className="size-4 shrink-0 text-ink-3 transition-colors duration-150 group-hover:text-brand-700" aria-hidden />}
+      </span>
     </button>
+  );
+}
+
+/** Pill radio group (dashboard style) */
+function Pills<T extends string>({ label, options, value, onChange, soft, className }: {
+  label: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; soft?: boolean; className?: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className={cn('no-scrollbar flex gap-1 overflow-x-auto', soft && 'rounded-full bg-[#F5F7F3] p-1', className)}>
+      {options.map(o => {
+        const on = o.value === value;
+        return (
+          <button key={o.value} type="button" role="radio" aria-checked={on} onClick={() => onChange(o.value)}
+            className={cn('inline-flex shrink-0 cursor-pointer items-center rounded-full font-semibold transition-colors duration-150',
+              soft ? 'h-10 px-3.5 text-[12.5px]' : 'h-11 px-4 text-[13px] md:h-12 md:px-5',
+              on ? (soft ? 'bg-white text-ink shadow-sm' : 'bg-brand-800 text-white shadow-[0_6px_14px_rgba(11,63,43,.22)]') : 'text-ink-3 hover:text-ink')}>
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
