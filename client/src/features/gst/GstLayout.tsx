@@ -2,10 +2,9 @@ import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from 'reac
 import { FileText } from 'lucide-react';
 import { Page } from '@/app/layout/AppLayout';
 import { Button, ErrorState, PageHeader, PageLoader } from '@/components/ui';
-import { useFeature, useSettings } from '@/stores/session';
+import { useSettings } from '@/stores/session';
 import { gstScheme } from '@/lib/gst';
 import { cn } from '@/lib/cn';
-import { LockedPage } from '@/features/plan/components/Locked';
 import { useGstOverview, type GstCtx } from './queries';
 
 const tabCls = ({ isActive }: { isActive: boolean }) => cn('h-9 shrink-0 rounded-lg px-3.5 text-[13px] font-semibold leading-9 transition',
@@ -13,10 +12,8 @@ const tabCls = ({ isActive }: { isActive: boolean }) => cn('h-9 shrink-0 rounded
 
 export function GstLayout() {
   const settings = useSettings();
-  const hasGst = useFeature('gst');
   const navigate = useNavigate();
   const scheme = gstScheme(settings);
-  if (!hasGst) return <LockedPage feature="gst" title="GST Returns" points={['CMP-08 every 3 months, worked out from your bills', 'GSTR-4 yearly return + Sales by HSN', 'Due-date reminders', 'Mark as filed with the ARN']} />;
   if (scheme === 'none') {
     return (
       <div className="mx-auto max-w-lg px-4 py-10">

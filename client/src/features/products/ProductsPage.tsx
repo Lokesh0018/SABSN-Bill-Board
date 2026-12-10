@@ -3,7 +3,6 @@ import { Camera, Package, Plus, Upload } from 'lucide-react';
 import { Page } from '@/app/layout/AppLayout';
 import { Button, Card, Empty, ErrorState, PageHeader, PageLoader, Pill, SearchInput } from '@/components/ui';
 import { openDialog } from '@/stores/dialogs';
-import { FeatureButton } from '@/features/plan/components/Locked';
 import { activeProducts, useProducts } from './queries';
 import { ProductFormDialog } from './ProductFormDialog';
 import { ImportDialog, PhotosDialog } from './ImportDialogs';
@@ -23,8 +22,8 @@ export function ProductsPage() {
     <Page>
       <PageHeader title="Products" subtitle={`${total} products saved, used for every bill`}
         actions={<>
-          <FeatureButton feature="import" label="Excel product import" icon={<Upload className="size-4" />} onClick={() => openDialog(<ImportDialog />)}>Import Excel</FeatureButton>
-          <FeatureButton feature="import" label="Bulk photo upload" icon={<Camera className="size-4" />} onClick={() => openDialog(<PhotosDialog />)}>Upload photos</FeatureButton>
+          <Button icon={<Upload className="size-4" />} onClick={() => openDialog(<ImportDialog />)}>Import Excel</Button>
+          <Button icon={<Camera className="size-4" />} onClick={() => openDialog(<PhotosDialog />)}>Upload photos</Button>
           <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => openDialog(<ProductFormDialog product={null} />)}>Add product</Button>
         </>} />
       <div className="flex flex-wrap items-center gap-3">

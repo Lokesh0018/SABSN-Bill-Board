@@ -1,6 +1,6 @@
 /**
- * A stable id for this browser. Typing the license key again on the same browser
- * keeps its device slot instead of using a new one.
+ * A stable id for this browser. Logging in again on the same browser
+ * keeps its device entry instead of adding a new one.
  */
 export function installId(): string {
   try {

@@ -13,7 +13,6 @@ import type { GstScheme, PrintMode, Settings } from '@/types/api';
 import { useProducts } from '@/features/products/queries';
 import { BillViewDialog } from '@/features/bills/BillViewDialog';
 import { GstBillDialog } from '@/features/gst/components/GstBillDialog';
-import { FeatureButton, useFeatureGate } from '@/features/plan/components/Locked';
 import { ChangeEmailDialog, ChangePasswordDialog, ChangePhoneDialog } from './components/AccountDialogs';
 import { DevicesCard } from './components/DevicesCard';
 import { PrinterCard } from './components/PrinterCard';
@@ -39,7 +38,6 @@ function SettingsForm() {
   const [scheme, setScheme] = useState<GstScheme>(settings.gst_scheme === 'regular' ? 'regular' : 'composition');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
-  const gstGate = useFeatureGate('gst_bills', 'GST on bills');
   const set = (k: TextField) => (e: { target: { value: string } }) => setF(x => ({ ...x, [k]: e.target.value }));
   const hasGstin = f.gstin.trim() !== '';
   const testBill = () => makeTestBill(settings, products);
@@ -97,10 +95,9 @@ function SettingsForm() {
             <CardHeader title="GST on bills" subtitle="Turn GST on or off for the next bills. Old bills never change." />
             <div className="mt-3 flex items-center justify-between gap-3">
               <Pill tone={gstNow.on ? 'ok' : 'off'} className="!text-[13px]">{gstNow.text}</Pill>
-              <FeatureButton feature="gst_bills" label="GST on bills" variant="primary"
-                onClick={() => { if (gstScheme(settings) === 'none') toast.error('Add your GSTIN in Shop profile and save first.'); else openDialog(<GstBillDialog />); }}>Change</FeatureButton>
+              <Button variant="primary"
+                onClick={() => { if (gstScheme(settings) === 'none') toast.error('Add your GSTIN in Shop profile and save first.'); else openDialog(<GstBillDialog />); }}>Change</Button>
             </div>
-            {!gstGate.has && <p className="mt-2 text-[12px] text-ink-3">Available in the Pro plan.</p>}
           </Card>
         </div>
 
@@ -121,8 +118,8 @@ function SettingsForm() {
           </Card>
           <Card className="p-5">
             <CardHeader title="Backup" subtitle="Hostinger keeps daily backups. Download your own copy every week too. Keep the file private: it holds all your shop data." />
-            <FeatureButton className="mt-3" feature="backup" label="Full backup download" variant="accent" icon={<Download className="size-4" />}
-              onClick={() => { download('backup'); toast('Backup downloading…'); }}>Download backup</FeatureButton>
+            <Button className="mt-3" variant="accent" icon={<Download className="size-4" />}
+              onClick={() => { download('backup'); toast('Backup downloading…'); }}>Download backup</Button>
           </Card>
         </div>
         <div className="lg:col-span-2"><DevicesCard /></div>

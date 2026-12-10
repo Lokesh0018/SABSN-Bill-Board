@@ -12,8 +12,11 @@ export const payLabel = (m: PayMode | string) => (m === 'Later' ? 'Pay later' : 
 
 export const isCustomBill = (b: Pick<Bill, 'kind'>) => b.kind === 'custom';
 
+/** Custom bill on Pay later: prints Advance paid + BALANCE DUE instead of "Paid by" */
+export const hasBalance = (b: Pick<Bill, 'kind' | 'paid_by'>) => isCustomBill(b) && b.paid_by === 'Later';
+
 export const billPaidBy = (b: Bill) =>
-  isCustomBill(b) ? ((b.advance || 0) > 0 ? `Advance · ${b.advance_by}` : 'Pay later') : payLabel(b.paid_by);
+  hasBalance(b) ? ((b.advance || 0) > 0 ? `Advance · ${b.advance_by}` : 'Pay later') : payLabel(b.paid_by);
 
 /** 32 random hex chars: makes saving a bill safe to retry (the server never saves the same ref twice) */
 export const newRef = () =>

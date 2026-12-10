@@ -1,19 +1,18 @@
 /**
- * LOCAL ONLY — fills ONE shop with clean demo data for the nursery (Sri Ayyappa Bala Sai Nursery), straight into the
- * database (no HTTP). Replaces tests/reset_demo.py + tests/seed_demo.py.
+ * LOCAL ONLY — fills the database with clean demo data for the nursery (Sri Ayyappa Bala Sai Nursery), straight into
+ * the database (no HTTP).
  *
- *   npm run seed:demo -- --shop=3 [--password=sabsn@123] [--email=sabsnnursery@gmail.com]
+ *   npm run seed:demo [-- --password=sabsn@123] [--email=sabsnnursery@gmail.com]
  *
- * 1. wipes the shop's bills, bill items, customers, dues payments, products, audit log, login attempts, purchases, GST filings
+ * 1. wipes bills, bill items, customers, dues payments, products, audit log, login attempts, purchases, GST filings
  * 2. settings = the nursery letterhead (composition scheme, A4 bills, bill numbers from 1)
- * 3. an owner login (made if the shop has none; --password also resets an existing owner's password),
- *    shop = Advanced plan, active, paid till today + 30 days, login email + mobile
+ * 3. an owner login with email + password (made if there is none; --password / --email also change an existing one)
  * 4. 17 nursery products (no photos) and 25 bills over the last 30 days (5 today), 1 cancelled, 4 Pay later + 1 part payment
  *
  * Refuses to run on the live server (https_only = true in shm-config.json).
  */
 import { parseArgs } from 'node:util';
-import { cfg, q, newContext, withContext, closePool, shopUse, shopPrefix, passwordHash, begin, commit, rollback,
+import { cfg, q, newContext, withContext, closePool, passwordHash, begin, commit, rollback,
   today, addDays, date, now, strtotime, randomHex, money, EMAIL_RE } from '../src/core.js';
 
 const DEFAULT_PASSWORD = 'sabsn@123';
@@ -26,11 +25,10 @@ let opt;
 try {
   opt = parseArgs({ options: { shop: { type: 'string' }, password: { type: 'string' }, email: { type: 'string' }, help: { type: 'boolean', short: 'h' } }, strict: true }).values;
 } catch (e) { console.error(e.message); process.exit(1); }
-if (opt.help || !/^\d+$/.test(opt.shop ?? '') || Number(opt.shop) < 1) {
-  console.log('Usage: npm run seed:demo -- --shop=ID [--password=...] [--email=...]   (LOCAL database only: wipes that shop\'s bills and products)');
-  process.exit(opt.help ? 0 : 1);
+if (opt.help) {
+  console.log('Usage: npm run seed:demo [-- --password=...] [--email=...]   (LOCAL database only: wipes the bills and products)');
+  process.exit(0);
 }
-let SHOP = Number(opt.shop || 0);   // 0 / not found → a new shop is made (empty database)
 const PASSWORD = opt.password ?? DEFAULT_PASSWORD;
 const EMAIL = String(opt.email ?? DEFAULT_EMAIL).trim().toLowerCase();
 if (PASSWORD.length < 6) { console.error('--password: at least 6 letters'); process.exit(1); }
@@ -40,7 +38,7 @@ const SETTINGS = {
   shop_name: 'Sri Ayyappa Bala Sai Nursery',
   tagline: 'Growers of Hybrid Flowers & Fruit Plants',
   bill_header: '|| OM SAI RAM ||',
-  address: 'Lakshmi Vilas Bank, 9-283, Sai Baba Temple, Jakkampudi Nagar, Vemagiri, Kadiam, E.G. Dist., A.P. – 533 126',
+  address: 'Madhurawada, Visakhapatnam, A.P. – 530 048',
   phone1: '98499 36169',
   phone2: '94903 78689',
   gstin: '37AESFS0219P1ZB',
@@ -109,28 +107,16 @@ function schedule() {
 }
 
 async function run() {
-  console.log(`Database: ${cfg().db_name} · shop #${SHOP}`);
-  let shop = SHOP ? (await q('SELECT * FROM shops WHERE id = ?', [SHOP])).row : null;
-  if (!shop) {   // empty / new database: make the nursery's shop (same as the bot's "New Shop")
-    const { shopCreate } = await import('../src/modules/license.js');
-    const [id] = await shopCreate('Sri Ayyappa Bala Sai Nursery', '9849936169', 'advanced', addDays(today(), 30));
-    console.log(`Shop #${SHOP || '?'} not found: made a new shop #${id} "Sri Ayyappa Bala Sai Nursery"`);
-    SHOP = id;
-    shop = (await q('SELECT * FROM shops WHERE id = ?', [SHOP])).row;
-  }
-  const p = shopPrefix(SHOP);
+  console.log(`Database: ${cfg().db_name}`);
   for (const t of ['settings', 'users', ...WIPE]) {
-    if (!(await q('SHOW TABLES LIKE ?', [`${p}${t}`.replace(/_/g, '\\_')])).rows.length) throw new Error(`Table ${p}${t} is missing: run "npm run migrate" first`);
+    if (!(await q('SHOW TABLES LIKE ?', [t])).rows.length) throw new Error(`Table ${t} is missing: run "npm run migrate" first`);
   }
-  const billCols = (await q(`SHOW COLUMNS FROM \`${p}bills\``)).rows.map(r => r.Field);
-  if (!billCols.includes('sl_no') || !billCols.includes('kind')) throw new Error('Old database: run "npm run migrate" first');
-  shopUse(SHOP);
 
   /* 1. wipe */
   await q('SET FOREIGN_KEY_CHECKS = 0');
   try { for (const t of WIPE) await q(`TRUNCATE TABLE {${t}}`); }
   finally { await q('SET FOREIGN_KEY_CHECKS = 1'); }
-  await q('DELETE FROM kv WHERE k = ?', [`dues_seen_${SHOP}`]);   // bill ids start again from 1
+  await q("DELETE FROM kv WHERE k LIKE 'dues_seen_%'");   // bill ids start again from 1
   console.log(`1. wiped: ${WIPE.join(', ')}`);
 
   /* 2. letterhead settings (only columns this database has) */
@@ -140,34 +126,29 @@ async function run() {
   await q(`UPDATE {settings} SET ${set.map(([k]) => `\`${k}\` = ?`).join(', ')} WHERE id = 1`, set.map(([, v]) => v));
   console.log(`2. settings: ${SETTINGS.shop_name} (composition ${SETTINGS.comp_rate}%, A4)`);
 
-  /* 3. owner login + plan */
-  let owner = (await q("SELECT id, phone FROM {users} WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1")).row;
+  /* 3. owner login (email + password) */
+  let owner = (await q("SELECT id, email FROM {users} WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1")).row;
   let passNote;
+  const emailTaken = async id => !!(await q('SELECT 1 FROM {users} WHERE email = ? AND id <> ?', [EMAIL, id])).col;
   if (!owner) {
-    const r = await q("INSERT INTO {users} (name, role, phone, pin_hash) VALUES ('Owner', 'owner', ?, ?)", [OWNER_PHONE, passwordHash(PASSWORD)]);
-    owner = { id: r.insertId, phone: OWNER_PHONE };
+    const email = (await emailTaken(0)) ? null : EMAIL;
+    const r = await q("INSERT INTO {users} (name, role, email, phone, password_hash) VALUES ('Owner', 'owner', ?, ?, ?)", [email, OWNER_PHONE, passwordHash(PASSWORD)]);
+    owner = { id: r.insertId, email };
     passNote = PASSWORD;
     console.log(`3. owner login made (user #${owner.id})`);
-  } else if (opt.password !== undefined) {
-    await q("UPDATE {users} SET pin_hash = ?, login_ver = login_ver + 1, phone = IF(phone = '', ?, phone) WHERE id = ?", [passwordHash(PASSWORD), OWNER_PHONE, owner.id]);
-    passNote = PASSWORD;
-    console.log(`3. owner #${owner.id}: password changed (other phones log in again)`);
   } else {
-    passNote = '(unchanged — run with --password=... to set it)';
-    console.log(`3. owner #${owner.id} kept`);
+    if (opt.password !== undefined) {
+      await q("UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1, phone = IF(phone = '', ?, phone) WHERE id = ?", [passwordHash(PASSWORD), OWNER_PHONE, owner.id]);
+      passNote = PASSWORD;
+      console.log(`3. owner #${owner.id}: password changed (other devices log in again)`);
+    } else {
+      passNote = '(unchanged — run with --password=... to set it)';
+      console.log(`3. owner #${owner.id} kept`);
+    }
+    if ((opt.email !== undefined || !owner.email) && !(await emailTaken(owner.id))) { await q('UPDATE {users} SET email = ? WHERE id = ?', [EMAIL, owner.id]); owner.email = EMAIL; }
   }
   const ownerId = Number(owner.id);
-  const shopCols = new Set((await q('SHOW COLUMNS FROM shops')).rows.map(r => r.Field));
-  const up = { plan: 'advanced', status: 'active', valid_till: addDays(today(), 30), first_paid: 1, pin_reset: 0, reset_code: null, owner_phone: OWNER_PHONE };
-  let loginEmail = shop.owner_email || null;
-  if (shopCols.has('owner_email')) {
-    const other = (await q('SELECT id FROM shops WHERE owner_email = ? AND id <> ?', [EMAIL, SHOP])).col;
-    if (other) console.log(`   ${EMAIL} is already the login of shop #${other}: login email left as ${loginEmail || '(none)'}`);
-    else { up.owner_email = EMAIL; loginEmail = EMAIL; }
-  }
-  const su = Object.entries(up).filter(([k]) => shopCols.has(k));
-  await q(`UPDATE shops SET ${su.map(([k]) => `\`${k}\` = ?`).join(', ')} WHERE id = ?`, [...su.map(([, v]) => v), SHOP]);
-  console.log(`   shop: Advanced plan, active, paid till ${up.valid_till}`);
+  const loginEmail = owner.email;
 
   /* 4. products (no photos) */
   const prod = [];
@@ -238,7 +219,7 @@ async function run() {
   console.log(`5. ${bills.length} bills (${bills[0].d} → ${td}), 1 cancelled (No.${cx.no}), ${tToday.length} today = ₹${money(tToday.reduce((s, b) => s + b.total, 0))}`);
   console.log(`   Pay later: ${bills.filter(b => b.paid === 'Later').length} bills, ₹${money(part)} received from ${lb.name}, still due ₹${money(dues)}`);
   console.log('');
-  console.log(`Done. Log in to shop #${SHOP}:`);
+  console.log("Done. Log in with:");
   console.log(`  email:    ${loginEmail || '(no login email column: run "npm run migrate")'}`);
   console.log(`  password: ${passNote}`);
 }

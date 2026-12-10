@@ -10,5 +10,7 @@ export const BRAND = {
   name: 'Sri Ayyappa Bala Sai Nursery',
   short: 'SABSN',
   lines: ['Growers of hybrid flowers & fruit plants', 'Lawn work · natural plants · all supplies'],
-  place: 'Jakkampudi Nagar, Vemagiri, Kadiam · E.G. Dist., A.P.',
+  place: 'Madhurawada, Visakhapatnam · A.P. – 530 048',
+  /** the email printed on the letterhead */
+  email: 'uppadakumaraswamy@gmail.com',
 };

@@ -37,7 +37,6 @@ export const router = createBrowserRouter([
               { path: 'files', lazy: async () => ({ Component: (await import('@/features/gst/pages/CaFilesPage')).CaFilesPage }) },
             ],
           },
-          { path: 'plan', lazy: async () => ({ Component: (await import('@/features/plan/PlanPage')).PlanPage }) },
           { path: 'settings', lazy: async () => ({ Component: (await import('@/features/settings/SettingsPage')).SettingsPage }) },
         ],
       },

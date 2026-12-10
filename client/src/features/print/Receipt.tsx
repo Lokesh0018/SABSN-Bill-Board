@@ -1,6 +1,6 @@
 import type { Bill, Settings } from '@/types/api';
 import { billTitle, gstRows, gstScheme, isTaxBill } from '@/lib/gst';
-import { billNo, isCustomBill, payLabel } from '@/lib/bill';
+import { billNo, hasBalance, payLabel } from '@/lib/bill';
 import { dmy, pct, rs2 } from '@/lib/format';
 import { amountInWords } from '@/lib/words';
 
@@ -35,7 +35,7 @@ export function Receipt({ bill: b, settings: s }: { bill: Bill; settings: Settin
       <div className="hr" />
       {gstRows(b).map(([k, v]) => <div className="rw" key={k}><span>{k}</span><span>{v < 0 ? '−' : ''}{rs2(Math.abs(v))}</span></div>)}
       <div className="rw bg"><span>TOTAL</span><span>₹{rs2(b.total)}</span></div>
-      {isCustomBill(b) ? (
+      {hasBalance(b) ? (
         <>
           {(b.advance || 0) > 0 && <div className="rw"><span>Advance paid ({b.advance_by})</span><b>{rs2(b.advance)}</b></div>}
           <div className="rw bg"><span>BALANCE DUE</span><span>₹{rs2(b.balance)}</span></div>

@@ -1,22 +1,21 @@
-# SHM Billing · Sri Ayyappa Bala Sai Nursery (SABSN)
+# SABSN Billing · Sri Ayyappa Bala Sai Nursery (SABSN)
 
 Billing app for the nursery: owner login with email + password → dashboard → bills printed on the nursery letterhead
 (Bill / Bill of Supply / Tax Invoice), 3-inch receipts, products (plants, pots, supplies), pay-later customers, reports,
-GST returns (CMP-08, GSTR-4, CA pack) and monthly plans (Razorpay). Everything runs on **Node.js** + MySQL.
+GST returns (CMP-08, GSTR-4, CA pack). One shop, everything on, no licence keys or plans. Runs on **Node.js** + MySQL.
 
 ## Folder layout
 
 ```
 package.json            Root: Node.js server dependencies + every command (npm run dev / build / start / test …)
 server/                 Node.js API (no framework): src/index.js = web server + routes, src/core.js = DB, session, login, validation
-  src/modules/          auth, settings (+ dashboard, reports), products, bills, gst, license, pay (Razorpay + Telegram send),
-                        rzp (Razorpay webhook), bot + tg (Telegram admin bot), legal (Terms / Privacy page)
-  src/cron-daily.js     daily check (plan reminders, AutoPay) — also runs by itself after requests
-  sql/                  central.sql + shop-tables.sql (new database), migrate.js (brings any database up to date)
-  scripts/seed-demo.js  local demo data for the nursery (products + a month of bills)
+  src/modules/          auth (login, first-run setup, account), devices, settings (+ dashboard, reports, backup),
+                        products, bills (+ customers, pay later), gst (returns, purchases, CA pack)
+  sql/schema.sql        the database (one set of tables); sql/migrate.js creates / upgrades it (npm run migrate)
+  scripts/              setup (first time on a computer), seed-demo, set-login (reset email/password), add-services
   uploads/products/     product photos (kept on the server)
 client/                 Web app: React 19 + TypeScript + Vite + Tailwind CSS v4
-  src/features/         auth (login first), dashboard, billing, bills, products, dues, reports, gst, plan, settings, print, more
+  src/features/         auth (login / first run), dashboard, billing, bills, products, dues, reports, gst, settings, print, more
   public/letterhead.jpg the A4 letterhead every A4 bill is printed on
 deploy/                 build.mjs → shm-billing-node.zip, shm-config.sample.json, DEPLOY-GUIDE.md
 tests/                  api.test.mjs — end-to-end API checks (node --test)

@@ -3,7 +3,7 @@ import { apiGet } from '@/api/client';
 import { useIsOwner } from '@/stores/session';
 import type { Badges } from '@/types/api';
 
-/** Small red numbers on the menu: Pay later, GST returns due, My Plan (payment waiting). Owner only. */
+/** Small red numbers on the menu: Pay later, GST returns due. Owner only. */
 export function useBadges() {
   const owner = useIsOwner();
   return useQuery({

@@ -46,7 +46,7 @@ export function Sidebar() {
       <div className="flex items-center gap-3 px-4 pt-5 pb-4 md:justify-center lg:justify-start">
         <ShopMark settings={settings} size="md" />
         <div className="hidden min-w-0 lg:block">
-          <div className="truncate font-display text-[17px] font-extrabold leading-tight tracking-wide">{settings.shop_name || 'SHM Billing'}</div>
+          <div className="truncate font-display text-[17px] font-extrabold leading-tight tracking-wide">{settings.shop_name || 'SABSN Billing'}</div>
           <div className="text-[11px] font-semibold uppercase tracking-[.14em] text-white/50">Billing</div>
         </div>
       </div>
@@ -55,17 +55,21 @@ export function Sidebar() {
         <span className="flex-1" />
         {owner && <Item item={NAV_SETTINGS} />}
       </nav>
-      <div className="m-2.5 mt-2 rounded-2xl bg-black/15 p-2 lg:m-3 lg:p-3">
-        <div className="hidden items-center gap-2.5 lg:flex">
-          <div className="grid size-9 place-items-center rounded-full bg-white/12 text-[13px] font-bold">{(user?.name || '?').charAt(0).toUpperCase()}</div>
+      <div className="m-2.5 mt-2 rounded-2xl bg-black/15 p-1.5 lg:m-3">
+        <div className="hidden items-center gap-3 px-1.5 pt-1.5 pb-2 lg:flex">
+          <div className="grid size-9 shrink-0 place-items-center rounded-full bg-white/12 text-[13px] font-bold" aria-hidden>{(user?.name || '?').charAt(0).toUpperCase()}</div>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] font-semibold">{user?.name}</div>
-            <div className="text-[11.5px] text-white/55">{owner ? 'Owner' : 'Staff'}</div>
+            <div className="truncate text-[13px] font-semibold leading-tight">{user?.name}</div>
+            <div className="text-[11.5px] leading-tight text-white/55">{owner ? 'Owner' : 'Staff'}</div>
           </div>
         </div>
-        <button onClick={logout}
-          className="flex w-full items-center justify-center gap-2 rounded-xl py-2 text-[12.5px] font-semibold text-white/75 hover:bg-white/8 hover:text-white md:flex-col md:gap-1 md:text-[10.5px] lg:mt-2 lg:flex-row lg:text-[12.5px]">
-          <LogOut className="size-4" /> Log out
+        <div aria-hidden className="mx-1.5 mb-1 hidden h-px bg-white/10 lg:block" />
+        {/* same row shape as the menu items above, 44px tall; on wide screens the icon sits in the same column as the menu icons */}
+        <button type="button" onClick={logout} aria-label="Log out"
+          className="flex min-h-11 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-xl px-1 py-1.5 text-[10.5px] font-semibold text-white/75 transition-colors duration-200 hover:bg-white/10 hover:text-white
+            lg:flex-row lg:justify-start lg:gap-3 lg:px-1.5 lg:text-[13.5px]">
+          <LogOut className="size-[19px] shrink-0" strokeWidth={1.9} aria-hidden />
+          <span>Log out</span>
         </button>
       </div>
     </aside>

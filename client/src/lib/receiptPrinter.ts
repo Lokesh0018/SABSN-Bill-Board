@@ -97,7 +97,7 @@ export function receiptBytes(b: Bill, s: Settings, width?: number): Uint8Array {
     if (g.round_off) text(two('Round off', (g.round_off < 0 ? '-' : '') + money(Math.abs(g.round_off)), W));
   }
   raw(ESC, 0x45, 1); raw(GS, 0x21, 0x01); text(two('TOTAL', 'Rs. ' + money(b.total), W)); raw(GS, 0x21, 0); raw(ESC, 0x45, 0);
-  if (b.kind === 'custom') {
+  if (b.kind === 'custom' && b.paid_by === 'Later') {
     if ((b.advance || 0) > 0) text(two(`Advance paid (${b.advance_by})`, money(b.advance), W));
     raw(ESC, 0x45, 1); text(two('BALANCE DUE', 'Rs. ' + money(b.balance), W)); raw(ESC, 0x45, 0);
   } else text(two('Paid by', b.paid_by === 'Later' ? 'Pay later' : b.paid_by, W));

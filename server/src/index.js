@@ -1,7 +1,6 @@
 /**
- * SHM Billing — the Node.js server (replaces api/index.php, .htaccess and dev/router.php).
+ * SABSN Billing — the Node.js server (replaces api/index.php, .htaccess and dev/router.php).
  *   /api/<route>  (also the old /api/index.php?r=<route>)   JSON API
- *   /api/rzp.php · /api/tg.php · /api/legal.php              Razorpay + Telegram webhooks, legal page (same URLs as before)
  *   /uploads/products/…                                       product photos
  *   everything else                                           the React web app (client/dist), every screen URL → index.html
  * Start: npm start   (PORT / SHM_PORT, default 8090)
@@ -21,11 +20,6 @@ import * as settings from './modules/settings.js';
 import * as products from './modules/products.js';
 import * as bills from './modules/bills.js';
 import * as gst from './modules/gst.js';
-import * as license from './modules/license.js';
-import * as pay from './modules/pay.js';
-import { rzpEntry } from './modules/rzp.js';
-import { tgEntry } from './modules/tg.js';
-import { legalPage } from './modules/legal.js';
 
 /* ---------------- API routes ---------------- */
 const ROUTES = {
@@ -85,26 +79,15 @@ const ROUTES = {
   'GET devices': auth.rDevicesList,
   'POST devices/remove': auth.rDevicesRemove,
   'POST devices/rename': auth.rDevicesRename,
-  'POST license/activate': license.rLicenseActivate,
-  'GET plans': license.rPlans,
-  'GET plan': license.rPlan,
-  'POST plan/request': license.rPlanRequest,
-  'POST pay/start': pay.rPayStart,
-  'POST pay/check': pay.rPayCheck,
-  'POST pay/verify': pay.rPayVerify,
-  'POST autopay/start': pay.rAutopayStart,
-  'POST autopay/verify': pay.rAutopayVerify,
-  'POST autopay/cancel': pay.rAutopayCancel,
 };
 for (const [k, fn] of Object.entries(ROUTES)) if (typeof fn !== 'function') throw new Error(`Route ${k}: handler missing`);
-const HOOKS = { 'rzp.php': rzpEntry, 'tg.php': tgEntry, 'legal.php': legalPage };
 
 /* ---------------- web server rules (were .htaccess) ---------------- */
-const CSP = "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.razorpay.com; font-src 'self'; connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 const SITE_HEADERS = {
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
-  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(self "https://api.razorpay.com"), usb=(self), serial=(self), bluetooth=(self)',
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(self), serial=(self), bluetooth=(self)',
   'Content-Security-Policy': CSP, 'X-Robots-Tag': 'noindex, nofollow, noarchive',
 };
 const DENY = [/(^|\/)\./, /^\/(sql|tests|src|scripts|node_modules|api\/lib)(\/|$)/i, /\.(sql|md|log|ini|bak|sh|py|php|dist|lock|env|yml|yaml|zip|tar|gz|7z|rar|json)$/i];
@@ -160,7 +143,7 @@ function readBody(req, c) {
   if (type.startsWith('multipart/form-data')) {
     return new Promise((resolve, reject) => {
       let bb;
-      try { bb = Busboy({ headers: req.headers, limits: { fileSize: 8 * 1024 * 1024, files: 60, fields: 50, fieldSize: 100_000 } }); }
+      try { bb = Busboy({ headers: req.headers, limits: { fileSize: 8 * 1024 * 1024, files: 61, fields: 50, fieldSize: 100_000 }   /* 61: one more than allowed, so "up to 60 photos" can be told */ }); }
       catch { return reject(new Reply(400, JSON.stringify({ error: 'Bad request' }), { 'Content-Type': 'application/json; charset=utf-8' })); }
       let total = 0;
       bb.on('file', (name, stream, info) => {
@@ -204,8 +187,8 @@ function parseCookies(h) {
   return o;
 }
 
-/* ---------------- one API / hook request ---------------- */
-async function handleApi(req, res, url, routeKey, hook) {
+/* ---------------- one API request ---------------- */
+async function handleApi(req, res, url, routeKey) {
   const c = newContext({
     method: req.method, query: Object.fromEntries(url.searchParams), reqHeaders: req.headers, ip: req.socket.remoteAddress,
     cookies: parseCookies(req.headers.cookie), https: !!req.socket.encrypted,
@@ -214,29 +197,22 @@ async function handleApi(req, res, url, routeKey, hook) {
     let reply;
     try {
       await readBody(req, c);
-      if (hook) {
-        await hook();
-      } else {
-        if (cfg().https_only && !isHttps()) fail('Please open the app with https://', 403);
-        if (!ROUTES[routeKey]) fail('Not found', 404);
-        parseJson(c);
-        await startSession();
-        csrfCheck();
-        await license.shopFromDevice();      // the device cookie decides the shop (and its tables); email login can choose it too
-        await license.licenseGate(routeKey); // paused / plan ended / feature not in the plan
-        await pay.tgDefer(true);             // answer first; Telegram messages + the daily check after it
-        await ROUTES[routeKey]();
-      }
+      if (cfg().https_only && !isHttps()) fail('Please open the app with https://', 403);
+      if (!ROUTES[routeKey]) fail('Not found', 404);
+      parseJson(c);
+      await startSession();
+      csrfCheck();
+      await ROUTES[routeKey]();
       reply = new Reply(200, JSON.stringify({ ok: true }), { 'Content-Type': 'application/json; charset=utf-8' });
     } catch (e) {
       if (e instanceof Reply) reply = e;
       else {
-        logError(`${e?.name || 'Error'}: ${e?.message} @ ${routeKey || hook?.name}\n${e?.stack || ''}`);
+        logError(`${e?.name || 'Error'}: ${e?.message} @ ${routeKey}\n${e?.stack || ''}`);
         reply = new Reply(500, '{"error":"Something went wrong. Please try again."}', { 'Content-Type': 'application/json; charset=utf-8' });
       }
     }
     try { if (c.session) await saveSession(); } catch (e) { logError('session save: ' + e.message); }
-    const headers = { ...(hook ? {} : apiHeaders()), ...c.headers, ...reply.headers };
+    const headers = { ...apiHeaders(), ...c.headers, ...reply.headers };
     if (c.setCookies.length) headers['Set-Cookie'] = c.setCookies;
     send(res, reply.status, headers, reply.body);
     for (const fn of ctx().after.splice(0)) {   // after the answer: Telegram messages, the daily check
@@ -259,8 +235,6 @@ const server = http.createServer(async (req, res) => {
     if (cfg().https_only && !https && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) && !p.startsWith('/api/')) {   // always use https (except local testing)
       res.writeHead(301, { Location: `https://${host}${req.url}` }); return res.end();
     }
-    const hook = p.match(/^\/api\/(rzp|tg|legal)\.php$/);
-    if (hook) return await handleApi(req, res, url, null, HOOKS[hook[1] + '.php']);
     if (p === '/api' || p === '/api/' || p === '/api/index.php') return await handleApi(req, res, url, `${req.method} ${url.searchParams.get('r') || ''}`);
     if (p.startsWith('/api/')) return await handleApi(req, res, url, `${req.method} ${p.slice(5).replace(/\/+$/, '')}`);
     if (req.method !== 'GET' && req.method !== 'HEAD') return plain(res, 405, 'Method not allowed');
@@ -286,9 +260,9 @@ function start() {
   if (!server.listening) {
     const port = Number(process.env.PORT || process.env.SHM_PORT || c?.port || 8090);
     const hostName = process.env.HOST || (c?.https_only ? '0.0.0.0' : '127.0.0.1');
-    server.listen(port, hostName, () => console.log(`SHM Billing on http://${hostName}:${port}`));
+    server.listen(port, hostName, () => console.log(`SABSN Billing on http://${hostName}:${port}`));
     if (notReady) console.log(`
-  SHM Billing is not set up on this computer yet.
+  SABSN Billing is not set up on this computer yet.
   ${notReady}
   Looked for: ${CONFIG_PLACES().join(' · ')}
   Waiting for shm-config.json …

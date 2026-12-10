@@ -1,4 +1,4 @@
-# SHM Billing — plan of action (end to end)
+# SABSN Billing — plan of action (end to end)
 
 Client: **SABSN**, Madhurawada, Visakhapatnam (composition dealer → **Bill of Supply**).
 Design: **Saffron — simple** (`designs/02-saffron-simple.html`). Clickable prototype: `prototype.html`.
@@ -22,7 +22,7 @@ I follow this file step by step and tick each box when it's done and tested.
 
 Notes:
 - Receipt printer direct connection (USB / Bluetooth) is built and tested with a simulated printer; it must be tried on the shop's real printer (need the model name).
-- Silent A4 printing uses the "SHM Billing" desktop icon (Settings → Download desktop icon).
+- Silent A4 printing uses the "SABSN Billing" desktop icon (Settings → Download desktop icon).
 
 ## 1. What we build (and what we don't)
 
@@ -46,7 +46,7 @@ Notes:
 ## 3. Folder layout
 
 ```
-SHM Billing Software/
+SABSN Billing Software/
   PLAN.md                 ← this file
   prototype.html          ← clickable look of every section
   designs/  bill-design/  ← approved look + bill format
@@ -127,7 +127,7 @@ Rules: saved bills are **never edited** (only cancelled, with the reason kept). 
 - [x] A4 Bill of Supply (matches `bill-design/`, term 3 removed)
 - [x] 80 mm receipt
 - [x] Settings → Printers: "Print Bill prints" A4 only / Receipt only / Both
-- [x] **A4 printer:** the PC's main printer + an "SHM Billing" desktop icon that opens the app with silent printing (Print Bill prints at once, no pop-up)
+- [x] **A4 printer:** the PC's main printer + an "SABSN Billing" desktop icon that opens the app with silent printing (Print Bill prints at once, no pop-up)
 - [x] **Receipt printer:** Settings → "Scan & connect" (USB or Bluetooth, ESC/POS) → remembered → receipts print directly. Works on PC + Android; iPhone uses the normal print window
 - **Check:** print on the shop's real A4 printer and receipt printer (need the model names)
 

@@ -1,20 +1,17 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Download, Star } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { apiGet, download } from '@/api/client';
 import { Page } from '@/app/layout/AppLayout';
 import { Button, Card, CardHeader, Chips, Empty, ErrorState, PageHeader, PageLoader } from '@/components/ui';
-import { useLicense } from '@/stores/session';
-import { openDialog } from '@/stores/dialogs';
 import { WEEKDAYS, daysAgo, dmy, hourName, plural, rs, today } from '@/lib/format';
 import { toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
-import { UpsellDialog } from '@/features/plan/components/UpsellDialog';
 import { Bar, ColumnChart, PAY_COLORS, SegmentedBar, SeriesTable, TrendChart, ViewToggle, type Point } from './charts';
 
 interface Summary { total: number; bills: number; pcs: number; customers: number; cash: number; upi: number; later?: number; cash_bills: number; upi_bills: number; later_bills?: number }
 interface Report {
-  from: string; to: string; locked?: boolean; by_month?: boolean;
+  from: string; to: string; by_month?: boolean;
   summary: Summary; prev?: Summary | null;
   customers: { unique: number; new: number; returning: number; walkin: number };
   hours: { h: number; n: number; t: number }[]; week: { w: number; n: number; t: number }[];
@@ -22,6 +19,14 @@ interface Report {
   trend: Point[]; best_day?: { d: string; t: number }; biggest?: { t: number; no: string; name: string };
   top_customers: { name: string; phone: string; bills: number; amount: number }[]; cancelled: { n: number; t: number };
 }
+
+/** Fill any list the server left out so the page never reads a missing list. */
+const withDefaults = (r: Report): Report => ({
+  ...r,
+  hours: r.hours ?? [], week: r.week ?? [], cats: r.cats ?? [], top: r.top ?? [], top_customers: r.top_customers ?? [],
+  cancelled: r.cancelled ?? { n: 0, t: 0 },
+  customers: r.customers ?? { unique: r.summary.customers, new: 0, returning: 0, walkin: 0 },
+});
 
 const FILTERS = [{ value: 'today', label: 'Today' }, { value: 'month', label: 'This month' }, { value: 'last', label: 'Last month' }, { value: 'all', label: 'All' }, { value: 'range', label: 'Pick dates' }];
 
@@ -43,12 +48,11 @@ function Kpi({ label, value, sub }: { label: string; value: ReactNode; sub?: Rea
 }
 
 export function ReportsPage() {
-  const lic = useLicense();
   const [f, setF] = useState('month');
   const [from, setFrom] = useState(daysAgo(30));
   const [to, setTo] = useState(today());
   const params = { f, ...(f === 'range' ? { from, to } : {}) };
-  const q = useQuery({ queryKey: ['reports', params], queryFn: () => apiGet<Report>('reports', params), placeholderData: p => p });
+  const q = useQuery({ queryKey: ['reports', params], queryFn: () => apiGet<Report>('reports', params).then(withDefaults), placeholderData: p => p });
   const d = q.data;
 
   return (
@@ -65,17 +69,16 @@ export function ReportsPage() {
           </div>
         )}
       </div>
-      {q.isPending ? <PageLoader /> : q.isError ? <ErrorState message={q.error.message} onRetry={() => q.refetch()} /> : d && <ReportBody d={d} planName={lic?.plan_name || ''} />}
+      {q.isPending ? <PageLoader /> : q.isError ? <ErrorState message={q.error.message} onRetry={() => q.refetch()} /> : d && <ReportBody d={d} />}
     </Page>
   );
 }
 
-function ReportBody({ d, planName }: { d: Report; planName: string }) {
+function ReportBody({ d }: { d: Report }) {
   const [view, setView] = useState<'chart' | 'table'>('chart');
   const s = d.summary, p = d.prev;
   const avg = s.bills ? Math.round(s.total / s.bills) : 0;
   const pavg = p && p.bills ? Math.round(p.total / p.bills) : 0;
-  const locked = !!d.locked;
   const busy = [...d.hours].sort((a, b) => b.n - a.n || b.t - a.t)[0];
   const topCat = d.cats[0];
   const upiPc = s.total ? Math.round((s.upi * 100) / s.total) : 0;
@@ -102,33 +105,25 @@ function ReportBody({ d, planName }: { d: Report; planName: string }) {
         <Kpi label="Total sales" value={rs(s.total)} sub={<Delta now={s.total} before={p?.total} prev={p} />} />
         <Kpi label="Bills" value={s.bills} sub={p ? <Delta now={s.bills} before={p.bills} prev={p} /> : s.pcs ? `${s.pcs} pieces sold` : null} />
         <Kpi label="Average bill" value={rs(avg)} sub={<Delta now={avg} before={pavg} prev={p} />} />
-        <Kpi label="Customers" value={locked ? s.customers : d.customers.unique}
-          sub={locked ? null : `${d.customers.new} new · ${d.customers.returning} returning${d.customers.walkin ? ` · ${d.customers.walkin} walk-in` : ''}`} />
+        <Kpi label="Customers" value={d.customers.unique}
+          sub={`${d.customers.new} new · ${d.customers.returning} returning${d.customers.walkin ? ` · ${d.customers.walkin} walk-in` : ''}`} />
       </div>
 
-      {locked ? (
-        <Card className="flex flex-wrap items-center gap-4 border-leaf-200 bg-leaf-50 p-4">
-          <div className="grid size-11 place-items-center rounded-xl bg-white text-leaf-700"><Star className="size-5" /></div>
-          <div className="min-w-[220px] flex-1"><b className="block">See more in Pro: best day, busiest hours, top products, categories, top customers</b><span className="text-[13px] text-ink-2">You are on {planName}. Upgrade to understand your shop better.</span></div>
-          <Button variant="primary" onClick={() => openDialog(<UpsellDialog feature="reports_full" label="Full reports" />)}>See Pro</Button>
-        </Card>
-      ) : (
-        <Card className="grid grid-cols-2 gap-px overflow-hidden bg-line p-0 sm:grid-cols-3 lg:grid-cols-5">
-          {[
-            ['Best day', d.best_day ? `${WEEKDAYS[new Date(d.best_day.d + 'T00:00').getDay()]} ${dmy(d.best_day.d)}` : '—', d.best_day ? rs(d.best_day.t) : 'No sales yet'],
-            ['Busiest time', busy ? `${hourName(busy.h)} – ${hourName((busy.h + 1) % 24)}` : '—', busy ? plural(busy.n, 'bill') : ''],
-            ['Top category', topCat ? topCat.name : '—', topCat && s.total ? `${Math.round((topCat.amount * 100) / s.total)}% of sales` : ''],
-            ['Biggest bill', d.biggest ? rs(d.biggest.t) : '—', d.biggest ? `Sl. No. ${d.biggest.no} · ${d.biggest.name}` : ''],
-            ['Paid by UPI', s.total ? upiPc + '%' : '—', s.total ? `Cash ${100 - upiPc}%` : ''],
-          ].map(([k, v, sub]) => (
-            <div key={k} className="bg-surface p-4">
-              <small className="text-[11px] font-semibold uppercase tracking-wide text-ink-3">{k}</small>
-              <b className="block truncate text-[15px]">{v}</b>
-              <span className="block truncate text-[12px] text-ink-3">{sub}</span>
-            </div>
-          ))}
-        </Card>
-      )}
+      <Card className="grid grid-cols-2 gap-px overflow-hidden bg-line p-0 sm:grid-cols-3 lg:grid-cols-5">
+        {[
+          ['Best day', d.best_day ? `${WEEKDAYS[new Date(d.best_day.d + 'T00:00').getDay()]} ${dmy(d.best_day.d)}` : '—', d.best_day ? rs(d.best_day.t) : 'No sales yet'],
+          ['Busiest time', busy ? `${hourName(busy.h)} – ${hourName((busy.h + 1) % 24)}` : '—', busy ? plural(busy.n, 'bill') : ''],
+          ['Top category', topCat ? topCat.name : '—', topCat && s.total ? `${Math.round((topCat.amount * 100) / s.total)}% of sales` : ''],
+          ['Biggest bill', d.biggest ? rs(d.biggest.t) : '—', d.biggest ? `Sl. No. ${d.biggest.no} · ${d.biggest.name}` : ''],
+          ['Paid by UPI', s.total ? upiPc + '%' : '—', s.total ? `Cash ${100 - upiPc}%` : ''],
+        ].map(([k, v, sub]) => (
+          <div key={k} className="bg-surface p-4">
+            <small className="text-[11px] font-semibold uppercase tracking-wide text-ink-3">{k}</small>
+            <b className="block truncate text-[15px]">{v}</b>
+            <span className="block truncate text-[12px] text-ink-3">{sub}</span>
+          </div>
+        ))}
+      </Card>
 
       <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
         <Card className="p-5">
@@ -148,80 +143,76 @@ function ReportBody({ d, planName }: { d: Report; planName: string }) {
         </Card>
       </div>
 
-      {!locked && (
-        <>
-          <div className="grid gap-4 lg:grid-cols-3">
-            <Card className="p-5">
-              <CardHeader title="By category" subtitle="Share of sales" className="mb-3" />
-              <div className="space-y-3">
-                {cats.length ? cats.map(c => (
-                  <div key={c.name}>
-                    <div className="mb-1 flex justify-between gap-2 text-[13px]"><b className="truncate">{c.name}</b>
-                      <span className="tnum shrink-0 text-ink-2">{rs(c.amount)} · {s.total ? Math.round((c.amount * 100) / s.total) : 0}%</span></div>
-                    <Bar value={c.amount} max={Math.max(...cats.map(x => x.amount))} />
-                  </div>
-                )) : <Empty title="No sales yet" />}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="p-5">
+          <CardHeader title="By category" subtitle="Share of sales" className="mb-3" />
+          <div className="space-y-3">
+            {cats.length ? cats.map(c => (
+              <div key={c.name}>
+                <div className="mb-1 flex justify-between gap-2 text-[13px]"><b className="truncate">{c.name}</b>
+                  <span className="tnum shrink-0 text-ink-2">{rs(c.amount)} · {s.total ? Math.round((c.amount * 100) / s.total) : 0}%</span></div>
+                <Bar value={c.amount} max={Math.max(...cats.map(x => x.amount))} />
               </div>
-            </Card>
-            <Card className="p-5">
-              <CardHeader title="Top products" subtitle="By sales value" className="mb-3" />
-              <div className="space-y-3">
-                {d.top.length ? d.top.map((t, i) => (
-                  <div key={t.name} className="flex gap-3">
-                    <em className="grid size-6 shrink-0 place-items-center rounded-full bg-brand-50 text-[11.5px] font-bold not-italic text-brand-700">{i + 1}</em>
-                    <div className="min-w-0 flex-1">
-                      <div className="mb-1 flex justify-between gap-2 text-[13px]"><b className="truncate">{t.name}</b><span className="tnum shrink-0">{rs(t.amount)}</span></div>
-                      <Bar value={t.amount} max={Math.max(...d.top.map(x => x.amount))} />
-                      <small className="text-ink-3">{t.qty} sold</small>
+            )) : <Empty title="No sales yet" />}
+          </div>
+        </Card>
+        <Card className="p-5">
+          <CardHeader title="Top products" subtitle="By sales value" className="mb-3" />
+          <div className="space-y-3">
+            {d.top.length ? d.top.map((t, i) => (
+              <div key={t.name} className="flex gap-3">
+                <em className="grid size-6 shrink-0 place-items-center rounded-full bg-brand-50 text-[11.5px] font-bold not-italic text-brand-700">{i + 1}</em>
+                <div className="min-w-0 flex-1">
+                  <div className="mb-1 flex justify-between gap-2 text-[13px]"><b className="truncate">{t.name}</b><span className="tnum shrink-0">{rs(t.amount)}</span></div>
+                  <Bar value={t.amount} max={Math.max(...d.top.map(x => x.amount))} />
+                  <small className="text-ink-3">{t.qty} sold</small>
+                </div>
+              </div>
+            )) : <Empty title="No sales yet" />}
+          </div>
+        </Card>
+        <Card className="p-5">
+          <CardHeader title="Busiest times" subtitle="Bills by hour and day" className="mb-3" />
+          {s.bills ? (
+            <>
+              <ColumnChart measure="count" width={360} height={170} highlight={busiest?.h}
+                points={hrs.map(h => { const r = d.hours.find(x => x.h === h); return { k: h, t: r?.t || 0, n: r?.n || 0 }; })}
+                label={p => hourName(Number(p.k))} tick={p => (Number(p.k) % 3 === 0 ? `${Number(p.k) % 12 || 12}${Number(p.k) < 12 ? 'a' : 'p'}` : '')} />
+              <div className="mt-4 space-y-1.5">
+                {[2, 3, 4, 5, 6, 7, 1].map(w => {
+                  const r = d.week.find(x => x.w === w);
+                  return (
+                    <div key={w} className="flex items-center gap-2 text-[12px]" title={`${WEEKDAYS[w - 1]}: ${r?.n || 0} bills, ${rs(r?.t || 0)}`}>
+                      <span className="w-8 text-ink-3">{WEEKDAYS[w - 1]}</span><div className="flex-1"><Bar value={r?.n || 0} max={wmax} /></div><em className="tnum w-6 text-right not-italic">{r?.n || 0}</em>
                     </div>
-                  </div>
-                )) : <Empty title="No sales yet" />}
+                  );
+                })}
               </div>
-            </Card>
-            <Card className="p-5">
-              <CardHeader title="Busiest times" subtitle="Bills by hour and day" className="mb-3" />
-              {s.bills ? (
-                <>
-                  <ColumnChart measure="count" width={360} height={170} highlight={busiest?.h}
-                    points={hrs.map(h => { const r = d.hours.find(x => x.h === h); return { k: h, t: r?.t || 0, n: r?.n || 0 }; })}
-                    label={p => hourName(Number(p.k))} tick={p => (Number(p.k) % 3 === 0 ? `${Number(p.k) % 12 || 12}${Number(p.k) < 12 ? 'a' : 'p'}` : '')} />
-                  <div className="mt-4 space-y-1.5">
-                    {[2, 3, 4, 5, 6, 7, 1].map(w => {
-                      const r = d.week.find(x => x.w === w);
-                      return (
-                        <div key={w} className="flex items-center gap-2 text-[12px]" title={`${WEEKDAYS[w - 1]}: ${r?.n || 0} bills, ${rs(r?.t || 0)}`}>
-                          <span className="w-8 text-ink-3">{WEEKDAYS[w - 1]}</span><div className="flex-1"><Bar value={r?.n || 0} max={wmax} /></div><em className="tnum w-6 text-right not-italic">{r?.n || 0}</em>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : <Empty title="No sales yet" />}
-            </Card>
+            </>
+          ) : <Empty title="No sales yet" />}
+        </Card>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="p-5">
+          <CardHeader title="Top customers" subtitle="Who bought the most" className="mb-3" />
+          <div className="divide-y divide-line-soft">
+            {d.top_customers.length ? d.top_customers.map(c => (
+              <div key={c.phone + c.name} className="flex items-center gap-3 py-2.5">
+                <span className="grid size-9 place-items-center rounded-full bg-brand-50 text-[13px] font-bold text-brand-700">{(c.name || '?').trim().charAt(0).toUpperCase()}</span>
+                <div className="min-w-0 flex-1"><b className="block truncate text-[13.5px]">{c.name}</b><small className="text-ink-3">{c.phone} · {plural(c.bills, 'bill')}</small></div>
+                <em className="tnum font-bold not-italic">{rs(c.amount)}</em>
+              </div>
+            )) : <Empty title="No customers with phone numbers yet" />}
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Card className="p-5">
-              <CardHeader title="Top customers" subtitle="Who bought the most" className="mb-3" />
-              <div className="divide-y divide-line-soft">
-                {d.top_customers.length ? d.top_customers.map(c => (
-                  <div key={c.phone + c.name} className="flex items-center gap-3 py-2.5">
-                    <span className="grid size-9 place-items-center rounded-full bg-brand-50 text-[13px] font-bold text-brand-700">{(c.name || '?').trim().charAt(0).toUpperCase()}</span>
-                    <div className="min-w-0 flex-1"><b className="block truncate text-[13.5px]">{c.name}</b><small className="text-ink-3">{c.phone} · {plural(c.bills, 'bill')}</small></div>
-                    <em className="tnum font-bold not-italic">{rs(c.amount)}</em>
-                  </div>
-                )) : <Empty title="No customers with phone numbers yet" />}
-              </div>
-            </Card>
-            <Card className="p-5">
-              <CardHeader title="Cancelled bills" subtitle="Not counted in sales" className="mb-3" />
-              <div className={cn('rounded-xl p-4', d.cancelled.n ? 'bg-danger-soft' : 'bg-soft')}>
-                <b className={cn('block text-[15px]', d.cancelled.n && 'text-danger')}>{plural(d.cancelled.n, 'cancelled bill')}</b>
-                <span className="text-[13px] text-ink-2">{d.cancelled.n ? `${rs(d.cancelled.t)} not counted in sales` : 'Nothing cancelled in this period'}</span>
-              </div>
-            </Card>
+        </Card>
+        <Card className="p-5">
+          <CardHeader title="Cancelled bills" subtitle="Not counted in sales" className="mb-3" />
+          <div className={cn('rounded-xl p-4', d.cancelled.n ? 'bg-danger-soft' : 'bg-soft')}>
+            <b className={cn('block text-[15px]', d.cancelled.n && 'text-danger')}>{plural(d.cancelled.n, 'cancelled bill')}</b>
+            <span className="text-[13px] text-ink-2">{d.cancelled.n ? `${rs(d.cancelled.t)} not counted in sales` : 'Nothing cancelled in this period'}</span>
           </div>
-        </>
-      )}
+        </Card>
+      </div>
     </>
   );
 }

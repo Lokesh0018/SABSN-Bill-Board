@@ -1,4 +1,4 @@
-/* Printed documents: A4 bill, 3-inch receipt, GST forms, business report, plan receipt.
+/* Printed documents: A4 bill, 3-inch receipt, GST forms, business report.
    Ported unchanged from the approved bill design (docs/reference/bill-design) so paper output stays identical.
    These classes are also used for on-screen previews. */
 :root{
@@ -54,6 +54,7 @@
 .a4{--a4c:#1D6B35;--a4t:#4F6357;--a4l:#CFE0D3;width:794px;min-height:1123px;position:relative;background:#fff;color:#14301F;font-family:Inter,Arial,sans-serif;transform-origin:top center}
 .a4 .lhimg{position:absolute;top:0;left:0;width:794px;height:1123px;z-index:0;pointer-events:none;user-select:none}
 .a4 .lhdate{position:absolute;top:298px;left:654px;width:128px;padding:1px 0 1px 4px;background:#fff;text-align:center;font-size:14px;font-weight:700;color:#2B3990;z-index:1}
+.a4 .lhaddr{position:absolute;top:238px;left:40px;width:594px;height:40px;padding:1px 0 0 4px;background:linear-gradient(#f4fbf3,#fbfdfa);color:#2E3A8C;font:12.6px/19px Arial,Helvetica,sans-serif;z-index:1;white-space:nowrap;overflow:hidden}
 .a4 .lhw{position:relative;z-index:1;width:100%;border-collapse:collapse}
 .a4 .lhw>thead>tr>td,.a4 .lhw>tfoot>tr>td{padding:0;border:0}
 .a4 .lhw>tbody>tr{break-inside:auto}
@@ -89,7 +90,7 @@
 .a4 .sg .for{font-weight:700;color:var(--a4c)}
 .a4 .sg .l{border-top:1px dashed #8FA597;padding-top:4px;color:var(--a4t)}
 .a4 .ty{text-align:center;font-size:10px;color:var(--a4t);padding:4px;border-top:1px solid var(--a4l);background:rgba(245,250,239,.9)}
-@media print{.a4 .lhimg{position:fixed;width:210mm;height:297mm}.a4,.a4 .lhimg,.a4 .frame,.a4 th,.a4 .ttl,.a4 .doc{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media print{.a4 .lhimg{position:fixed;width:210mm;height:297mm}.a4,.a4 .lhimg,.a4 .lhaddr,.a4 .frame,.a4 th,.a4 .ttl,.a4 .doc{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 .a4.cancelled .frame::after{content:"CANCELLED";position:absolute;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);font-size:84px;font-weight:800;color:rgba(180,35,24,.18);letter-spacing:.08em}
 .rcpt{width:300px;background:#fff;color:#000;font-family:Arial,sans-serif;font-size:12.5px;line-height:1.35;padding:12px 12px 16px}
 .rcpt .c{text-align:center} .rcpt h4{font-size:16px;font-weight:800;margin:2px 0}
@@ -97,10 +98,3 @@
 .rcpt .rw{display:flex;justify-content:space-between;gap:8px}
 .rcpt .bg{font-size:15px;font-weight:800}
 .rcpt .doc{border:1px solid #000;display:inline-block;padding:1px 8px;font-weight:800;letter-spacing:.12em;margin:5px 0;font-size:11px}
-.prc{font-family:Inter,sans-serif;color:#1E1715;max-width:700px;margin:0 auto}
-.prh{display:flex;justify-content:space-between;border-bottom:3px solid #044634;padding-bottom:12px;margin-bottom:16px}
-.prh b{display:block;font-size:20px;color:#044634} .prh span{display:block;color:#6B5B50;font-size:12px} .prh .r{text-align:right} .prh .r b{font-size:16px;color:#1E1715}
-.prg{display:grid;grid-template-columns:1fr 1fr;gap:10px 30px;margin-bottom:18px} .prg small{display:block;color:#8A7F7A;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em} .prg b{font-size:14px}
-.prc table{width:100%;border-collapse:collapse;font-size:13px} .prc th{background:#F5F3F0;text-align:left;padding:8px;font-size:11px;text-transform:uppercase;letter-spacing:.05em}
-.prc td{padding:9px 8px;border-bottom:1px solid #E9E4DE} .prc .r{text-align:right} .prc tfoot td{font-weight:800;font-size:15px;border-bottom:0}
-.prw{margin-top:10px;font-style:italic;color:#4E4440;font-size:12.5px} .prf{margin-top:30px;color:#8A7F7A;font-size:11.5px;text-align:center}

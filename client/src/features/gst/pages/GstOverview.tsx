@@ -6,7 +6,6 @@ import { useSettings } from '@/stores/session';
 import { gstStateText } from '@/lib/gst';
 import { monthName, niceDate, paise0, paise2 } from '@/lib/format';
 import { cn } from '@/lib/cn';
-import { FeatureButton, useFeatureGate } from '@/features/plan/components/Locked';
 import { useGst } from '../queries';
 import type { Quarter, ReturnStatus } from '../types';
 import { CaDialog } from '../components/CaDialog';
@@ -20,16 +19,15 @@ function Actions() {
   const { fy } = useGst();
   return (
     <div className="flex flex-wrap gap-2">
-      <FeatureButton feature="ca_pack" label="Send to CA" variant="accent" icon={<FileUp className="size-4" />} onClick={() => openDialog(<CaDialog fy={fy} />)}>Send everything to CA</FeatureButton>
-      <FeatureButton feature="purchases" label="Purchase bills" icon={<ReceiptText className="size-4" />} onClick={() => openDialog(<PurchaseFormDialog purchase={null} />)}>Add purchase bill</FeatureButton>
+      <Button variant="accent" icon={<FileUp className="size-4" />} onClick={() => openDialog(<CaDialog fy={fy} />)}>Send everything to CA</Button>
+      <Button icon={<ReceiptText className="size-4" />} onClick={() => openDialog(<PurchaseFormDialog purchase={null} />)}>Add purchase bill</Button>
     </div>
   );
 }
 
 function GstBillsLink() {
   const settings = useSettings();
-  const gate = useFeatureGate('gst_bills', 'GST on bills');
-  return <>GST on bills: {gstStateText(settings).text} · <button className="font-semibold text-brand-700 hover:underline" onClick={gate.guard(() => openDialog(<GstBillDialog />))}>change</button></>;
+  return <>GST on bills: {gstStateText(settings).text} · <button className="font-semibold text-brand-700 hover:underline" onClick={() => openDialog(<GstBillDialog />)}>change</button></>;
 }
 
 function Row({ label, value, onClick, big }: { label: React.ReactNode; value: React.ReactNode; onClick?: () => void; big?: boolean }) {

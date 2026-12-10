@@ -2,12 +2,11 @@
 import mysql from 'mysql2';
 import {
   audit, begin, body, commit, date, fail, kvRead, needOwner, numberFormat, out, q, qs, rollback, sendRaw,
-  shopFileName, shopId, shopPrefix, shopSql, strOf, strtotime, today, vDate, vGstin, vInt, vStr, vText,
+  shopFileName, shopId, strOf, strtotime, today, vDate, vGstin, vInt, vStr, vText,
 } from '../core.js';
 import { publicSettings } from './auth.js';
 import { BILL_GST_RATES, duesByCustomer } from './bills.js';
 import { cmp08Calc, fyParam, fyRange, gstSettings, gstr4Calc, quarter } from './gst.js';
-import { currentShop, hasFeature, licensePublic } from './license.js';
 
 export async function rSettingsSave() {
   const o = await needOwner();
@@ -95,7 +94,6 @@ export async function rReports() {
                    COUNT(DISTINCT customer_id) customers
             FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ?`, [a, z])).row);
   const sum = await summary(from, to);
-  const full = await hasFeature('reports_full');
 
   // previous period of the same length (for the ▲/▼ change on the cards)
   const len = Math.trunc((ts(to) - ts(from)) / 86400) + 1;
@@ -118,7 +116,6 @@ export async function rReports() {
     if (trend.length > 400) break;
   }
 
-  if (!full) out({ from, to, days: len, by_month: byMonth, summary: sum, prev, trend, locked: true });   // Standard plan: basic numbers only
 
   const cats = (await q(`SELECT COALESCE(NULLIF(p.category,''),'Other') name, SUM(i.amount) amount, SUM(i.qty) qty
              FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id LEFT JOIN {products} p ON p.id = i.product_id
@@ -156,14 +153,13 @@ export async function rBackup() {
   const o = await needOwner();
   await audit(Number(o.id), 'backup');
   const tables = ['settings', 'users', 'products', 'customers', 'bills', 'bill_items', 'purchases', 'gst_filings', 'dues_payments'];
-  const p = shopPrefix();
-  const parts = [`-- SHM Billing backup ${date('c')}\n-- Shop #${shopId()} only (tables ${p}…). Restore: phpMyAdmin → Import\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n`];
+  const parts = [`-- SABSN Billing backup ${date('c')}\n-- Restore: mysql <database> < this file (or phpMyAdmin → Import), then: npm run set-login\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n`];
   for (const t of tables) {
-    parts.push(`\nDELETE FROM \`${p}${t}\`;\n`);
-    for (const r of (await q('SELECT * FROM ' + shopSql('{' + t + '}'))).rows) {
-      if (t === 'users') r.pin_hash = '';   // passwords are never put in a backup file (after a restore: Reset Login)
+    parts.push(`\nDELETE FROM \`${t}\`;\n`);
+    for (const r of (await q(`SELECT * FROM {${t}}`)).rows) {
+      if (t === 'users') r.password_hash = '!';   // passwords are never put in a backup file (nobody can log in with '!')
       const vals = Object.values(r).map(v => (v === null ? 'NULL' : mysql.escape(String(v))));
-      parts.push(`INSERT INTO \`${p}${t}\` (\`${Object.keys(r).join('`,`')}\`) VALUES (${vals.join(',')});\n`);
+      parts.push(`INSERT INTO \`${t}\` (\`${Object.keys(r).join('`,`')}\`) VALUES (${vals.join(',')});\n`);
     }
   }
   parts.push('SET FOREIGN_KEY_CHECKS=1;\n');
@@ -210,13 +206,12 @@ export async function rDashboard() {
 /* ---------------- small red numbers on the menu: "something inside needs you" ---------------- */
 export async function rBadges() {
   await needOwner();
-  const shop = await currentShop(); const L = await licensePublic(shop, false);
   const seen = Number((await kvRead('dues_seen_' + shopId())) ?? 0);   // new Pay later customers since the owner last opened Pay later
   const fresh = (await q("SELECT DISTINCT customer_id FROM {bills} WHERE paid_by = 'Later' AND status = 'ok' AND customer_id IS NOT NULL AND id > ?", [seen])).cols.map(Number);
   const dues = Object.values(await duesByCustomer(fresh)).filter(v => v > 0).length;
   let gst = 0;   // composition returns waiting this financial year (same as the GST Home "to do" card)
   const g = await gstSettings();
-  if ((await hasFeature('gst', shop)) && g.gst_scheme === 'composition') {
+  if (g.gst_scheme === 'composition') {
     const fy = await fyParam();
     for (const qn of [1, 2, 3, 4]) {
       const [, to] = await quarter(fy, qn);
@@ -225,8 +220,6 @@ export async function rBadges() {
     }
     if (today() > (await fyRange(fy))[1] && ['due', 'overdue'].includes((await gstr4Calc(fy, g.comp_rate)).status)) gst++;
   }
-  const auto = shop.sub_status === 'on';
-  const plan = ['grace', 'readonly'].includes(L.state) || shop.sub_status === 'failed' || (L.state === 'active' && !auto && L.days_left <= 7) ? 1 : 0;   // a payment is waiting
-  const phones = Number((await q('SELECT COUNT(*) FROM shop_devices WHERE revoked = 0 AND shop_id = ?', [Number(shop.id)])).col);
-  out({ dues, gst, plan, phones });
+  const phones = Number((await q('SELECT COUNT(*) FROM {devices} WHERE revoked = 0')).col);
+  out({ dues, gst, phones });
 }

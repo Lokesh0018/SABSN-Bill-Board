@@ -467,7 +467,7 @@ export async function rGstExport() {
   const str = v => (v === null || v === undefined ? '' : String(v));
   if (fmt === 'json') {
     const data = { generated_at: date('c'), business: { name: g.shop_name, gstin: g.gstin, scheme: g.gst_scheme, composition_rate_percent: g.comp_rate },
-      financial_year: fy, note: 'Prepared from SHM Billing records. Amounts in rupees. Check with your CA before filing.',
+      financial_year: fy, note: 'Prepared from SABSN Billing records. Amounts in rupees. Check with your CA before filing.',
       cmp08: qsArr.map(x => ({ quarter: `Q${x.q}`, period: x.label, due_date: x.due, status: x.status,
         table3: { '1_outward_supplies_incl_exempt': { value: r(x.turnover), igst: 0, cgst: r(x.tax.cgst), sgst: r(x.tax.sgst), cess: 0 },
           '2_inward_reverse_charge_incl_import_of_services': { value: r(x.rcm.value), igst: r(x.rcm.igst), cgst: r(x.rcm.cgst), sgst: r(x.rcm.sgst), cess: 0 },
@@ -511,7 +511,7 @@ export async function rGstExport() {
     Summary: [[B(`GST summary · FY ${fy}`)], ['Business', g.shop_name], ['GSTIN', g.gstin], ['Scheme', 'Composition · ' + g.comp_rate + '% on sales'],
       ['Sales (turnover)', rf(y.turnover)], ['Bills', y.bills], ['Previous year turnover (GSTR-4 table 3a)', rf(y.t3a)],
       ['Composition tax for the year', rf(y.t8_total.payable)], ['Paid through CMP-08 (quarters marked filed)', rf(y.t8_total.paid)], ['Balance', rf(y.t8_total.balance)],
-      ['Purchases (total incl. GST)', rf(y.purchases.total)], ['GSTR-4 due date', y.due], [], ['Prepared from SHM Billing records on ' + date('d-m-Y') + '. Check with your CA before filing.']],
+      ['Purchases (total incl. GST)', rf(y.purchases.total)], ['GSTR-4 due date', y.due], [], ['Prepared from SABSN Billing records on ' + date('d-m-Y') + '. Check with your CA before filing.']],
     'CMP-08': [[B('Quarter'), B('Period'), B('Due date'), B('Status'), B('1 Outward value'), B('1 Central tax'), B('1 State/UT tax'), B('2 RCM inward value'), B('2 Integrated'), B('2 Central'), B('2 State/UT'),
       B('3 Tax payable'), B('4 Interest'), B('5 Tax + interest paid'), B('Filed on'), B('ARN')],
     ...qsArr.map(x => [`Q${x.q}`, x.label, x.due, ucfirst(x.status), rf(x.turnover), rf(x.tax.cgst), rf(x.tax.sgst), rf(x.rcm.value), rf(x.rcm.igst), rf(x.rcm.cgst), rf(x.rcm.sgst),

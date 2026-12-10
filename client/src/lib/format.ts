@@ -3,9 +3,11 @@
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-/** ₹1,23,456.5 */
-export const rs = (n: number | string | null | undefined) =>
-  '₹' + Number(n || 0).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+/** ₹1,23,456 for whole rupees, ₹1,23,456.50 with paise (always two digits, never ₹225.5) */
+export const rs = (n: number | string | null | undefined) => {
+  const v = Math.round(Number(n || 0) * 100) / 100;
+  return '₹' + v.toLocaleString('en-IN', Number.isInteger(v) ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+};
 
 /** 1,23,456.50 (always two decimals, no symbol) */
 export const rs2 = (n: number | string | null | undefined) =>
@@ -63,9 +65,9 @@ export const pct = (n: number) => (Math.round(n * 100) / 100).toString();
 
 export const plural = (n: number, word: string, many = word + 's') => `${n} ${n === 1 ? word : many}`;
 
-/** "Sri Ayyappa Bala Sai" → "SA" */
+/** "Sri Ayyappa Bala Sai" → "SA" · "Cocopeat & Coco Fibre" → "CC" (only words that start with a letter or digit count) */
 export const initials = (name: string) =>
-  String(name || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+  String(name || '').split(/[\s,&/+()-]+/).filter(w => /^[\p{L}\p{N}]/u.test(w)).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 
 /** Any typed phone → 10 digits (drops a leading 91) */
 export const cleanPhone = (v: string) => String(v || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(0, 10);

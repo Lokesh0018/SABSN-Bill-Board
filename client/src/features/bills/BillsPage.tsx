@@ -12,6 +12,7 @@ import { daysAgo, dmy, rs, today } from '@/lib/format';
 import { notifyError, toast } from '@/lib/notify';
 import type { Bill, BillRow, BillsResponse } from '@/types/api';
 import { BillViewDialog } from './BillViewDialog';
+import { PrintBillButton } from '@/features/print/PrintBillButton';
 
 const PAGE = 200;
 const OWNER_FILTERS = [{ value: 'today', label: 'Today' }, { value: 'month', label: 'This month' }, { value: 'last', label: 'Last month' }, { value: 'all', label: 'All' }, { value: 'range', label: 'Pick dates' }];
@@ -19,7 +20,6 @@ const STAFF_FILTERS = [{ value: 'today', label: 'Today' }, { value: 'all', label
 
 export function BillPill({ b }: { b: Pick<BillRow, 'status' | 'kind' | 'paid_by'> }) {
   if (b.status === 'cancelled') return <Pill tone="cancelled">Cancelled</Pill>;
-  if (b.kind === 'custom') return <Pill tone="custom">Custom</Pill>;
   return <Pill tone={b.paid_by === 'Cash' ? 'cash' : b.paid_by === 'Later' ? 'later' : 'upi'}>{payLabel(b.paid_by)}</Pill>;
 }
 
@@ -95,7 +95,7 @@ export function BillsPage() {
             <>
               <table className="hidden w-full text-[13px] md:table">
                 <thead className="bg-soft text-left text-[11px] uppercase tracking-wide text-ink-3">
-                  <tr><th className="px-4 py-2.5">Sl. No.</th><th className="px-3 py-2.5">Date</th><th className="px-3 py-2.5">Customer</th><th className="px-3 py-2.5">Items</th><th className="px-3 py-2.5">Paid by</th><th className="px-4 py-2.5 text-right">Total</th></tr>
+                  <tr><th className="px-4 py-2.5">Sl. No.</th><th className="px-3 py-2.5">Date</th><th className="px-3 py-2.5">Customer</th><th className="px-3 py-2.5">Items</th><th className="px-3 py-2.5">Paid by</th><th className="px-4 py-2.5 text-right">Total</th><th className="w-16 px-3 py-2.5"><span className="sr-only">Print</span></th></tr>
                 </thead>
                 <tbody className="divide-y divide-line-soft">
                   {rows.map(b => (
@@ -106,20 +106,22 @@ export function BillsPage() {
                       <td className="max-w-[280px] truncate px-3 py-3 text-ink-2">{b.items}</td>
                       <td className="px-3 py-3"><BillPill b={b} /></td>
                       <td className="tnum px-4 py-3 text-right text-[14px] font-bold">{rs(b.total)}</td>
+                      <td className="px-3 py-2 text-right"><PrintBillButton id={b.id} label={billNo(b)} className="ml-auto" /></td>
                     </tr>
                   ))}
                 </tbody>
               </table>
               <ul className="divide-y divide-line-soft md:hidden">
                 {rows.map(b => (
-                  <li key={b.id}>
-                    <button onClick={() => openBill(b.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+                  <li key={b.id} className="flex items-center gap-2 pr-3">
+                    <button onClick={() => openBill(b.id)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2"><b className="text-[#B42318]">{billNo(b)}</b><b className="truncate">{b.name}</b></div>
                         <small className="text-ink-3">{dmy(b.date)} {b.time} · {b.phone}</small>
                       </div>
                       <div className="flex flex-col items-end gap-1"><b className="tnum">{rs(b.total)}</b><BillPill b={b} /></div>
                     </button>
+                    <PrintBillButton id={b.id} label={billNo(b)} />
                   </li>
                 ))}
               </ul>

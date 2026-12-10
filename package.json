@@ -2,7 +2,7 @@
   "name": "shm-billing",
   "version": "3.0.0",
   "private": true,
-  "description": "SHM Billing for Sri Ayyappa Bala Sai Nursery: Node.js API + React web app",
+  "description": "SABSN Billing for Sri Ayyappa Bala Sai Nursery: Node.js API + React web app",
   "type": "module",
   "engines": {
     "node": ">=20.11"
@@ -17,11 +17,12 @@
     "migrate": "node server/sql/migrate.js",
     "seed:demo": "node server/scripts/seed-demo.js",
     "set-login": "node server/scripts/set-login.js",
-    "cron": "node server/src/cron-daily.js",
+    "add:services": "node server/scripts/add-services.js",
     "pack": "node deploy/build.mjs",
     "test": "node --test \"tests/*.test.mjs\""
   },
   "dependencies": {
+    "@jimp/wasm-webp": "^2.3.0",
     "bcryptjs": "^3.0.3",
     "busboy": "^1.6.0",
     "fast-xml-parser": "^5.12.1",

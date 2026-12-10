@@ -1,17 +1,16 @@
 /**
  * First-time setup on THIS computer (local development):  npm run setup
  *   1. asks for the MySQL / MariaDB details and checks they work (creates the database if it is missing)
- *   2. writes shm-config.json in the project folder (gitignored; https_only off, Telegram + Razorpay off)
+ *   2. writes shm-config.json in the project folder (gitignored; https_only off for this computer)
  *   3. creates / upgrades the tables (npm run migrate)
  *   4. optionally loads the demo nursery data (npm run seed:demo)
  *
  * One line, no questions:   npm run setup -- --password=YOUR_MYSQL_PASSWORD --demo
- *   (also --host --port --user --db; --demo[=SHOP] loads the demo nursery data, default shop 3)
+ *   (also --host --port --user --db; --demo loads the demo nursery data)
  * For the live server use environment variables instead (deploy/DEPLOY-GUIDE.md).
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import readline from 'node:readline';
 import { spawnSync } from 'node:child_process';
 import { parseArgs } from 'node:util';
@@ -40,7 +39,7 @@ const askSecret = q => new Promise(r => { process.stdout.write(`${q}: `); hidden
 const yes = async (q, def = 'n') => /^y/i.test(await ask(`${q} (y/n)`, def));
 const run = args => spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit' }).status === 0;
 
-console.log('\n  SHM Billing · local setup\n');
+console.log('\n  SABSN Billing · local setup\n');
 let old = {}, keepOld = false;
 if (fs.existsSync(FILE)) {
   try { old = JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch { old = {}; }
@@ -74,13 +73,8 @@ if (!keepOld) {
     }
   }
   const conf = {
-    site_url: 'http://127.0.0.1:5173/', https_only: false,
-    key_secret: old.key_secret || crypto.randomBytes(32).toString('hex'),
-    log_dir: '.dev/logs', data_dir: '.dev/data',
-    tg_dry: true, tg_token: '', tg_secret: '', tg_admin_chats: [],
-    rzp_key_id: '', rzp_key_secret: '', rzp_webhook_secret: '',
-    seller_name: 'SHM Technologies', seller_address: '', seller_email: '', seller_gstin: '', support_phone: '',
-    ...old,
+    https_only: false, log_dir: '.dev/logs', data_dir: '.dev/data',
+    ...Object.fromEntries(Object.entries(old).filter(([k]) => !/^(tg_|rzp_|seller_|support_|key_secret|site_url|test_price)/.test(k))),   // keys of removed features
     db_host: db.host, db_port: db.port, db_name: db.name, db_user: db.user, db_pass: db.pass,
   };
   fs.writeFileSync(FILE, JSON.stringify(conf, null, 2) + '\n', { mode: 0o600 });
@@ -91,13 +85,13 @@ rl?.pause();
 console.log('  Creating / upgrading the tables …\n');
 if (!run(['server/sql/migrate.js'])) { console.log('\n  ✗ npm run migrate failed (see above).'); process.exit(1); }
 
-let shop = null;
-if (quiet) shop = opt.demo !== undefined ? (/^\d+$/.test(String(opt.demo)) ? String(opt.demo) : '3') : null;
+let demo = false;
+if (quiet) demo = opt.demo !== undefined;
 else {
   rl?.resume();
-  if (await yes('\nLoad the demo nursery data (products + a month of bills) into one shop? It REPLACES that shop\'s bills and products', 'n')) shop = await ask('Shop number', '3');
+  demo = await yes('\nLoad the demo nursery data (products + a month of bills)? It REPLACES the bills and products', 'n');
 }
 rl?.close();
-if (shop) run(['server/scripts/seed-demo.js', `--shop=${shop}`]);
+if (demo) run(['server/scripts/seed-demo.js']);
 
 console.log('\n  Done. Start everything with:  npm run dev   → http://127.0.0.1:5173\n');

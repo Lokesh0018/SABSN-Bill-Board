@@ -97,23 +97,3 @@ export function AuthHeader({ icon, title, subtitle, plain }: { icon: ReactNode; 
     </div>
   );
 }
-
-/** New shop: licence key → set your login → start billing */
-export function AuthSteps({ current, className }: { current: 1 | 2 | 3; className?: string }) {
-  const steps = ['Licence key', 'Your login', 'Start billing'];
-  return (
-    <ol className={cn('flex items-center gap-2 text-[12px] font-semibold', className)} aria-label={`Step ${current} of 3`}>
-      {steps.map((t, i) => {
-        const n = i + 1, done = n < current, on = n === current;
-        return (
-          <li key={t} className="flex items-center gap-2">
-            {i > 0 && <span aria-hidden className={cn('h-px w-5', done || on ? 'bg-brand-400' : 'bg-line')} />}
-            <span className={cn('grid size-5 place-items-center rounded-full text-[11px] font-extrabold',
-              done ? 'bg-brand-700 text-white' : on ? 'bg-leaf-500 text-brand-900' : 'bg-line-soft text-ink-3')}>{done ? '✓' : n}</span>
-            <span className={cn(on ? 'text-ink' : 'text-ink-3', !on && 'max-sm:hidden')}>{t}</span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}

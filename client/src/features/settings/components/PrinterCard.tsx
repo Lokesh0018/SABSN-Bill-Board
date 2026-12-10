@@ -9,15 +9,15 @@ import type { Bill, PrintMode, Settings } from '@/types/api';
 function downloadDesktopIcon() {
   const url = location.origin + (import.meta.env.BASE_URL || '/');
   if (!/^https?:\/\/[A-Za-z0-9.:\-/]+$/.test(url)) { toast.error('Unusual address, icon not made'); return; }
-  const bat = ['@echo off', 'rem SHM Billing: opens the app with instant printing (no print pop-up).', `set "URL=${url}"`, 'set "PROFILE=%LOCALAPPDATA%\\SHMBilling"',
+  const bat = ['@echo off', 'rem SABSN Billing: opens the app with instant printing (no print pop-up).', `set "URL=${url}"`, 'set "PROFILE=%LOCALAPPDATA%\\SHMBilling"',
     'set "CHROME=%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe"', 'if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe"',
     'if not exist "%CHROME%" set "CHROME=%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe"',
     'start "" "%CHROME%" --kiosk-printing --user-data-dir="%PROFILE%" --app=%URL%'].join('\r\n') + '\r\n';
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([bat], { type: 'application/octet-stream' }));
-  a.download = 'SHM Billing.bat';
+  a.download = 'SABSN Billing.bat';
   document.body.appendChild(a); a.click(); a.remove();
-  toast.success('Saved "SHM Billing.bat". Put it on the desktop and open the app with it.');
+  toast.success('Saved "SABSN Billing.bat". Put it on the desktop and open the app with it.');
 }
 
 export function PrinterCard({ mode, onMode, settings, testBill }: { mode: PrintMode; onMode: (m: PrintMode) => void; settings: Settings; testBill: () => Bill }) {

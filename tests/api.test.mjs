@@ -1,5 +1,5 @@
 /**
- * SHM Billing — end-to-end API checks against a RUNNING LOCAL server (never the live site: it makes and cancels a bill).
+ * SABSN Billing — end-to-end API checks against a RUNNING LOCAL server (never the live site: it makes and cancels a bill).
  *   npm run seed:demo -- --shop=3      (once: demo nursery data + owner login)
  *   npm start                          (or npm run dev)
  *   npm test
@@ -46,10 +46,12 @@ async function loggedIn() {
   return { c, login: r.data };
 }
 
-test('a new device sees the login page (no shop yet)', async () => {
+test('a new device sees the login page', async () => {
   const r = await client().get('auth/me');
   assert.equal(r.status, 200);
-  assert.equal(r.data.license, false);
+  assert.equal(r.data.user, null);
+  assert.equal(r.data.setup, false, 'the owner login exists');
+  assert.ok(!('license' in r.data), 'no licence system any more');
   assert.match(r.data.csrf, /^[a-f0-9]{64}$/);
 });
 
@@ -105,10 +107,11 @@ test('owner: login → dashboard → bill → cancel → logout', async () => {
   assert.equal(cancel.status, 200, JSON.stringify(cancel.data));
   assert.equal((await c.get('dashboard')).data.today.bills, before.bills, 'a cancelled bill is not counted');
 
-  for (const r of ['reports', 'badges', 'auth/account', 'gst/overview', 'devices', 'plan', 'dues', 'bills']) {
+  for (const r of ['reports', 'badges', 'auth/account', 'gst/overview', 'devices', 'dues', 'bills', 'backup']) {
     const x = await c.get(r);
-    assert.ok(x.status === 200 || (x.status === 403 && x.data.code === 'feature'), `${r}: ${x.status} ${JSON.stringify(x.data).slice(0, 200)}`);
+    assert.equal(x.status, 200, `${r}: ${x.status} ${JSON.stringify(x.data).slice(0, 200)}`);
   }
+  for (const r of ['plan', 'plans']) assert.equal((await c.get(r)).status, 404, `${r} is gone`);
   assert.equal((await c.get('products/sales', { query: { id: p.id } })).status, 200, 'product sales history');
   assert.equal((await c.get('auth/account')).data.email, EMAIL);
 

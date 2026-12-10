@@ -1,4 +1,4 @@
-# SHM Billing: License key + plans + monthly payment (PLAN, not built yet)
+# SABSN Billing: License key + plans + monthly payment (PLAN, not built yet)
 
 Written 2026-11-06. **BUILT the same day** (v2.0) — status below.
 

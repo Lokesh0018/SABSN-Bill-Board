@@ -18,7 +18,7 @@ function Head({ d, title }: { d: Report; title: string }) {
 }
 
 function Foot({ d, p }: { d: Report; p: number }) {
-  return <div className="rpf">Prepared by SHM Billing on {d.generated} from your own bills and purchase entries · Page {p} of 4 · Please check with your CA before filing.</div>;
+  return <div className="rpf">Prepared by SABSN Billing on {d.generated} from your own bills and purchase entries · Page {p} of 4 · Please check with your CA before filing.</div>;
 }
 
 /** 4-page "Business & GST report" in simple words, for the owner and the CA. */

@@ -1,81 +1,234 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
+import { Banknote, CalendarDays, Clock4, Hash, Minus, PackagePlus, Phone, Plus, QrCode, ReceiptText, Trash2, UserRound, Wallet } from 'lucide-react';
 import { apiPost } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
-import { ErrorState, PageLoader } from '@/components/ui';
+import { Page } from '@/app/layout/AppLayout';
+import { Button, Field, FormError, PageHeader, Segmented } from '@/components/ui';
 import { openDialog } from '@/stores/dialogs';
-import { useSession, useSettings } from '@/stores/session';
-import { notifyError } from '@/lib/notify';
-import { plural, rs } from '@/lib/format';
-import { gstCalc } from '@/lib/gst';
+import { useSession } from '@/stores/session';
+import { billNo, newRef } from '@/lib/bill';
+import { cleanMoney, cleanPhone, daysAgo, plural, rs, toNum, today } from '@/lib/format';
+import { errorText, toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
 import type { Bill } from '@/types/api';
-import { activeProducts, useProducts } from '@/features/products/queries';
 import { BillViewDialog } from '@/features/bills/BillViewDialog';
 import { autoPrint } from '@/features/print/billActions';
-import { useCart } from './cartStore';
-import { ProductBrowser } from './components/ProductBrowser';
-import { BillPanel, billMissing, useCartLines } from './components/BillPanel';
-import { CustomBillDialog } from './components/CustomBillDialog';
+import { CustomerNameInput } from './components/CustomerNameInput';
 import { OfflineDialog } from './components/OfflineDialog';
 
+interface Row { name: string; rate: string; qty: number }
+type Pay = 'Cash' | 'UPI' | 'Later';
+const PAY: { value: Pay; label: string; icon: React.ReactNode }[] = [
+  { value: 'Cash', label: 'Cash', icon: <Banknote className="size-5" /> },
+  { value: 'UPI', label: 'UPI', icon: <QrCode className="size-5" /> },
+  { value: 'Later', label: 'Pay later', icon: <Clock4 className="size-5" /> },
+];
+const emptyRow = (): Row => ({ name: '', rate: '', qty: 1 });
+
+/** New Bill: products typed by hand + a date, paid by Cash / UPI, or Pay later (with an optional advance). */
 export function NewBillPage() {
-  const q = useProducts();
-  const products = activeProducts(q.data);
-  const lines = useCartLines(products);
-  const keepOnly = useCart(s => s.keepOnly);
-  const settings = useSettings();
-  const [saving, setSaving] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(false);   // phones: the bill opens as a full screen
+  const max = today(), min = daysAgo(365);
+  const blank = { name: '', slNo: '', phone: '', date: max, advance: '' };
+  const [rows, setRows] = useState<Row[]>([emptyRow()]);
+  const [f, setF] = useState(blank);
+  const [pay, setPay] = useState<Pay>('Cash');
+  const [by, setBy] = useState<'Cash' | 'UPI'>('Cash');   // how the Pay later advance was paid
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const ref = useRef({ ref: newRef(), sig: '' });
+  const list = useRef<HTMLDivElement>(null);
 
-  // products hidden / deleted elsewhere drop out of the bill
-  useEffect(() => { if (q.data) keepOnly(new Set(products.map(p => p.id))); }, [q.data]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const filled = rows.filter(r => r.name.trim());
+  const total = filled.reduce((s, r) => s + Math.round(toNum(r.rate) * 100) * r.qty, 0) / 100;
+  const pcs = filled.reduce((s, r) => s + r.qty, 0);
+  const adv = pay === 'Later' ? toNum(f.advance) : 0;
+  const setRow = (i: number, patch: Partial<Row>) => setRows(x => x.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
-  const save = async () => {
-    const c = useCart.getState();
-    if (!lines.length || saving || billMissing(lines, c)) return;
-    setSaving(true);
+  const addRow = () => {
+    if (rows.length >= 50) return;
+    setRows(x => [...x, emptyRow()]);
+    // focus the new product's name box
+    setTimeout(() => list.current?.querySelector<HTMLInputElement>('[data-row]:last-child input')?.focus(), 0);
+  };
+
+  const reset = () => {
+    setRows([emptyRow()]); setF(blank); setPay('Cash'); setBy('Cash'); setErr('');
+    ref.current = { ref: newRef(), sig: '' };
+  };
+
+  const go = async () => {
+    if (busy) return;
+    const items = rows.filter(r => r.name.trim() || r.rate.trim());
+    const phone = cleanPhone(f.phone);
+    if (f.name.trim().length < 2) return setErr('Type the customer name.');
+    if (!f.slNo.trim()) return setErr('Type the Sl. No. (your bill book number).');
+    if (phone.length !== 10) return setErr('Type the 10-digit customer phone number.');
+    if (!f.date || f.date > max) return setErr('Pick the date (today or an earlier day).');
+    if (!items.length) return setErr('Type at least one product name and its price.');
+    const bad = items.find(r => !r.name.trim() || !(toNum(r.rate) > 0));
+    if (bad) return setErr(bad.name.trim() ? `Type the price of "${bad.name.trim()}".` : 'Type the product name for every price.');
+    if (adv > total) return setErr(`The advance is more than the total (${rs(total)}).`);
+    setErr(''); setBusy(true);
+    const body = {
+      name: f.name.trim(), sl_no: f.slNo.trim(), phone, date: f.date, paid_by: pay, advance: adv > 0 ? String(adv) : '', advance_by: adv > 0 ? by : '',
+      items: items.map(r => ({ name: r.name.trim(), qty: r.qty, rate: String(toNum(r.rate)) })),
+    };
+    const sig = JSON.stringify(body);
+    if (ref.current.sig && ref.current.sig !== sig) ref.current.ref = newRef();   // changed after a failed try = a different bill
+    ref.current.sig = sig;
     try {
-      const ref = c.refFor(JSON.stringify([c.name, c.slNo, c.phone, c.gstin, c.mode, c.lines]));
-      const d = await apiPost<{ bill: Bill }>('bills', {
-        ref, name: c.name, sl_no: c.slNo.trim(), phone: c.phone, gstin: c.gstin, paid_by: c.mode,
-        items: c.lines.map(l => ({ id: l.id, qty: l.qty, rate: l.rate })),
-      });
-      c.clear();
-      setPanelOpen(false);
+      const d = await apiPost<{ bill: Bill }>('bills/custom', { ref: ref.current.ref, ...body });
       const s = useSession.getState();
-      s.setSettings({ next_bill_no: Number(d.bill.bill_no) + 1 });
+      s.setSettings({ next_bill_no: Math.max(Number(s.settings.next_bill_no) || 0, Number(d.bill.bill_no) + 1) });
       queryClient.invalidateQueries({ queryKey: ['bills'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
+      queryClient.invalidateQueries({ queryKey: ['dues'] });
+      reset();
       openDialog(<BillViewDialog bill={d.bill} fresh />);
       autoPrint(d.bill, s.settings);
+      toast.success((d.bill.balance ?? 0) > 0
+        ? `Bill Sl. No. ${billNo(d.bill)} saved · balance ${rs(d.bill.balance ?? 0)} added to Pay later`
+        : `Bill Sl. No. ${billNo(d.bill)} saved`);
     } catch (e) {
-      if (!navigator.onLine || (e as { code?: string }).code === 'offline') openDialog(<OfflineDialog onRetry={save} />);
-      else notifyError(e);
-    } finally { setSaving(false); }
+      if (!navigator.onLine || (e as { code?: string }).code === 'offline') openDialog(<OfflineDialog onRetry={go} />);
+      else setErr(errorText(e));
+    } finally { setBusy(false); }
   };
 
-  const openCustom = () => openDialog(<CustomBillDialog />);
-  if (q.isPending) return <PageLoader label="Loading products…" />;
-  if (q.isError) return <div className="p-6"><ErrorState message={q.error.message} onRetry={() => q.refetch()} /></div>;
-
-  const total = gstCalc(settings, lines.map(l => l.price * l.qty)).total;
-  const pcs = lines.reduce((a, l) => a + l.qty, 0);
-
   return (
-    <div className="flex h-full min-h-0">
-      <ProductBrowser products={products} onCustomBill={openCustom} />
-      <aside className={cn('min-h-0 border-l border-line md:flex md:w-[380px] md:flex-col lg:w-[420px]',
-        panelOpen ? 'fixed inset-0 z-40 flex flex-col md:static' : 'hidden')}>
-        <BillPanel lines={lines} saving={saving} onSave={save} onClose={() => setPanelOpen(false)} onCustomBill={openCustom} />
-      </aside>
-      {/* phone: total + "View bill" above the tabs */}
-      {!panelOpen && (
-        <div className="fixed inset-x-3 bottom-[calc(68px+env(safe-area-inset-bottom))] z-20 flex items-center gap-3 rounded-2xl bg-brand-800 py-2.5 pl-4 pr-2.5 text-white shadow-pop md:hidden">
-          <div className="min-w-0 flex-1"><b className="tnum block text-[18px] leading-tight">{rs(total)}</b><span className="text-[12px] text-white/70">{pcs ? plural(pcs, 'piece') : 'No items yet'}</span></div>
-          <button onClick={() => setPanelOpen(true)} className="h-10 rounded-xl bg-leaf-500 px-4 text-[13.5px] font-bold text-brand-900">View bill</button>
+    <Page>
+      <PageHeader title="New Bill" subtitle="Type the customer and products, then choose how the bill is paid."
+        actions={<Button onClick={reset} disabled={busy}>Clear</Button>} />
+
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="flex min-w-0 flex-col gap-4">
+          {/* Customer */}
+          <section className="card p-4 md:p-5">
+            <SectionTitle icon={<UserRound className="size-4" />} title="Customer" />
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Customer name *" className="sm:col-span-2">
+                <CustomerNameInput autoFocus value={f.name} onChange={v => setF(x => ({ ...x, name: v }))} onPick={c => setF(x => ({ ...x, name: c.name, phone: c.phone }))} />
+              </Field>
+              <Field label="Phone no. *">
+                <IconInput icon={<Phone className="size-4" />}>
+                  <input className="input pl-9 tnum" inputMode="numeric" maxLength={10} placeholder="10-digit mobile" value={f.phone} onChange={e => setF(x => ({ ...x, phone: cleanPhone(e.target.value) }))} />
+                </IconInput>
+              </Field>
+              <Field label="Sl. No. *">
+                <IconInput icon={<Hash className="size-4" />}>
+                  <input className="input pl-9" maxLength={20} placeholder="Bill book number" value={f.slNo} onChange={e => setF(x => ({ ...x, slNo: e.target.value }))} />
+                </IconInput>
+              </Field>
+              <Field label="Date">
+                <IconInput icon={<CalendarDays className="size-4" />}>
+                  <input className="input pl-9" type="date" value={f.date} max={max} min={min} onChange={e => setF(x => ({ ...x, date: e.target.value }))} />
+                </IconInput>
+              </Field>
+            </div>
+          </section>
+
+          {/* Products */}
+          <section className="card p-4 md:p-5">
+            <SectionTitle icon={<ReceiptText className="size-4" />} title="Products"
+              extra={<span className="text-[12.5px] text-ink-3">{pcs ? plural(pcs, 'piece') : 'No items yet'}</span>} />
+            <div className="hidden grid-cols-[28px_minmax(0,1fr)_120px_120px_100px_36px] gap-2 px-1 pb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-3 md:grid">
+              <span>#</span><span>Product</span><span>Price</span><span className="text-center">Qty</span><span className="text-right">Amount</span><span />
+            </div>
+            <div ref={list} className="space-y-2">
+              {rows.map((r, i) => {
+                const amt = r.name.trim() ? toNum(r.rate) * r.qty : 0;
+                return (
+                  <div key={i} data-row
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border border-line bg-soft/40 p-2 transition focus-within:border-leaf-500/60 focus-within:bg-surface md:grid-cols-[28px_minmax(0,1fr)_120px_120px_100px_36px] md:border-transparent md:bg-transparent md:p-1 md:focus-within:border-line">
+                    <span className="hidden size-7 place-items-center rounded-lg bg-line-soft text-[12px] font-bold text-ink-3 md:grid">{i + 1}</span>
+                    <input className="input" maxLength={120} placeholder="Product name" value={r.name}
+                      onChange={e => setRow(i, { name: e.target.value, qty: e.target.value.trim() ? r.qty : 1 })}
+                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.currentTarget.parentElement?.querySelector<HTMLInputElement>('[data-rate]'))?.focus(); } }} />
+                    <button type="button" aria-label="Remove product" disabled={rows.length === 1 && !r.name && !r.rate}
+                      onClick={() => setRows(x => (x.length > 1 ? x.filter((_, j) => j !== i) : [emptyRow()]))}
+                      className="grid size-9 place-items-center rounded-lg text-ink-3 transition hover:bg-danger-soft hover:text-danger disabled:opacity-30 md:order-last">
+                      <Trash2 className="size-4" />
+                    </button>
+                    <div className="col-span-2 flex items-center gap-2 md:contents">
+                      <label className="relative flex-1 md:flex-none">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-bold text-ink-3">₹</span>
+                        <input data-rate className="input pl-7 tnum" inputMode="decimal" maxLength={11} placeholder="Price" value={r.rate}
+                          onChange={e => setRow(i, { rate: cleanMoney(e.target.value) })}
+                          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (i === rows.length - 1) addRow(); } }} />
+                      </label>
+                      <span className={cn('flex h-10 items-center justify-between rounded-xl border border-line bg-surface', !r.name.trim() && 'opacity-40')}>
+                        <button type="button" aria-label="Less" disabled={!r.name.trim()} onClick={() => setRow(i, { qty: Math.max(1, r.qty - 1) })} className="grid h-full w-9 place-items-center text-ink-2 hover:text-ink"><Minus className="size-4" /></button>
+                        <em className="tnum w-8 text-center font-bold not-italic">{r.qty}</em>
+                        <button type="button" aria-label="More" disabled={!r.name.trim()} onClick={() => setRow(i, { qty: Math.min(9999, r.qty + 1) })} className="grid h-full w-9 place-items-center text-ink-2 hover:text-ink"><Plus className="size-4" /></button>
+                      </span>
+                      <b className="tnum min-w-[72px] text-right text-[14px] md:min-w-0">{amt > 0 ? rs(amt) : <span className="text-ink-3">—</span>}</b>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <button type="button" onClick={addRow} disabled={rows.length >= 50}
+              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line text-[13.5px] font-semibold text-brand-700 transition hover:border-leaf-500 hover:bg-leaf-500/5 disabled:opacity-40">
+              <PackagePlus className="size-4" /> Add another product
+            </button>
+          </section>
         </div>
-      )}
+
+        {/* Summary */}
+        <aside className="card flex flex-col gap-4 p-4 md:p-5 lg:sticky lg:top-4">
+          <SectionTitle icon={<Wallet className="size-4" />} title="Payment" />
+          <div className="rounded-2xl bg-brand-800 px-4 py-4 text-white">
+            <span className="text-[12px] font-medium text-white/70">Bill total</span>
+            <b className="tnum block text-[28px] leading-tight">{rs(total)}</b>
+            <span className="text-[12px] text-white/70">{filled.length ? `${plural(filled.length, 'product')} · ${plural(pcs, 'piece')}` : 'Add products to see the total'}</span>
+          </div>
+          <div>
+            <span className="label">Payment method</span>
+            <div role="radiogroup" aria-label="Payment method" className="grid grid-cols-3 gap-2">
+              {PAY.map(o => (
+                <button key={o.value} type="button" role="radio" aria-checked={pay === o.value} onClick={() => setPay(o.value)}
+                  className={cn('flex min-h-[68px] cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 text-[13px] font-semibold transition-colors duration-200',
+                    pay === o.value ? 'border-leaf-500 bg-leaf-500/10 text-brand-800' : 'border-line bg-surface text-ink-2 hover:border-leaf-500/50 hover:text-ink')}>
+                  {o.icon}{o.label}
+                </button>
+              ))}
+            </div>
+          </div>
+          {pay === 'Later' && (
+            <div className="space-y-2 rounded-xl bg-soft p-3">
+              <Field label="Advance paid now (optional)">
+                <span className="relative block">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-bold text-ink-3">₹</span>
+                  <input className={cn('input pl-7 tnum', adv > total && total > 0 && 'border-danger')} inputMode="decimal" maxLength={11} placeholder="Leave empty if no advance" value={f.advance} onChange={e => setF(x => ({ ...x, advance: cleanMoney(e.target.value) }))} />
+                </span>
+              </Field>
+              {adv > 0 && <Segmented size="sm" value={by} onChange={setBy} options={[{ value: 'Cash', label: 'Advance by Cash' }, { value: 'UPI', label: 'Advance by UPI' }]} />}
+            </div>
+          )}
+          <FormError>{err}</FormError>
+          <Button variant="primary" size="lg" loading={busy} onClick={go} className="w-full">Generate Bill</Button>
+        </aside>
+      </div>
+    </Page>
+  );
+}
+
+function SectionTitle({ icon, title, extra }: { icon: React.ReactNode; title: string; extra?: React.ReactNode }) {
+  return (
+    <div className="mb-3 flex items-center gap-2">
+      <span className="grid size-7 place-items-center rounded-lg bg-leaf-500/15 text-brand-700">{icon}</span>
+      <h2 className="flex-1 text-[15px] font-bold">{title}</h2>
+      {extra}
     </div>
+  );
+}
+
+function IconInput({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <span className="relative block">
+      <span className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-ink-3">{icon}</span>
+      {children}
+    </span>
   );
 }

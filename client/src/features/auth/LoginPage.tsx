@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { KeyRound, LogIn, Mail } from 'lucide-react';
+import { LogIn, Mail } from 'lucide-react';
 import { apiPost } from '@/api/client';
 import { useSession } from '@/stores/session';
 import { installId, savedEmail } from '@/lib/device';
@@ -10,8 +10,8 @@ import { AuthLayout } from './AuthLayout';
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
- * The first screen on every phone and computer. Email + password find the shop, so no licence key is needed
- * (the email is remembered on this device). A brand-new shop or a login reset still starts with the licence key.
+ * The first screen on every phone and computer once the owner login exists
+ * (the email is remembered on this device).
  */
 export function LoginPage() {
   const notice = useSession(s => s.notice);
@@ -61,11 +61,7 @@ export function LoginPage() {
         <Button type="submit" variant="primary" size="lg" block loading={busy} className="h-12 text-[15px]">{busy ? 'Logging in…' : 'Log in'}</Button>
       </form>
       <div className="mt-6 border-t border-line pt-4 text-center text-[12.5px] leading-relaxed text-ink-3">
-        Forgot the password? Ask SHM Technologies for a reset code.
-        <button type="button" onClick={() => useSession.getState().showLicense()}
-          className="mx-auto mt-2 flex items-center gap-1.5 rounded-lg px-2 py-1 font-semibold text-brand-600 transition-colors hover:bg-brand-50 hover:text-brand-800">
-          <KeyRound className="size-3.5" /> New shop or reset code? Use the licence key
-        </button>
+        Forgot the password? Ask the administrator to reset it.
       </div>
     </AuthLayout>
   );

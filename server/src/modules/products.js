@@ -53,14 +53,13 @@ export async function rProductsSave() {
   const o = await needOwner();
   const b = body();
   const id = b.id !== undefined && b.id !== null && b.id !== '' ? vInt(b.id, 'id', 1, Number.MAX_SAFE_INTEGER) : null;
-  const old = id ? (await q('SELECT hsn, barcode FROM {products} WHERE id = ?', [id])).row : null;
+  const old = id ? (await q('SELECT hsn, barcode, details, price FROM {products} WHERE id = ?', [id])).row : null;
   const has = k => Object.prototype.hasOwnProperty.call(b, k);
-  const cat = vStr(b.category ?? 'Other', 'Category', 60);
   const d = [
     vStr(b.name ?? '', 'Product name', 120, true),
-    vStr(b.details ?? '', 'Details', 160),
-    falsyStr(cat) ? 'Other' : cat,
-    money((b.price ?? '') === '' || (b.price ?? null) === null ? 0 : vMoney(b.price, 'Price')),   // price is typed on every bill now (optional here)
+    has('details') || !old ? vStr(b.details ?? '', 'Details', 160) : String(old.details ?? ''),   // the edit form sends no details: keep them
+    (cat => (falsyStr(cat) ? 'Other' : cat))(vStr(b.category ?? 'Other', 'Category', 60)),   // validated after name/details, like the PHP array
+    has('price') || !old ? money((b.price ?? '') === '' || (b.price ?? null) === null ? 0 : vMoney(b.price, 'Price')) : Number(old.price ?? 0).toFixed(2),   // price is typed on every bill now (optional here; kept on edit)
     has('hsn') ? vHsn(b.hsn) : String(old?.hsn ?? ''),          // hidden in the app: kept as it is
     has('barcode') ? vBarcode(b.barcode) : (old?.barcode ?? null),
   ];
@@ -112,7 +111,8 @@ export async function rProductsDelete() {
  * and returns its bytes (a Buffer) for savePhoto(). Same messages as before.
  */
 export function uploaded(f) {
-  if (!f || typeof f !== 'object' || f.error || f.truncated) fail('Upload failed. Please try again.');
+  if (f && (f.error === 'too_big' || f.truncated)) fail('Photo is larger than 5 MB.');   // cut off by the upload limit (8 MB): PHP saw the size here
+  if (!f || typeof f !== 'object' || f.error) fail('Upload failed. Please try again.');
   if (Number(f.size ?? f.data?.length ?? 0) > PHOTO_MAX_BYTES) fail('Photo is larger than 5 MB.');
   if (!Buffer.isBuffer(f.data)) fail('Upload failed.');
   return f.data;
@@ -384,7 +384,8 @@ export function readXlsxFile(buf) {
 export async function rProductsImport() {
   const o = await needOwner();
   const f = files('file')[0];
-  if (!f || f.error || f.truncated || !Buffer.isBuffer(f.data)) fail('Choose the filled sheet first.');
+  if (f && (f.error === 'too_big' || f.truncated)) fail('The sheet is larger than 3 MB.');   // cut off by the upload limit (8 MB)
+  if (!f || f.error || !Buffer.isBuffer(f.data)) fail('Choose the filled sheet first.');
   if (Number(f.size ?? f.data.length) > IMPORT_MAX_BYTES) fail('The sheet is larger than 3 MB.');
   const base = basename(String(f.name ?? ''));
   const dot = base.lastIndexOf('.');

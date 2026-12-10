@@ -22,15 +22,21 @@ interface ModalProps {
 /** Centered dialog on desktop, bottom sheet on phones. Escape + backdrop close it. */
 export function Modal({ title, subtitle, headerExtra, onClose, footer, size = 'md', children, locked, bodyClassName }: ModalProps) {
   const panel = useRef<HTMLDivElement>(null);
+  // Latest close handler / lock in refs, so the mount effect below runs once. Callers pass a new
+  // `onClose` arrow on every render; re-running the effect on each keystroke used to pull focus
+  // back to the first (autofocus) field.
+  const closeRef = useRef(onClose);
+  const lockedRef = useRef(locked);
+  useEffect(() => { closeRef.current = onClose; lockedRef.current = locked; });
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !locked) { e.stopPropagation(); onClose(); } };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !lockedRef.current) { e.stopPropagation(); closeRef.current(); } };
     document.addEventListener('keydown', onKey);
     const t = setTimeout(() => {
       if (!panel.current?.contains(document.activeElement)) panel.current?.querySelector<HTMLElement>('[data-autofocus]')?.focus();
     }, 40);
     return () => { document.removeEventListener('keydown', onKey); clearTimeout(t); prev?.focus?.(); };
-  }, [onClose, locked]);
+  }, []);
 
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/45 backdrop-blur-[2px] md:items-center md:p-6 animate-[fade_.15s_ease-out]"

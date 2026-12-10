@@ -1,31 +1,12 @@
 {
-  "_readme": "SHM Billing server config. Save as shm-config.json in the folder ABOVE the app (or in the app folder; it is gitignored) and fill in every PUT-… value. Instead of this file you can set environment variables with the same names in upper case and SHM_ in front: SHM_DB_HOST, SHM_DB_NAME, SHM_DB_USER, SHM_DB_PASS, SHM_SITE_URL, SHM_KEY_SECRET, SHM_TG_ADMIN_CHATS=[123] … A value that still says PUT- counts as empty. Locally set https_only to false.",
-
+  "_readme": "SABSN Billing server config. Save as shm-config.json in the folder ABOVE the app (or in the app folder; it is gitignored) and fill in every PUT-… value. Instead of this file you can set environment variables with the same names in upper case and SHM_ in front: SHM_DB_HOST, SHM_DB_NAME, SHM_DB_USER, SHM_DB_PASS … A value that still says PUT- counts as empty. On this computer `npm run setup` writes it for you (https_only false).",
   "db_host": "localhost",
   "db_port": 3306,
   "db_name": "sabsn_billing",
   "db_user": "PUT-THE-DATABASE-USER",
   "db_pass": "PUT-THE-DATABASE-PASSWORD-HERE",
-
-  "site_url": "https://billing.yourdomain.com/",
   "https_only": true,
-  "key_secret": "PUT-A-LONG-RANDOM-SECRET-HERE",
-  "log_dir": "shm-logs",
-  "data_dir": "shm-data",
   "trust_proxy_header": "",
-
-  "tg_dry": false,
-  "tg_token": "PUT-THE-BOT-TOKEN-FROM-BOTFATHER",
-  "tg_secret": "PUT-A-RANDOM-WEBHOOK-SECRET",
-  "tg_admin_chats": [688777422],
-
-  "rzp_key_id": "rzp_live_PUT-KEY-ID",
-  "rzp_key_secret": "PUT-KEY-SECRET",
-  "rzp_webhook_secret": "PUT-THE-WEBHOOK-SECRET",
-
-  "seller_name": "SHM Technologies",
-  "seller_address": "PUT-YOUR-FULL-ADDRESS",
-  "seller_email": "PUT-YOUR-EMAIL",
-  "seller_gstin": "",
-  "support_phone": "PUT-YOUR-MOBILE"
+  "log_dir": "shm-logs",
+  "data_dir": "shm-data"
 }

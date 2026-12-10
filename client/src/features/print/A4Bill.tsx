@@ -1,13 +1,14 @@
 import type { Bill, Settings } from '@/types/api';
 import { billTitle, gstRows, gstScheme, isTaxBill } from '@/lib/gst';
-import { billNo, billPaidBy, isCustomBill, payLabel } from '@/lib/bill';
+import { billNo, billPaidBy, hasBalance, payLabel } from '@/lib/bill';
 import { dmy, pct, rs2 } from '@/lib/format';
 import { amountInWords } from '@/lib/words';
-import { LETTERHEAD } from '@/lib/logo';
+import { BRAND, LETTERHEAD } from '@/lib/logo';
 
 /**
  * A4 bill (Bill / Bill of Supply / Tax Invoice) printed on the nursery's letterhead (public/letterhead.jpg).
- * The letterhead already shows the shop name, GSTIN, address and phones, so the bill starts below it.
+ * The letterhead already shows the shop name, GSTIN and phones, so the bill starts below it. Its printed address
+ * is covered by the shop's CURRENT address from Settings (the nursery moved after the letterhead was made).
  * The outer table's empty header/footer rows repeat on every printed page, so long bills never run over
  * the letterhead's top or its green wave at the bottom (the image itself repeats on every page in print).
  */
@@ -16,11 +17,12 @@ export function A4Bill({ bill: b, settings: s }: { bill: Bill; settings: Setting
   const scheme = gstScheme(s);
   const tax = isTaxBill(b);
   const showHsn = (b.items || []).some(l => String(l.hsn || '').trim());
-  const custom = isCustomBill(b);
+  const custom = hasBalance(b);
   return (
     <div className={`a4 lh ${b.status === 'cancelled' ? 'cancelled' : ''}`}>
       <img className="lhimg" src={LETTERHEAD} alt="" />
       <div className="lhdate">{dmy(b.date)}</div>
+      {s.address ? <div className="lhaddr"><div>Address: {s.address}</div><div>Email: {BRAND.email}</div></div> : null}
       <table className="lhw">
         <thead><tr><td><div className="lhtop" /></td></tr></thead>
         <tfoot><tr><td><div className="lhbot" /></td></tr></tfoot>

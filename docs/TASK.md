@@ -1,4 +1,4 @@
-# SHM Billing v2.1 — TASK tracker (started 2026-11-07)
+# SABSN Billing v2.1 — TASK tracker (started 2026-11-07)
 
 One APK + one server for every shop (SaaS). Admin (Telegram bot) only creates the shop + license key.
 The owner sets up their own login; employees use the same key + same login. Everything follows the shop's own details.
@@ -66,7 +66,7 @@ The owner sets up their own login; employees use the same key + same login. Ever
 - AutoPay = Razorpay Subscriptions: My Plan → Turn on AutoPay → approve once (UPI AutoPay / card) → plan price taken every month from the day the paid month ends.
   Razorpay first takes ~₹5 to check the mandate (shown in the card). Webhook subscription.* → month added, failed → alert + "pay now" banner,
   admin plan change → old AutoPay stopped, owner asked to approve the new amount. Bot shows 🔁 AutoPay per shop + count in Payments + Excel column.
-- Razorpay plan "SHM Billing Standard ₹499" exists (kv rzp_plan_standard_499); Pro / Advanced plans are made on first use.
+- Razorpay plan "SABSN Billing Standard ₹499" exists (kv rzp_plan_standard_499); Pro / Advanced plans are made on first use.
 - Tests: 10 suites, 697 checks (license_test 126, fresh_shop_test 38 incl. GSTIN + GST % changes on the very next bill, old bills unchanged).
 - Live: real AutoPay window opened on the test site (₹5 mandate check), test subscription cancelled, temp shop removed.
 - WAITING (admin): tick webhook events subscription.authenticated, subscription.activated, subscription.charged, subscription.pending,
@@ -205,5 +205,5 @@ Smart idea behind each fix in brackets.
 ## Step 16 — Play Store bundle v2.6  [x] BUILT 2026-11-22
 - [x] targetSdk/compileSdk 35 → 36 (Play requirement), versionCode 9, versionName 1.0.0 (was 2.6, changed for Play). Signed with the same release key (SHA-256 A7:F4:15:9E…). Files: SHM-Billing-1.0.0.aab + -mapping.txt (+ Desktop copies), SHM-Billing-1.0.0.apk (upload to Play for crash reports). Smoke test on Android 15 emulator: installs, opens the license screen, no crash. No code changes besides the version/target
 - [x] Play review shop on live: #11 "Play Review Shop", Advanced paid till 2027-11-22, key AG3Z-4C2D-WGAJ, login 9000012345 / PlayReview@2026, 3 sample products. Only for Google reviewers; delete after approval if wanted
-- [x] 2026-11-23 Play Store assets: Desktop/SHM Billing Play Store Assets (icon-512, feature-graphic-1024x500, screenshot-1..8 1080x1920, store-listing-text.txt). Made from LOCAL demo shop #301 'Sri Lakshmi Furniture' (key FL3G-UEXZ-WC3N, 9876543210 / Demo@12345); scripts .dev/play_demo_shop.py, play_raw_shots.py, play_assets.py
-- [x] 2026-11-23: phone app name → "SHM Bill : SABSN" (strings.xml app_name); AAB rebuilt same version 1.0.0 / code 9, copied to Desktop + Desktop/SHM Billing Play Store Assets (with new mapping.txt)
+- [x] 2026-11-23 Play Store assets: Desktop/SABSN Billing Play Store Assets (icon-512, feature-graphic-1024x500, screenshot-1..8 1080x1920, store-listing-text.txt). Made from LOCAL demo shop #301 'Sri Lakshmi Furniture' (key FL3G-UEXZ-WC3N, 9876543210 / Demo@12345); scripts .dev/play_demo_shop.py, play_raw_shots.py, play_assets.py
+- [x] 2026-11-23: phone app name → "SHM Bill : SABSN" (strings.xml app_name); AAB rebuilt same version 1.0.0 / code 9, copied to Desktop + Desktop/SABSN Billing Play Store Assets (with new mapping.txt)

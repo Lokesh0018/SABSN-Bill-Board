@@ -1,5 +1,5 @@
 /**
- * SHM Billing — shared core (the Node.js version of the old bootstrap.php): config, database, request context,
+ * SABSN Billing — shared core (the Node.js version of the old bootstrap.php): config, database, request context,
  * JSON replies, session, login helpers, CSRF, input validation, audit log, CSV, dates.
  *
  * How a request works: index.js creates a context (AsyncLocalStorage), so every helper here — q(), body(), out(),
@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import mysql from 'mysql2/promise';
 import bcrypt from 'bcryptjs';
-import { currentDevice } from './modules/license.js';
+import { currentDevice } from './modules/devices.js';
 
 process.env.TZ = 'Asia/Kolkata';
 
@@ -99,7 +99,7 @@ export function ctx() {
 export function newContext(extra = {}) {
   return { method: 'GET', query: {}, reqHeaders: {}, ip: '127.0.0.1', cookies: {}, setCookies: [], headers: {},
     json: {}, form: {}, files: {}, raw: Buffer.alloc(0), session: null, sid: null, sidNew: false, sessionStart: '',
-    conn: null, inTx: false, shopId: null, cache: new Map(), after: [], ...extra };
+    conn: null, inTx: false, cache: new Map(), after: [], ...extra };
 }
 /** Runs fn inside a context with its own database connection (used by index.js, cron, migrations, scripts). */
 export async function withContext(c, fn) {
@@ -186,21 +186,16 @@ async function releaseConn(c) {
   c.inTx = false;
 }
 
-/* one shop per request: every shop has its own tables (s1_bills, s2_bills, …). Queries name shop tables as {bills};
-   q() fills in the current shop's prefix. With no shop chosen a shop query throws, so one shop can never read another's rows. */
-export const SHOP_TABLES = ['settings', 'users', 'login_attempts', 'products', 'customers', 'bills', 'bill_items', 'purchases', 'gst_filings', 'dues_payments', 'audit_log'];
-export function shopUse(id) { ctx().shopId = id ? Number(id) : null; ctx().cache.clear(); }
-export const shopId = () => ctx().shopId;
-export function shopPrefix(id = undefined) {
-  const n = Number(id ?? shopId());
-  if (!n || n < 1) throw new Error('No shop chosen for a shop query');
-  return `s${n}_`;
-}
+/* One shop (SABSN), one set of tables. Queries may still name tables as {bills}: q() checks the name is a known table,
+   which catches typos early. shopId() is always 1 (used in folder names such as uploads/products/s1/). */
+export const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'products', 'customers', 'bills', 'bill_items', 'purchases', 'gst_filings', 'dues_payments', 'audit_log'];
+export const SHOP_ID = 1;
+export const shopId = () => SHOP_ID;
 export function shopSql(sql) {
   if (!sql.includes('{')) return sql;
   return sql.replace(/\{([a-z_]+)\}/g, (_, t) => {
-    if (!SHOP_TABLES.includes(t)) throw new Error(`Unknown table {${t}}`);
-    return '`' + shopPrefix() + t + '`';
+    if (!TABLES.includes(t)) throw new Error(`Unknown table {${t}}`);
+    return '`' + t + '`';
   });
 }
 
@@ -224,7 +219,11 @@ export async function q(sql, args = []) {
   const [rows] = await cn.query(shopSql(sql), args.map(a => (a === undefined ? null : typeof a === 'bigint' ? String(a) : a)));
   return new Result(rows);
 }
-export async function begin() { await q('START TRANSACTION'); ctx().inTx = true; }
+/** Like PDO: starting a transaction while one is open is a bug (MySQL would silently COMMIT the open one). */
+export async function begin() {
+  if (ctx().inTx) throw new Error('A transaction is already open');
+  await q('START TRANSACTION'); ctx().inTx = true;
+}
 export async function commit() { await q('COMMIT'); ctx().inTx = false; }
 export async function rollback() { if (ctx().inTx) { await q('ROLLBACK'); ctx().inTx = false; } }
 
@@ -302,7 +301,7 @@ export async function me() {
     const ss = session();
     if (!ss.uid) return null;
     const dev = await currentDevice();
-    if (Number(ss.shop || 0) !== Number(shopId()) || Number(ss.dev || 0) !== Number(dev ? dev.id : -1)) {   // a login belongs to one shop and one device
+    if (Number(ss.dev || 0) !== Number(dev ? dev.id : -1)) {   // a login belongs to one device
       sessionSet({ csrf: ss.csrf || randomHex(32) }); return null;
     }
     const row = (await q('SELECT id, name, role, login_ver FROM {users} WHERE id = ? AND active = 1 AND role = "owner"', [Number(ss.uid)])).row;
@@ -315,23 +314,23 @@ export const loginCookie = () => (isHttps() ? '__Host-shm_login' : 'shm_login');
 /** After login: a random token saved (hashed) on this phone's device row + an httponly cookie for 400 days. */
 export async function rememberSet(dev, uid, ver) {
   const t = randomHex(32);
-  await q('UPDATE shop_devices SET login_hash = ?, login_uid = ?, login_ver = ? WHERE id = ?', [sha256(t), uid, ver, dev]);
+  await q('UPDATE devices SET login_hash = ?, login_uid = ?, login_ver = ? WHERE id = ?', [sha256(t), uid, ver, dev]);
   setCookie(loginCookie(), t, { expires: now() + 400 * 86400 });
 }
 export async function rememberClear(dev) {
-  if (dev) await q('UPDATE shop_devices SET login_hash = NULL, login_uid = NULL, login_ver = NULL WHERE id = ?', [dev]);
+  if (dev) await q('UPDATE devices SET login_hash = NULL, login_uid = NULL, login_ver = NULL WHERE id = ?', [dev]);
   setCookie(loginCookie(), '', { expires: now() - 3600 });
 }
 /** The token only works on the same phone (device not removed), for the same shop, and only while the password is unchanged. */
 async function rememberLogin() {
   const t = String(getCookie(loginCookie()) || '');
-  if (!/^[a-f0-9]{64}$/.test(t) || !shopId()) return;
+  if (!/^[a-f0-9]{64}$/.test(t)) return;
   const d = await currentDevice(); if (!d) return;
-  const r = (await q('SELECT login_uid, login_ver FROM shop_devices WHERE id = ? AND revoked = 0 AND shop_id = ? AND login_hash = ?', [d.id, shopId(), sha256(t)])).row;
+  const r = (await q('SELECT login_uid, login_ver FROM devices WHERE id = ? AND revoked = 0 AND login_hash = ?', [d.id, sha256(t)])).row;
   if (!r || !r.login_uid) return;
   const csrf = session().csrf || randomHex(32);
   await sessionRegenerate();
-  sessionSet({ uid: Number(r.login_uid), dev: Number(d.id), shop: Number(shopId()), ver: Number(r.login_ver), last: now(), born: now(), csrf });
+  sessionSet({ uid: Number(r.login_uid), dev: Number(d.id), ver: Number(r.login_ver), last: now(), born: now(), csrf });
 }
 /** Wrong password inside a logged-in session (cancel bill, change password): 5 in 15 minutes ends the session. */
 export async function pinGuardFail(why) {

@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Camera } from 'lucide-react';
 import { apiPost, apiUpload, apiUrl } from '@/api/client';
 import { Button, Field, FormError, Modal, Segmented, Spacer, confirmAction } from '@/components/ui';
 import { closeDialog } from '@/stores/dialogs';
+import { shrinkPhoto } from '@/lib/image';
 import { rs2, today, toNum } from '@/lib/format';
 import { errorText, toast } from '@/lib/notify';
 import type { Purchase } from '../types';
@@ -21,6 +22,7 @@ export function PurchaseFormDialog({ purchase: p }: { purchase: Purchase | null 
   const [preview, setPreview] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
+  const savedId = useRef<number | null>(p?.id ?? null);   // a new purchase saved before its photo failed: Save again updates it (no duplicate)
   useEffect(() => () => { if (preview.startsWith('blob:')) URL.revokeObjectURL(preview); }, [preview]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF(x => ({ ...x, [k]: e.target.value }));
   const total = toNum(f.taxable) + (type === 'local' ? toNum(f.cgst) + toNum(f.sgst) : toNum(f.igst));
@@ -29,10 +31,14 @@ export function PurchaseFormDialog({ purchase: p }: { purchase: Purchase | null 
     setBusy(true); setErr('');
     try {
       const saved = await apiPost<{ id: number }>('purchases/save', {
-        id: p?.id ?? null, date: f.date, inv_no: f.inv_no, supplier: f.supplier, gstin: f.gstin.trim(), taxable: f.taxable,
+        id: savedId.current, date: f.date, inv_no: f.inv_no, supplier: f.supplier, gstin: f.gstin.trim(), taxable: f.taxable,
         cgst: type === 'local' ? f.cgst : '', sgst: type === 'local' ? f.sgst : '', igst: type === 'inter' ? f.igst : '', rcm: f.rcm, note: f.note,
       });
-      if (photo) { const fd = new FormData(); fd.append('id', String(saved.id)); fd.append('file', photo); await apiUpload('purchases/photo', fd); }
+      savedId.current = saved.id;
+      if (photo) {   // camera photos are often over the server's 5 MB (or HEIC): send a 1600 px JPEG
+        const fd = new FormData(); fd.append('id', String(saved.id)); fd.append('file', (await shrinkPhoto(photo, 1600)) || photo, 'bill.jpg');
+        await apiUpload('purchases/photo', fd);
+      }
       closeDialog(); toast.success(p ? 'Purchase updated' : 'Purchase saved'); refreshGst();
     } catch (e) { setErr(errorText(e)); setBusy(false); }
   };

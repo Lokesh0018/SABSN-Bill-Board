@@ -6,7 +6,6 @@ import {
 } from '../core.js';
 import { deviceLabel, passwordOk, trustedDeviceId } from './auth.js';
 import { gstPeriodLocked } from './gst.js';
-import { hasFeature } from './license.js';
 import { dateRange } from './settings.js';
 
 export const MAX_LINES = 200;
@@ -71,7 +70,7 @@ export async function billFull(id) {
       igst: Number(b.igst), tax: phpRound(Number(b.cgst) + Number(b.sgst) + Number(b.igst), 2), round_off: Number(b.round_off) },
     items_count: int(b.items_count), paid_by: b.paid_by,
     kind: str(b.kind ?? 'normal'), advance: Number(b.advance ?? 0), advance_by: str(b.advance_by ?? ''),
-    balance: (b.kind ?? '') === 'custom' ? phpRound(Number(b.total) - Number(b.advance), 2) : 0.0,
+    balance: (b.kind ?? '') === 'custom' && b.paid_by === 'Later' ? phpRound(Number(b.total) - Number(b.advance), 2) : 0.0,
     status: b.status, cancel_reason: b.cancel_reason, cancelled_at: b.cancelled_at, created_by: truthy(by) ? by : '', device: str(b.device_name ?? ''),
     items: items.map(i => ({ name: i.name, details: i.details, hsn: i.hsn, qty: int(i.qty),
       rate: Number(i.rate), amount: Number(i.amount), taxable: Number(i.taxable), tax: Number(i.tax) })),
@@ -80,7 +79,7 @@ export async function billFull(id) {
 
 /** The bill's GST mode from the settings row (read inside the bill's transaction). */
 async function gstModeOf(set, grate) {
-  return (int(set.bill_gst_on) === 1 && grate > 0 && await hasFeature('gst_bills') && str(set.gstin) !== '' && set.gst_scheme === 'regular') ? str(set.bill_gst_mode) : 'none';
+  return (int(set.bill_gst_on) === 1 && grate > 0 && str(set.gstin) !== '' && set.gst_scheme === 'regular') ? str(set.bill_gst_mode) : 'none';
 }
 
 export async function rBillsCreate() {
@@ -172,7 +171,8 @@ export async function rBillsCreate() {
 
 /**
  * Custom Bill: products typed by hand (not from Products), a date (today or earlier), an advance paid now.
- * Saved as a normal bill (same numbering, GST setting, reports) with kind = custom; the balance (total - advance) is owed like Pay later.
+ * Saved as a normal bill (same numbering, GST setting, reports) with kind = custom.
+ * paid_by: Cash / UPI = paid in full now; Later (default) = the balance (total - advance) is owed like Pay later.
  */
 export async function rBillsCustom() {
   const u = await needAuth();
@@ -205,8 +205,10 @@ export async function rBillsCustom() {
     if (rate > MAX_RATE) fail('Price: the amount is too large.');
     asked.push([pn, qty, rate]);
   }
-  // advance is optional: empty = ₹0 (the whole total goes to Pay later)
-  const a = b.advance;
+  const paidBy = b.paid_by === undefined || b.paid_by === '' || b.paid_by === null ? 'Later' : b.paid_by;
+  if (!['Cash', 'UPI', 'Later'].includes(paidBy)) fail('Choose how the bill is paid: Cash, UPI or Pay later.');
+  // advance (Pay later only) is optional: empty = ₹0 (the whole total goes to Pay later)
+  const a = paidBy === 'Later' ? b.advance : 0;
   const adv = (a === undefined || a === '' || a === null || (typeof a === 'string' && /^[ \t\n\x0B\f\r]*0+(\.0+)?[ \t\n\x0B\f\r]*$/.test(a)) || a === 0) ? 0 : vMoney(a, 'Advance');
   if (adv < 0) fail('Advance: please type a correct amount.');
   const advBy = adv > 0 ? (b.advance_by ?? '') : '';
@@ -234,9 +236,9 @@ export async function rBillsCustom() {
     const cid = int((await q('SELECT id FROM {customers} WHERE phone = ?', [phone])).col);
     const pieces = asked.reduce((s, x) => s + x[1], 0);
     const r = await q(`INSERT INTO {bills} (bill_no, sl_no, bill_date, bill_time, customer_id, customer_name, customer_phone, customer_gstin, total, gst_mode, gst_rate, taxable, cgst, sgst, igst, round_off, items_count, paid_by, kind, advance, advance_by, created_by, device_name, client_ref)
-           VALUES (?, ?, ?, CURTIME(), ?, ?, ?, "", ?, ?, ?, ?, ?, ?, ?, ?, ?, "Later", "custom", ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, CURTIME(), ?, ?, ?, "", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "custom", ?, ?, ?, ?, ?)`,
       [no, sl, dt, cid, name, phone, money(total), gmode, gmode === 'none' ? '0.00' : numberFormat(grate, 2, '.', ''), money(g.taxable),
-        money(g.cgst), money(g.sgst), money(g.igst), money(g.round_off), pieces, money(adv), advBy, int(u.id), mbSubstr(await deviceLabel(await trustedDeviceId()), 0, 100), ref]);
+        money(g.cgst), money(g.sgst), money(g.igst), money(g.round_off), pieces, paidBy, money(adv), advBy, int(u.id), mbSubstr(await deviceLabel(await trustedDeviceId()), 0, 100), ref]);
     bid = int(r.insertId);
     for (let k = 0; k < asked.length; k++) {
       const [pn, qty, rate] = asked[k];
@@ -250,7 +252,7 @@ export async function rBillsCustom() {
     if (e?.errno === 1062 && (rid = (await q('SELECT id FROM {bills} WHERE client_ref = ?', [ref])).col)) out({ bill: await billFull(int(rid)), repeat: true });
     throw e;
   }
-  await audit(int(u.id), 'bill_custom', `No.${no} ₹` + money(total) + ' advance ₹' + money(adv) + (truthy(advBy) ? ` ${advBy}` : '') + (dt !== date('Y-m-d') ? ` date ${dt}` : ''));
+  await audit(int(u.id), 'bill_custom', `No.${no} ₹` + money(total) + (paidBy !== 'Later' ? ` paid ${paidBy}` : '') + ' advance ₹' + money(adv) + (truthy(advBy) ? ` ${advBy}` : '') + (dt !== date('Y-m-d') ? ` date ${dt}` : ''));
   out({ bill: await billFull(bid) });
 }
 
@@ -318,7 +320,7 @@ export async function rBillsCancel() {
   const id = vInt(b.id ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
   const reason = vStr(b.reason ?? '', 'Reason', 160);
   if (mbLen(reason) < 3) fail('Please write the reason (at least 3 letters).');
-  const row = (await q('SELECT id, pin_hash FROM {users} WHERE id = ?', [int(o.id)])).row ?? null;
+  const row = (await q('SELECT id, password_hash FROM {users} WHERE id = ?', [int(o.id)])).row ?? null;
   if (typeof b.password !== 'string' || !(await passwordOk(row, b.password))) { await audit(int(o.id), 'cancel_pass_fail', `#${id}`); await pinGuardFail('cancel bill'); }
   const bd = (await q('SELECT bill_date FROM {bills} WHERE id = ?', [id])).col;
   if (truthy(bd)) { const why = await gstPeriodLocked(str(bd)); if (why) fail(why, 409); }
@@ -338,7 +340,7 @@ export async function rBillsExport() {
   for (const r of list) {
     rows.push([(r.sl_no ?? '') !== '' ? r.sl_no : r.bill_no, date('d-m-Y', strtotime(r.bill_date)), str(r.bill_time).slice(0, 5), r.customer_name, r.customer_phone, r.customer_gstin,
       r.items, r.items_count,
-      (r.kind ?? '') === 'custom' ? 'Custom · advance ' + dec2(r.advance) + (truthy(r.advance_by) ? ' ' + r.advance_by : '') + ' · balance ' + money(toPaise(r.total) - toPaise(r.advance)) : (r.paid_by === 'Later' ? 'Pay later' : r.paid_by),
+      (r.kind ?? '') === 'custom' && r.paid_by === 'Later' ? 'Pay later · advance ' + dec2(r.advance) + (truthy(r.advance_by) ? ' ' + r.advance_by : '') + ' · balance ' + money(toPaise(r.total) - toPaise(r.advance)) : (r.paid_by === 'Later' ? 'Pay later' : r.paid_by),
       dec2(r.taxable), r.gst_mode === 'none' ? 'No GST' : Number(r.gst_rate) + '%' + (r.gst_mode === 'incl' ? ' (in price)' : ''),
       dec2(r.cgst), dec2(r.sgst), dec2(r.igst), money(toPaise(r.cgst) + toPaise(r.sgst) + toPaise(r.igst)), dec2(r.round_off), dec2(r.total),
       r.status === 'ok' ? 'OK' : 'Cancelled', r.cancel_reason ?? '']);
@@ -404,10 +406,10 @@ export async function rDuesCustomer() {
   const id = vInt(qs('id') ?? null, 'Customer', 1, Number.MAX_SAFE_INTEGER);
   const c = (await q('SELECT id, name, phone FROM {customers} WHERE id = ?', [id])).row;
   if (!c) fail('Customer not found.', 404);
-  const bills = (await q("SELECT id, bill_no, bill_date, total, advance, kind, status, items_count FROM {bills} WHERE customer_id = ? AND paid_by = 'Later' ORDER BY bill_date DESC, bill_no DESC LIMIT 200", [id])).rows;
+  const bills = (await q("SELECT id, bill_no, sl_no, bill_date, total, advance, kind, status, items_count FROM {bills} WHERE customer_id = ? AND paid_by = 'Later' ORDER BY bill_date DESC, bill_no DESC LIMIT 200", [id])).rows;
   const pays = (await q('SELECT amount, method, paid_at, note FROM {dues_payments} WHERE customer_id = ? ORDER BY paid_at DESC, id DESC LIMIT 200', [id])).rows;
   out({ customer: { id: int(c.id), name: c.name, phone: str(c.phone), due: ((await duesByCustomer([id]))[id] ?? 0) / 100 },
-    bills: bills.map(x => ({ id: int(x.id), bill_no: int(x.bill_no), date: x.bill_date, total: Number(x.total), advance: Number(x.advance), kind: str(x.kind), status: x.status, pieces: int(x.items_count) })),
+    bills: bills.map(x => ({ id: int(x.id), bill_no: int(x.bill_no), sl_no: str(x.sl_no), date: x.bill_date, total: Number(x.total), advance: Number(x.advance), kind: str(x.kind), status: x.status, pieces: int(x.items_count) })),
     payments: pays.map(p => ({ amount: Number(p.amount), method: p.method, at: str(p.paid_at), note: str(p.note) })) });
 }
 /** "Received money": full or part of what the customer owes, by Cash or UPI. */

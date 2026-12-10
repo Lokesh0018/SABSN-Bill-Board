@@ -32,33 +32,12 @@ export interface Settings {
   [key: string]: unknown;
 }
 
-export type LicenseState = 'new' | 'active' | 'grace' | 'readonly' | 'blocked';
-export type AutopayStatus = 'off' | 'on' | 'failed' | 'changed';
-
-export interface License {
-  state: LicenseState;
-  shop: string;
-  plan: string;
-  plan_name: string;
-  price: number | string;
-  valid_till: string;
-  readonly_from: string;
-  days_left: number;
-  features: string[];
-  online_pay: boolean;
-  support_phone?: string;
-  gst_rate?: number;
-  autopay?: { status: AutopayStatus; next_date?: string };
-  seller?: { name: string; address?: string; email?: string; gstin?: string };
-}
-
 export interface AuthPayload {
   csrf: string;
   user?: User | null;
   settings?: Settings;
-  license?: License | false;
+  /** true only on a fresh install (no owner login yet) */
   setup?: boolean;
-  login_reset?: boolean;
 }
 
 export interface Product {
@@ -150,7 +129,6 @@ export interface CustomerHit {
 export interface Badges {
   dues: number;
   gst: number;
-  plan: number;
   phones: number;
 }
 
@@ -171,37 +149,4 @@ export interface DueCustomerResponse {
   customer: { id: number; name: string; phone: string; due: number };
   bills: { id: number; bill_no: number; sl_no?: string; date: string; total: number; advance: number; kind: string; status: string }[];
   payments: { at: string; method: string; note?: string; amount: number }[];
-}
-
-export interface Plan {
-  id: string;
-  name: string;
-  tag: string;
-  price: number;
-  gst: number;
-  gst_rate?: number;
-  total: number;
-  popular?: boolean;
-  features: string[];
-}
-
-export interface PlanPayment {
-  id: number;
-  paid_at: string;
-  receipt: string;
-  method: string;
-  plan: string;
-  from: string;
-  to: string;
-  amount: number;
-  gst?: number | string;
-  ref?: string;
-}
-
-export interface PlanResponse {
-  license: License;
-  plans: Plan[];
-  features: { id: string; label: string }[];
-  payments: PlanPayment[];
-  requested?: string;
 }

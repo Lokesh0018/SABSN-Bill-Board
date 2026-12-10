@@ -2,18 +2,14 @@
  * Thin fetch wrapper for the Node.js API (api/<route>, e.g. api/bills/get?id=7).
  * - same-origin session cookie + X-CSRF-Token on every write
  * - retries a write once when the CSRF token went stale
- * - licence / session answers (401, 403 + code) are routed to the app through `apiEvents`
+ * - session answers (401) are routed to the app through `apiEvents`
  */
 
 const BASE = import.meta.env.BASE_URL || '/';
 
-export type LicenseCode = 'license' | 'blocked' | 'newshop' | 'readonly' | 'feature';
-
 export interface ApiEvents {
   /** session ended (logged out elsewhere, password changed …) */
   onUnauthorized?: (message: string) => void;
-  /** a licence answer: no key on this device, shop paused, plan ended, feature not in the plan */
-  onLicense?: (code: LicenseCode, data: { error: string; feature?: string }) => void;
   /** any successful write (used to refresh menu badges) */
   onMutated?: (route: string) => void;
 }
@@ -48,8 +44,6 @@ export function apiUrl(route: string, params: Params = {}) {
 /** Server paths like "uploads/products/s1/abc.jpg" → URL that works on every route */
 export const assetUrl = (path: string | null | undefined) => (path ? `${BASE}${path.replace(/^\//, '')}` : '');
 
-export const legalUrl = (hash = '') => `${BASE}api/legal.php${hash ? '#' + hash : ''}`;
-
 interface Options {
   method?: 'GET' | 'POST';
   body?: unknown;
@@ -71,7 +65,7 @@ export async function api<T = Record<string, unknown>>(route: string, opts: Opti
   } catch {
     throw new ApiError('No internet connection. Please try again.', 0, 'offline');
   }
-  let data: { error?: string; code?: string; feature?: string; csrf?: string } & Record<string, unknown> = {};
+  let data: { error?: string; code?: string; csrf?: string } & Record<string, unknown> = {};
   try { data = await res.json(); } catch { /* not JSON */ }
 
   // A write that was still running when the session rotated can hand out a new token: fetch it and try once more.
@@ -86,14 +80,6 @@ export async function api<T = Record<string, unknown>>(route: string, opts: Opti
     const msg = data.error || 'Please log in again.';
     apiEvents.onUnauthorized?.(msg);
     throw new ApiError(msg, 401, 'auth', true);
-  }
-
-  if (res.status === 403 && data.code && route !== 'license/activate') {
-    const code = data.code as LicenseCode;
-    if (['license', 'blocked', 'newshop', 'readonly', 'feature'].includes(code)) {
-      apiEvents.onLicense?.(code, { error: data.error || '', feature: data.feature });
-      throw new ApiError(data.error || 'Not available on this plan.', 403, code, true);
-    }
   }
 
   if (!res.ok) throw new ApiError(data.error || 'Something went wrong. Please try again.', res.status, data.code);

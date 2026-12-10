@@ -13,6 +13,7 @@ import { cn } from '@/lib/cn';
 import { MONTHS, WEEKDAYS, niceDate, plural, prettyPhone, rs, today } from '@/lib/format';
 import { ColumnChart, PAY_COLORS, SegmentedBar, SeriesTable, ViewToggle } from '@/features/reports/charts';
 import { BillPill, openBill } from '@/features/bills/BillsPage';
+import { PrintBillButton } from '@/features/print/PrintBillButton';
 import type { PayMode } from '@/types/api';
 
 interface DayTotals { bills: number; total: number; pcs: number; cash: number; upi: number; later: number }
@@ -217,9 +218,9 @@ export function DashboardPage() {
               {d.recent.length ? (
                 <ul className="divide-y divide-line-soft border-t border-line-soft">
                   {d.recent.map(b => (
-                    <li key={b.id}>
+                    <li key={b.id} className="flex items-center gap-1 pr-4 transition-colors duration-150 hover:bg-soft">
                       <button type="button" onClick={() => openBill(b.id)} aria-label={`Open bill ${billNo(b)}, ${b.customer || 'walk-in'}, ${rs(b.total)}`}
-                        className="flex w-full cursor-pointer items-center gap-3 px-5 py-3 text-left transition-colors duration-150 hover:bg-soft">
+                        className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3 pl-5 pr-2 text-left">
                         <span title={`Sl. No. ${billNo(b)}`} className="block h-10 min-w-10 max-w-[96px] shrink-0 truncate rounded-xl bg-brand-50 px-2 text-center text-[12px] leading-10 font-extrabold text-brand-700 tnum">#{billNo(b)}</span>
                         <span className="min-w-0 flex-1">
                           <b className={cn('block truncate text-[14px]', b.status === 'cancelled' && 'text-ink-3 line-through')}>{b.customer || 'Walk-in customer'}</b>
@@ -230,6 +231,7 @@ export function DashboardPage() {
                           <BillPill b={b} />
                         </span>
                       </button>
+                      <PrintBillButton id={b.id} label={billNo(b)} />
                     </li>
                   ))}
                 </ul>

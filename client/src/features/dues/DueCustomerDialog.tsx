@@ -57,7 +57,7 @@ export function DueCustomerDialog({ id, shop }: { id: number; shop?: string }) {
             <div className="divide-y divide-line-soft rounded-xl border border-line">
               {open.length ? open.map(b => (
                 <button key={b.id} onClick={() => openBill(b.id)} className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-[13px] hover:bg-soft">
-                  <span className="flex-1">Sl. No. {billNo(b)} · {dmy(b.date)}{b.kind === 'custom' && <><span className="text-ink-3"> · Custom</span><br /><small className="text-ink-3">Total {rs(b.total)} · advance {rs(b.advance)}</small></>}</span>
+                  <span className="flex-1">Sl. No. {billNo(b)} · {dmy(b.date)}{b.kind === 'custom' && b.advance > 0 && <><br /><small className="text-ink-3">Total {rs(b.total)} · advance {rs(b.advance)}</small></>}</span>
                   <b className="tnum">{rs(b.total - (b.advance || 0))}</b>
                 </button>
               )) : <p className="px-3.5 py-2.5 text-[13px] text-ink-3">No bills</p>}
