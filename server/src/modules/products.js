@@ -12,7 +12,8 @@ import {
 export const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
 export const IMPORT_MAX_BYTES = 3 * 1024 * 1024;
 export const IMPORT_MAX_ROWS = 5000;
-export const DEFAULT_CATS = ['Mattresses', 'Beds & Cots', 'Sofas', 'Dining', 'Wardrobes', 'Chairs', 'Other'];
+/** No built-in category names: the list is only the categories the shop's own products use (the old template had furniture names). */
+export const DEFAULT_CATS = [];
 
 /* ---- small PHP-like helpers (local) ---- */
 /** (int)$v */
@@ -253,8 +254,8 @@ export async function rProductsTemplate() {
   await needOwner();
   sendCsv(await shopFileName() + '-Products-Template.csv', [
     ['Name', 'Category', 'Photo name'],   // just these: no price (typed on every bill), no HSN / barcode
-    ['Kurlon Mattress Queen', 'Mattresses', 'kurlon-queen.jpg'],
-    ['Steel Almirah', 'Wardrobes', 'almirah.jpg'],
+    ['Rose plant (red)', 'Flowering plants', 'rose-red.jpg'],
+    ['Terracotta pot 12 inch', 'Pots & planters', 'pot-12.jpg'],
   ]);
 }
 

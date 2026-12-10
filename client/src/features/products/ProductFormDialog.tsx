@@ -1,20 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Eye, EyeOff, Info, Trash2, TrendingUp } from 'lucide-react';
+import { Camera, Eye, EyeOff, Trash2, TrendingUp } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, apiPost, apiUpload } from '@/api/client';
-import { Button, Field, FormError, IconBadge, Modal, Notice, Pill, Spacer } from '@/components/ui';
+import { Button, Field, FormError, IconBadge, Modal, Pill, Spacer } from '@/components/ui';
 import { closeDialog } from '@/stores/dialogs';
 import { shrinkPhoto } from '@/lib/image';
 import { dmy, plural, rs } from '@/lib/format';
 import { errorText, toast } from '@/lib/notify';
 import type { Product } from '@/types/api';
-import { dropProduct, putProduct, useProducts } from './queries';
+import { dropProduct, putProduct } from './queries';
 import { ProductThumb } from './ProductThumb';
+import { CategoryInput } from './CategoryInput';
 
 interface Sales { month: { qty: number; amount: number }; all: { qty: number; amount: number; bills: number; last?: string } }
 
 export function ProductFormDialog({ product: p }: { product: Product | null }) {
-  const { data } = useProducts();
   const [name, setName] = useState(p?.name || '');
   const [category, setCategory] = useState(p?.category || '');
   const [file, setFile] = useState<File | null>(null);
@@ -104,11 +104,11 @@ export function ProductFormDialog({ product: p }: { product: Product | null }) {
       <Field label="Product name">
         <input className="input" data-autofocus maxLength={120} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Rose plant (red)" />
       </Field>
-      <Field label="Category" hint="Pick one you already use, or type a new one.">
-        <input className="input" list="catlist" maxLength={60} value={category} onChange={e => setCategory(e.target.value)} placeholder="e.g. Flowering plants" />
-        <datalist id="catlist">{(data?.categories || []).map(c => <option key={c} value={c} />)}</datalist>
-      </Field>
-      <Notice tone="neutral" icon={<Info className="size-4 text-ink-3" />}>The price is typed on every bill, so no price is saved here.</Notice>
+      <div>
+        <label htmlFor="product-category" className="label">Category</label>
+        <CategoryInput id="product-category" value={category} onChange={setCategory} />
+        <span className="mt-1 block text-[12px] text-ink-3">Tap to pick a category you already use, or type a new one.</span>
+      </div>
       {p && (
         <section>
           <div className="mb-2 flex items-center gap-2">
