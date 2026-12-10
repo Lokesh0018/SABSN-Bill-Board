@@ -1,14 +1,15 @@
 import { useRef, useState } from 'react';
-import { Banknote, CalendarDays, ChevronDown, Clock4, Hash, Minus, PackagePlus, Phone, Plus, QrCode, ReceiptText, Trash2, UserRound, Wallet } from 'lucide-react';
+import { Banknote, CalendarDays, ChevronDown, Clock4, Hash, Minus, PackagePlus, Plus, QrCode, ReceiptText, Trash2, UserRound, Wallet } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, apiPost } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
 import { Page } from '@/app/layout/AppLayout';
-import { Button, Field, FormError, PageHeader, Segmented } from '@/components/ui';
+import { Button, Field, FormError, PageHeader, PhoneInput, Segmented } from '@/components/ui';
+import { phoneError, splitPhone } from '@/lib/phone';
 import { openDialog } from '@/stores/dialogs';
 import { useSession } from '@/stores/session';
 import { billNo, newRef } from '@/lib/bill';
-import { cleanMoney, cleanPhone, daysAgo, plural, rs, toNum, today } from '@/lib/format';
+import { cleanMoney, daysAgo, plural, rs, toNum, today } from '@/lib/format';
 import { errorText, toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
 import type { Bill } from '@/types/api';
@@ -34,6 +35,7 @@ export function NewBillPage() {
   const blank = { name: '', slNo: null as string | null, phone: '', date: max, advance: '' };
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
   const [f, setF] = useState(blank);
+  const [formKey, setFormKey] = useState(0);   // new bill → phone box back to India
   const next = useQuery({ queryKey: ['bills', 'next-slno'], queryFn: () => apiGet<{ sl_no: string }>('bills/next-slno'), staleTime: 0 });
   const slNo = f.slNo ?? next.data?.sl_no ?? '';
   const [pay, setPay] = useState<Pay>('Cash');
@@ -74,17 +76,17 @@ export function NewBillPage() {
   };
 
   const reset = () => {
-    setRows([emptyRow()]); setF(blank); setPay('Cash'); setBy('Cash'); setErr('');
+    setRows([emptyRow()]); setF(blank); setFormKey(k => k + 1); setPay('Cash'); setBy('Cash'); setErr('');
     ref.current = { ref: newRef(), sig: '' };
   };
 
   const go = async () => {
     if (busy) return;
     const items = rows.filter(r => r.name.trim() || r.rate.trim());
-    const phone = cleanPhone(f.phone);
+    const phone = f.phone;
     if (f.name.trim().length < 2) return setErr('Type the customer name.');
     if (!slNo.trim()) return setErr('Type the Sl. No. (your bill book number).');
-    if (phone.length !== 10) return setErr('Type the 10-digit customer phone number.');
+    { const { country, national } = splitPhone(phone); const pe = phoneError(country, national); if (pe) return setErr(pe); }
     if (!f.date || f.date > max) return setErr('Pick the date (today or an earlier day).');
     if (!items.length) return setErr('Type at least one product name and its price.');
     const bad = items.find(r => !r.name.trim() || !(toNum(r.rate) > 0));
@@ -132,11 +134,8 @@ export function NewBillPage() {
               <Field label="Customer name *" className="sm:col-span-2">
                 <CustomerNameInput autoFocus value={f.name} onChange={v => setF(x => ({ ...x, name: v }))} onPick={c => setF(x => ({ ...x, name: c.name, phone: c.phone }))} />
               </Field>
-              <Field label="Phone no. *" hint={f.phone && f.phone.length < 10 ? `${f.phone.length}/10 digits` : undefined}>
-                <IconInput icon={<Phone className="size-4" />}>
-                  <input className="input pl-9 tnum" type="tel" inputMode="numeric" autoComplete="off" placeholder="10-digit mobile" value={f.phone}
-                    onChange={e => setF(x => ({ ...x, phone: cleanPhone(e.target.value) }))} />
-                </IconInput>
+              <Field label="Phone no. *">
+                <PhoneInput key={formKey} value={f.phone} onChange={v => setF(x => ({ ...x, phone: v }))} />
               </Field>
               <Field label="Sl. No. *">
                 <IconInput icon={<Hash className="size-4" />}>

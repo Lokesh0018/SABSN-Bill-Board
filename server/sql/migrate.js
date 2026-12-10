@@ -128,11 +128,28 @@ async function convertOldLayout() {
   console.log(`dropped ${oldTables.length} old tables: ${oldTables.join(', ')}`);
 }
 
+/** Customer phones with a country code ("+971501234567") need 16 characters (were 10). */
+async function widenPhones() {
+  const width = async (t, c) => Number((await q(`SELECT CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?`, [t, c])).col || 0);
+  const todo = [
+    ['customers', 'phone', 'VARCHAR(16) NULL'],
+    ['bills', 'customer_phone', "VARCHAR(16) NOT NULL DEFAULT ''"],
+  ];
+  for (const [t, c, def] of todo) {
+    if ((await width(t, c)) >= 16) continue;
+    if (DRY) { console.log(`would widen ${t}.${c} to 16`); continue; }
+    await q(`ALTER TABLE \`${t}\` MODIFY \`${c}\` ${def}`);
+    console.log(`widened ${t}.${c} to 16 (phones with a country code)`);
+  }
+}
+
 try {
   await withContext(newContext(), async () => {
     console.log(`Database: ${cfg().db_name}`);
     await createSchema();
     await convertOldLayout();
+    await widenPhones();
     const owner = (await q("SELECT email FROM users WHERE role = 'owner' AND active = 1 LIMIT 1")).row;
     console.log(owner ? `owner login: ${owner.email || '(no email yet: npm run set-login -- --email=...)'}` : 'no owner login yet: open the app to set it up (or npm run seed:demo)');
   });

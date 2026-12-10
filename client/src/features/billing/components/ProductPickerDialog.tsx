@@ -96,7 +96,7 @@ export function ProductPickerDialog({ initial = '', onPick }: { initial?: string
                   <b className="block truncate text-[14px]">{p.name}</b>
                   <span className="block truncate text-[12px] text-ink-3">{[p.category, p.details].filter(Boolean).join(' · ')}</span>
                 </span>
-                <span className="tnum shrink-0 text-[13.5px] font-semibold">{p.price > 0 ? rs(p.price) : <span className="font-normal text-ink-3">Type price</span>}</span>
+                {p.price > 0 && <span className="tnum shrink-0 text-[13.5px] font-semibold">{rs(p.price)}</span>}
                 {i === active && <Check className="size-4 shrink-0 text-brand-700" aria-hidden />}
               </button>
             ))}

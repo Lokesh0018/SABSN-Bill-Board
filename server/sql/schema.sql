@@ -111,7 +111,7 @@ CREATE TABLE IF NOT EXISTS products (
 CREATE TABLE IF NOT EXISTS customers (
   id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name         VARCHAR(80)  NOT NULL,
-  phone        VARCHAR(10)  NULL,
+  phone        VARCHAR(16)  NULL,                  -- India: 10 digits; others: +<code><number>
   gstin        VARCHAR(15)  NOT NULL DEFAULT '',
   created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_bill_at DATETIME     NULL,
@@ -127,7 +127,7 @@ CREATE TABLE IF NOT EXISTS bills (
   bill_time      TIME         NOT NULL,
   customer_id    INT UNSIGNED NULL,
   customer_name  VARCHAR(80)  NOT NULL,
-  customer_phone VARCHAR(10)  NOT NULL DEFAULT '',
+  customer_phone VARCHAR(16)  NOT NULL DEFAULT '',
   customer_gstin VARCHAR(15)  NOT NULL DEFAULT '',
   total          DECIMAL(12,2) NOT NULL,                    -- what the customer pays
   gst_mode       ENUM('none','add','incl') NOT NULL DEFAULT 'none',   -- frozen per bill

@@ -1,3 +1,4 @@
+import { waNumber } from '@/lib/phone';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { MessageCircle } from 'lucide-react';
@@ -25,7 +26,7 @@ export function DueCustomerDialog({ id, shop }: { id: number; shop?: string }) {
   const remind = () => {
     if (!c) return;
     const msg = `Namaste ${c.name}, this is a reminder from ${shop || settings.shop_name}. Your pending amount is ${rs(c.due)} (${open.length} bill${open.length === 1 ? '' : 's'}). Please pay at your convenience. Thank you!`;
-    window.open(`https://wa.me/91${c.phone}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+    window.open(`https://wa.me/${waNumber(c.phone)}?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
   };
   const save = async () => {
     if (!c) return;

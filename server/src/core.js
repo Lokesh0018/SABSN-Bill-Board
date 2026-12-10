@@ -409,6 +409,19 @@ export function vPhone(v) {
   if (!/^[6-9]\d{9}$/.test(v)) fail('Phone must be a 10-digit mobile number');
   return v;
 }
+/**
+ * Customer phone with a country code. India (no code, +91, 91…) → 10 digits as before;
+ * other countries → "+<code><number>" (6–15 digits in all, E.164).
+ */
+export function vCustPhone(v) {
+  const raw = strOf(v).trim();
+  if (raw === '') return '';
+  const intl = /^(\+|00)/.test(raw);
+  const d = raw.replace(/^00/, '').replace(/\D/g, '');
+  if (!intl || d.startsWith('91')) return vPhone(intl ? d.slice(2) : raw);
+  if (d.length < 6 || d.length > 15 || d.startsWith('0')) fail('Phone: type the number with its country code.');
+  return '+' + d;
+}
 /** Login email: trimmed + lower case. '' when empty (callers decide if it is required). */
 export function vEmail(v) {
   v = strOf(v, 'Email').trim().toLowerCase();

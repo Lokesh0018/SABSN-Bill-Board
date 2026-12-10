@@ -1,7 +1,7 @@
 /** Bills: create (atomic numbering, the owner types every price), history, view, cancel, CSV export; customers + Pay later dues. (port of api/lib/bills.php) */
 import {
   Reply, q, out, fail, body, qs, needAuth, needOwner, me, pinGuardFail, audit, kvPut, shopId, begin, commit, rollback,
-  strOf, vStr, vInt, vMoney, vPhone, vGstin, vDate, money, toPaise, date, strtotime, mbLen, mbSubstr, numberFormat, phpRound,
+  strOf, vStr, vInt, vMoney, vPhone, vCustPhone, vGstin, vDate, money, toPaise, date, strtotime, mbLen, mbSubstr, numberFormat, phpRound,
   sendCsv, shopFileName,
 } from '../core.js';
 import { deviceLabel, passwordOk, trustedDeviceId } from './auth.js';
@@ -88,14 +88,14 @@ export async function rBillsCreate() {
   const ref = strOf(b.ref ?? '', 'Reference');
   if (!/^[a-f0-9]{32}$/.test(ref)) fail('Bad request');
   const name = vStr(b.name ?? '', 'Customer name', 80);
-  const phone = vPhone(b.phone ?? '');
+  const phone = vCustPhone(b.phone ?? '');
   const gstin = vGstin(b.gstin ?? '');
   const sl = vSlno(b.sl_no ?? '');
   if (sl === '') fail('Type the Sl. No. (your bill book number).');
   const paid = b.paid_by ?? '';
   if (!PAY_MODES.includes(paid)) fail('Choose Cash, UPI or Pay later.');
   if (mbLen(name) < 2) fail('Type the customer name.');                  // every bill says whom it is for
-  if (phone === '') fail('Type the customer mobile number (10 digits).');
+  if (phone === '') fail('Type the customer phone number.');
   const items = isArr(b.items) ? Object.values(b.items) : null;
   if (!items || !items.length) fail('Add at least one product.');
   if (items.length > MAX_LINES) fail('Too many items on one bill.');
@@ -180,9 +180,9 @@ export async function rBillsCustom() {
   const ref = strOf(b.ref ?? '', 'Reference');
   if (!/^[a-f0-9]{32}$/.test(ref)) fail('Bad request');
   const name = vStr(b.name ?? '', 'Customer name', 80);
-  const phone = vPhone(b.phone ?? '');
+  const phone = vCustPhone(b.phone ?? '');
   if (mbLen(name) < 2) fail('Type the customer name.');
-  if (phone === '') fail('Type the customer mobile number (10 digits).');
+  if (phone === '') fail('Type the customer phone number.');
   const dt = vDate(b.date ?? '', 'Date');
   const sl = vSlno(b.sl_no ?? '');
   if (sl === '') fail('Type the Sl. No. (your bill book number).');
@@ -361,7 +361,7 @@ export async function rBillsExport() {
 
 export async function rCustomersLookup() {
   await needAuth();
-  const phone = vPhone(qs('phone') ?? '');
+  const phone = vCustPhone(qs('phone') ?? '');
   if (phone === '') out({ customer: null });
   const c = (await q('SELECT name, gstin FROM {customers} WHERE phone = ?', [phone])).row;
   out({ customer: c ?? null });

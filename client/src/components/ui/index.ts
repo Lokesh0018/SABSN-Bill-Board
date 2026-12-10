@@ -7,4 +7,5 @@ export * from './Card';
 export * from './Feedback';
 export * from './Switch';
 export * from './SearchInput';
+export * from './PhoneInput';
 export * from './ConfirmDialog';

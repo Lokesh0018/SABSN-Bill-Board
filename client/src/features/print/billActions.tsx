@@ -1,3 +1,4 @@
+import { waNumber } from '@/lib/phone';
 import type { Bill, Settings } from '@/types/api';
 import { billFileName, billNo } from '@/lib/bill';
 import { rs } from '@/lib/format';
@@ -36,7 +37,7 @@ export async function autoPrint(bill: Bill, settings: Settings) {
 
 export function shareOnWhatsApp(bill: Bill, settings: Settings) {
   const text = `Sl. No. ${billNo(bill)} from ${settings.shop_name} · ${rs(bill.total)} · Thank you!`;
-  const phone = bill.customer.phone ? '91' + bill.customer.phone : '';
+  const phone = waNumber(bill.customer.phone);
   window.open(`https://wa.me/${phone}?text=${encodeURIComponent(text)}`, '_blank', 'noopener');
 }
 

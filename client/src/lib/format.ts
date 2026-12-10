@@ -1,3 +1,4 @@
+import { splitPhone } from './phone';
 /** Number, money and date formatting used across the app (Indian conventions). */
 
 export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -72,8 +73,12 @@ export const initials = (name: string) =>
 /** Any typed phone → 10 digits (drops a leading 91) */
 export const cleanPhone = (v: string) => String(v || '').replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').slice(0, 10);
 
-/** "98480 12345" */
-export const prettyPhone = (p: string) => String(p || '').replace(/(\d{5})(\d{5})/, '$1 $2');
+/** "98480 12345" · other countries "+971 501234567" */
+export const prettyPhone = (p: string) => {
+  const s = String(p || '');
+  if (s.startsWith('+')) { const { country, national } = splitPhone(s); return `+${country.dial} ${national}`; }
+  return s.replace(/(\d{5})(\d{5})/, '$1 $2');
+};
 
 /** Money box typing: digits + one dot + 2 decimals */
 export const cleanMoney = (v: string, maxInt = 9) => {
