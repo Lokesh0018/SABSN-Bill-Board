@@ -50,16 +50,70 @@
 .gpf{font-size:11px;color:#666;margin-top:6px}
 /* ---- A4 bill on the nursery letterhead (public/letterhead.jpg, 1131x1600 = A4). Page: 794 x 1123 px.
    The paper image carries the shop name, GSTIN, address, phones and the green wave; the bill sits in the
-   empty middle (top 330 px, bottom 72 px kept clear on every page by the repeating .lhw header/footer). ---- */
-.a4{--a4c:#1D6B35;--a4t:#4F6357;--a4l:#CFE0D3;width:794px;min-height:1123px;position:relative;background:#fff;color:#14301F;font-family:Inter,Arial,sans-serif;transform-origin:top center}
+   empty middle (top 330 px, bottom 72 px). A4Bill measures the rows and splits them into whole pages (.a4 each). ---- */
+.a4doc{display:flex;flex-direction:column;gap:20px;width:794px}
+.a4{--a4c:#1D6B35;--a4t:#4F6357;--a4l:#CFE0D3;width:794px;height:1123px;overflow:hidden;position:relative;background:#fff;color:#14301F;font-family:Inter,Arial,sans-serif;transform-origin:top center;box-shadow:0 6px 22px rgba(20,48,31,.16);border-radius:2px}
+.a4 .lhbody{position:absolute;top:330px;bottom:72px;left:40px;right:40px;z-index:1;display:flex;flex-direction:column}
+.a4 .lhbody>.frame{flex:1;display:flex;flex-direction:column}
+.a4 .grow{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;justify-content:center}
+.a4 .fill{display:flex;flex-direction:column;gap:8px;padding:8px 14px}
+.a4 .xb{border-radius:11px;overflow:hidden}
+/* plant guarantee */
+.a4 .gtee{display:flex;align-items:center;gap:11px;padding:9px 14px;border:1.4px solid #1D6B35;background:#F1F8EC}
+.a4 .gteei{display:grid;place-items:center;flex-shrink:0;width:34px;height:34px;border-radius:50%;background:#1D6B35;color:#fff}
+.a4 .gteei svg{width:19px;height:19px}
+.a4 .gtee b{display:block;font-size:11px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:#1D6B35}
+.a4 .gtee p{font-size:11.5px;line-height:1.4;color:#14301F;margin-top:1px}
+/* order again on WhatsApp */
+.a4 .wa{display:flex;align-items:center;gap:14px;padding:9px 14px;border:1px solid #BFD9C5;background:#fff}
+.a4 .qr{display:block;flex-shrink:0;width:74px;height:74px;padding:4px;border:1px solid #DCEADF;border-radius:8px;background:#fff}
+.a4 .qr svg{display:block;width:100%;height:100%}
+.a4 .wat b{display:flex;align-items:center;gap:6px;font-size:12.5px;color:#1D6B35}
+.a4 .wat b svg{width:15px;height:15px;color:#25A244}
+.a4 .wat p{font-size:10.5px;line-height:1.4;color:var(--a4t);margin:2px 0 4px}
+.a4 .wan{display:inline-block;font-size:12px;font-weight:700;color:#14301F;background:#E6F2E2;border-radius:20px;padding:1px 10px}
+/* guarantee + WhatsApp side by side */
+.a4 .duo{display:grid;grid-template-columns:1.15fr 1fr;gap:8px;align-items:stretch}
+.a4 .duo>.xb{height:100%}
+.a4 .gtee.st{flex-direction:column;align-items:flex-start;justify-content:center;gap:7px;padding:10px 14px}
+.a4 .gtee.st .gteei{width:30px;height:30px}
+.a4 .wa.cp{gap:11px;padding:9px 12px}
+.a4 .wa.cp .qr{width:68px;height:68px}
+.a4 .wa.cp .wat b{font-size:11.5px}
+/* large row: fills a big empty space */
+.a4 .duo.lg{gap:12px}
+.a4 .duo.lg .gtee.st{padding:18px 20px;gap:10px}
+.a4 .duo.lg .gteei{width:44px;height:44px}
+.a4 .duo.lg .gteei svg{width:24px;height:24px}
+.a4 .duo.lg .gtee b{font-size:13px}
+.a4 .duo.lg .gtee p{font-size:13px;line-height:1.5}
+.a4 .duo.lg .wa.cp{gap:16px;padding:16px 18px}
+.a4 .duo.lg .wa.cp .qr{width:112px;height:112px;padding:6px}
+.a4 .duo.lg .wa.cp .wat b{font-size:14px}
+.a4 .duo.lg .wat b svg{width:18px;height:18px}
+.a4 .duo.lg .wat p{font-size:12px;margin:4px 0 8px}
+.a4 .duo.lg .wan{font-size:14px;padding:3px 14px}
+.a4 .cont{display:flex;align-items:center;gap:14px;font-size:11px;color:var(--a4t);padding:7px 14px;border-top:1.2px solid var(--a4c);background:rgba(232,243,218,.85)}
+.a4 .cont b{color:#14301F;font-weight:700;margin-left:3px}
+.a4 .cont small{font-size:10px}
+.a4 .cont .cf{padding:2px 10px;border-radius:20px;background:#1D6B35;color:#fff;font-weight:600}
+.a4 .cont .cf b{color:#fff}
+.a4 .cont .nx{margin-left:auto;font-weight:700;color:var(--a4c)}
+.a4 .contbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 16px;background:rgba(245,250,239,.95);border-bottom:1.2px solid var(--a4c)}
+.a4 .contbar .who{display:flex;align-items:baseline;gap:8px;min-width:0;font-size:12.5px}
+.a4 .contbar .who b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.a4 .contbar .who i{font-style:normal;font-size:11.5px;color:var(--a4t)}
+.a4 .contbar .bf{display:flex;align-items:baseline;gap:8px;font-size:13px;padding:3px 12px;border-radius:20px;background:#fff;border:1px solid #BFD9C5}
+.a4 .contbar .bf b{color:var(--a4c)}
+.a4 .lbl2{font-size:9.5px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--a4t)}
+.a4 .pg{display:inline-flex;align-items:baseline;gap:3px;padding:2px 11px;border-radius:20px;background:#fff;border:1px solid #BFD9C5;font-size:11px;color:var(--a4t)}
+.a4 .pg b{font-size:13px;color:var(--a4c)}
+.a4 .pg span{margin-left:3px;font-size:9.5px;text-transform:uppercase;letter-spacing:.1em}
+.a4.a4measure{position:absolute;left:-10000px;top:0;visibility:hidden;height:auto;box-shadow:none}
+.a4.a4measure .frame{width:714px}
 .a4 .lhimg{position:absolute;top:0;left:0;width:794px;height:1123px;z-index:0;pointer-events:none;user-select:none}
 .a4 .lhdate{position:absolute;top:298px;left:654px;width:128px;padding:1px 0 1px 4px;background:#fff;text-align:center;font-size:14px;font-weight:700;color:#2B3990;z-index:1}
 .a4 .lhaddr{position:absolute;top:238px;left:40px;width:594px;height:40px;padding:1px 0 0 4px;background:linear-gradient(#f4fbf3,#fbfdfa);color:#2E3A8C;font:12.6px/19px Arial,Helvetica,sans-serif;z-index:1;white-space:nowrap;overflow:hidden}
-.a4 .lhw{position:relative;z-index:1;width:100%;border-collapse:collapse}
-.a4 .lhw>thead>tr>td,.a4 .lhw>tfoot>tr>td{padding:0;border:0}
-.a4 .lhw>tbody>tr{break-inside:auto}
-.a4 .lhw>tbody>tr>td{padding:0 40px;border:0}
-.a4 .lhtop{height:330px} .a4 .lhbot{height:72px}
 .a4 .frame{border:1.4px solid var(--a4c);border-radius:10px;overflow:hidden;position:relative;background:rgba(255,255,255,.72)}
 .a4 .ttl{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;border-bottom:1.2px solid var(--a4c);background:rgba(232,243,218,.75)}
 .a4 .doc{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.22em;color:#fff;background:var(--a4c);border-radius:20px;padding:3px 14px}
@@ -76,8 +130,7 @@
 .a4 td{padding:7px 10px;font-size:12.5px;border-bottom:1px solid #E2ECE4;vertical-align:top}
 .a4 td small{display:block;color:var(--a4t);font-size:10.5px}
 .a4 .r{text-align:right} .a4 .c{text-align:center}
-.a4 .fill{height:60px;border-bottom:1.2px solid var(--a4c)}
-.a4 .endblk{break-inside:avoid;border-top:1.2px solid var(--a4c);margin-top:-1.2px} .a4 tr{break-inside:avoid} .a4 thead{display:table-header-group}
+.a4 .endblk{border-top:1.2px solid var(--a4c)}
 .a4 .bot{display:grid;grid-template-columns:1.35fr 1fr;border-bottom:1.2px solid var(--a4c)}
 .a4 .wd{padding:10px 16px;border-right:1px solid var(--a4l)} .a4 .wd p{font-size:13px;font-weight:600}
 .a4 .tt{padding:8px 16px}
@@ -90,7 +143,7 @@
 .a4 .sg .for{font-weight:700;color:var(--a4c)}
 .a4 .sg .l{border-top:1px dashed #8FA597;padding-top:4px;color:var(--a4t)}
 .a4 .ty{text-align:center;font-size:10px;color:var(--a4t);padding:4px;border-top:1px solid var(--a4l);background:rgba(245,250,239,.9)}
-@media print{.a4 .lhimg{position:fixed;width:210mm;height:297mm}.a4,.a4 .lhimg,.a4 .lhaddr,.a4 .frame,.a4 th,.a4 .ttl,.a4 .doc{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+@media print{.a4doc{gap:0;width:210mm}.a4{width:210mm;height:296.8mm;box-shadow:none;border-radius:0;break-after:page;page-break-after:always}.a4:last-child{break-after:auto;page-break-after:auto}.a4 .lhimg{width:210mm;height:297mm}.a4,.a4 .lhimg,.a4 .lhaddr,.a4 .frame,.a4 th,.a4 .ttl,.a4 .doc,.a4 .xb,.a4 .gteei,.a4 .wan,.a4 .cont,.a4 .cf,.a4 .contbar,.a4 .pg{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 .a4.cancelled .frame::after{content:"CANCELLED";position:absolute;top:42%;left:50%;transform:translate(-50%,-50%) rotate(-18deg);font-size:84px;font-weight:800;color:rgba(180,35,24,.18);letter-spacing:.08em}
 .rcpt{width:300px;background:#fff;color:#000;font-family:Arial,sans-serif;font-size:12.5px;line-height:1.35;padding:12px 12px 16px}
 .rcpt .c{text-align:center} .rcpt h4{font-size:16px;font-weight:800;margin:2px 0}

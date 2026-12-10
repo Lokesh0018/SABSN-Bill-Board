@@ -6,18 +6,17 @@ import { queryClient } from '@/app/queryClient';
 import { Page } from '@/app/layout/AppLayout';
 import { Button, Field, FormError, PageHeader, PhoneInput, Segmented } from '@/components/ui';
 import { phoneError, splitPhone } from '@/lib/phone';
-import { openDialog } from '@/stores/dialogs';
+import { closeDialog, openDialog } from '@/stores/dialogs';
 import { useSession, useSettings } from '@/stores/session';
 import { gstCalc, gstScheme } from '@/lib/gst';
 import { billNo, newRef } from '@/lib/bill';
 import { cleanMoney, daysAgo, pct, plural, rs, toNum, today } from '@/lib/format';
-import { errorText, toast } from '@/lib/notify';
+import { toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
 import type { Bill } from '@/types/api';
-import { BillViewDialog } from '@/features/bills/BillViewDialog';
-import { autoPrint } from '@/features/print/billActions';
+import { printBill, printReceipt, type BillView } from '@/features/print/billActions';
 import { CustomerNameInput } from './components/CustomerNameInput';
-import { OfflineDialog } from './components/OfflineDialog';
+import { BillConfirmDialog } from './components/BillConfirmDialog';
 import { ProductPickerDialog, type Picked } from './components/ProductPickerDialog';
 
 interface Row { name: string; rate: string; qty: number }
@@ -70,21 +69,43 @@ export function NewBillPage() {
   }, 80);
   const fromPick = (p: Picked, qty = 1): Row => ({ name: p.name, rate: p.price > 0 ? String(p.price) : '', qty });
 
-  /** Product box tapped: choose a product for line i */
-  const pickFor = (i: number) => openDialog(<ProductPickerDialog onPick={p => {
-    setRows(x => x.map((r, j) => (j === i ? fromPick(p, r.name ? r.qty : 1) : r)));
-    focusRate(i);
-  }} />);
+  /**
+   * Put picked products on the bill from line `at` on (an empty line there is filled). A product already on the bill
+   * gets +1 qty instead of a second line. Then the first new line without a price gets the cursor.
+   * (rows can't change while the picker is open, so `rows` here is current)
+   */
+  const addPicked = (picked: Picked[], at: number) => {
+    const next = rows.slice(0, at).concat(rows.slice(at + 1).filter(r => r.name.trim() || r.rate.trim()));
+    let needPrice = -1;
+    for (const p of picked) {
+      const same = next.findIndex(r => r.name.trim().toLowerCase() === p.name.trim().toLowerCase());
+      if (same >= 0) { next[same] = { ...next[same], qty: Math.min(9999, next[same].qty + 1) }; continue; }
+      if (next.length >= 50) { toast('A bill can have up to 50 lines.'); break; }
+      const pos = Math.min(at, next.length);
+      next.splice(pos, 0, fromPick(p));
+      if (needPrice < 0 && !(p.price > 0)) needPrice = pos;
+      at = pos + 1;
+    }
+    setRows(next.length ? next : [emptyRow()]);
+    if (needPrice >= 0) focusRate(needPrice);
+  };
 
-  /** "Add another product": pick first, then the line appears (fills an empty last line if there is one) */
+  /** Product box tapped: an empty line → tick several products; a filled line → swap that one product */
+  const pickFor = (i: number) => {
+    const r = rows[i];
+    if (!r.name.trim()) return openDialog(<ProductPickerDialog multiple onPick={ps => addPicked(ps, i)} />);
+    openDialog(<ProductPickerDialog onPick={([p]) => {
+      setRows(x => x.map((y, j) => (j === i ? fromPick(p, y.qty) : y)));
+      focusRate(i);
+    }} />);
+  };
+
+  /** "Add another product": tick several products; they go after the filled lines */
   const addRow = () => {
     if (rows.length >= 50) return;
     const last = rows[rows.length - 1];
-    const at = last && !last.name.trim() && !last.rate.trim() ? rows.length - 1 : rows.length;   // rows can't change while the picker is open
-    openDialog(<ProductPickerDialog onPick={p => {
-      setRows(x => [...x.slice(0, at), fromPick(p)]);
-      focusRate(at);
-    }} />);
+    const at = last && !last.name.trim() && !last.rate.trim() ? rows.length - 1 : rows.length;
+    openDialog(<ProductPickerDialog multiple onPick={ps => addPicked(ps, at)} />);
   };
 
   const reset = () => {
@@ -104,14 +125,29 @@ export function NewBillPage() {
     const bad = items.find(r => !r.name.trim() || !(toNum(r.rate) > 0));
     if (bad) return setErr(bad.name.trim() ? `Type the price of "${bad.name.trim()}".` : 'Type the product name for every price.');
     if (adv > total) return setErr(`The advance is more than the total (${rs(total)}).`);
-    setErr(''); setBusy(true);
+    setErr('');
     const body = {
       name: f.name.trim(), sl_no: slNo.trim(), phone, date: f.date, gst, paid_by: sendPaidBy, advance: sendAdv > 0 ? String(sendAdv) : '', advance_by: sendAdv > 0 ? sendAdvBy : '',
       items: items.map(r => ({ name: r.name.trim(), qty: r.qty, rate: String(toNum(r.rate)) })),
     };
+    // the bill as it will print (same GST maths as the server)
+    const now = new Date();
+    const preview: Bill = {
+      id: 0, bill_no: '', sl_no: body.sl_no, date: f.date, time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+      customer: { name: body.name, phone, gstin: '' }, total, gst: g, items_count: pcs,
+      paid_by: sendPaidBy, kind: 'custom', advance: sendAdv, advance_by: sendAdv > 0 ? sendAdvBy : '',
+      balance: sendPaidBy === 'Later' ? Math.round((total - sendAdv) * 100) / 100 : 0, status: 'ok',
+      items: items.map(r => ({ name: r.name.trim(), qty: r.qty, rate: toNum(r.rate), amount: Math.round(toNum(r.rate) * r.qty * 100) / 100 })),
+    };
+    openDialog(<BillConfirmDialog bill={preview} onSave={view => save(body, view)} />);
+  };
+
+  /** Save from the preview (throws on failure: the preview shows the error and stays open) */
+  const save = async (body: Record<string, unknown>, print: BillView | null) => {
     const sig = JSON.stringify(body);
     if (ref.current.sig && ref.current.sig !== sig) ref.current.ref = newRef();   // changed after a failed try = a different bill
     ref.current.sig = sig;
+    setBusy(true);
     try {
       const d = await apiPost<{ bill: Bill }>('bills/custom', { ref: ref.current.ref, ...body });
       const s = useSession.getState();
@@ -120,15 +156,13 @@ export function NewBillPage() {
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.invalidateQueries({ queryKey: ['dues'] });
+      closeDialog();
       reset();
-      openDialog(<BillViewDialog bill={d.bill} fresh />);
-      autoPrint(d.bill, s.settings);
       toast.success((d.bill.balance ?? 0) > 0
         ? `Bill Sl. No. ${billNo(d.bill)} saved · balance ${rs(d.bill.balance ?? 0)} added to Pay later`
         : `Bill Sl. No. ${billNo(d.bill)} saved`);
-    } catch (e) {
-      if (!navigator.onLine || (e as { code?: string }).code === 'offline') openDialog(<OfflineDialog onRetry={go} />);
-      else setErr(errorText(e));
+      if (print === 'rc') await printReceipt(d.bill, s.settings);
+      else if (print) printBill(d.bill, s.settings, 'a4');
     } finally { setBusy(false); }
   };
 
