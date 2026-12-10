@@ -7,11 +7,13 @@
    leaf    = logo leaves    #88BB55 (accent, highlights)
    soil    = logo soil      #6A4734 (warm accent: dues, warnings) */
 @theme {
-  --font-sans: Inter, Mukta, ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", Inter, Mukta, ui-sans-serif, system-ui, sans-serif;   /* app UI; prints keep Inter (documents.css) */
   --font-display: "Baloo 2", Inter, sans-serif;
   --font-mono: ui-monospace, Consolas, monospace;
 
-  --color-canvas: #F3F6F1;
+  --color-canvas: #F5F7F3;
+  --color-frame: #E8ECE6;    /* around the rounded panels (desktop) */
+  --color-panel: #F5F7F3;    /* sidebar, top bar and page panels */
   --color-surface: #FFFFFF;
   --color-soft: #F7FAF5;
   --color-line: #DFE7DC;
@@ -65,7 +67,7 @@
 @layer base {
   html, body, #root { height: 100%; }
   body {
-    @apply bg-canvas text-ink font-sans antialiased;
+    @apply bg-canvas text-ink font-sans antialiased md:bg-frame;
     font-size: 14px;
     letter-spacing: -0.005em;
   }
@@ -86,7 +88,7 @@
   }
   textarea.input { @apply h-auto min-h-[84px] py-2 leading-relaxed; }
   .label { @apply mb-1 block text-[12px] font-semibold text-ink-2; }
-  .card { @apply rounded-2xl border border-line bg-surface shadow-card; }
+  .card { @apply rounded-[20px] border border-line-soft bg-surface shadow-[0_1px_2px_rgba(16,40,28,.04),0_6px_20px_rgba(16,40,28,.04)]; }
   .scroll-thin { scrollbar-width: thin; }
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -106,6 +108,12 @@
 }
 
 @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+/* chart tooltips: fade + rise in (uses `translate`, so it never fights the transform that positions the tip) */
+@keyframes tip-in { from { opacity: 0; translate: 0 6px } to { opacity: 1; translate: 0 0 } }
+.chart-tip { animation: tip-in .16s cubic-bezier(.2,.8,.2,1) both; transition: left .15s ease-out, top .15s ease-out; }
+/* hovered point on a line: a soft ring that grows and fades */
+@keyframes pt-ring { from { transform: scale(1); opacity: .45 } to { transform: scale(2.6); opacity: 0 } }
+.pt-ring { transform-box: fill-box; transform-origin: center; animation: pt-ring 1.2s ease-out infinite; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

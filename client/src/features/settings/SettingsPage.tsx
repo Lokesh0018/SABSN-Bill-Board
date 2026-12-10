@@ -1,20 +1,18 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { DatabaseBackup, Download, FileText, Info, KeyRound, Mail, Percent, Printer, Save, ShieldCheck, Smartphone, Store } from 'lucide-react';
+import { DatabaseBackup, Download, FileText, KeyRound, Mail, Printer, Save, ShieldCheck, Smartphone, Store } from 'lucide-react';
 import { apiGet, apiPost, download } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
 import { Page } from '@/app/layout/AppLayout';
-import { Button, Field, FormError, Notice, PageHeader, PageLoader, Pill, Segmented } from '@/components/ui';
+import { Button, Field, FormError, Notice, PageHeader, PageLoader } from '@/components/ui';
 import { openDialog } from '@/stores/dialogs';
 import { useSession } from '@/stores/session';
-import { gstScheme, gstStateText } from '@/lib/gst';
 import { errorText, toast } from '@/lib/notify';
 import { prettyPhone } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import type { GstScheme, Settings } from '@/types/api';
 import { useProducts } from '@/features/products/queries';
 import { BillViewDialog } from '@/features/bills/BillViewDialog';
-import { GstBillDialog } from '@/features/gst/components/GstBillDialog';
 import { ChangeEmailDialog, ChangePasswordDialog, ChangePhoneDialog } from './components/AccountDialogs';
 import { SettingsSection } from './components/SettingsSection';
 import { makeTestBill } from './testBill';
@@ -35,11 +33,11 @@ function SettingsForm() {
   const products = useProducts().data?.products || [];
   const account = useQuery({ queryKey: ['account'], queryFn: () => apiGet<{ phone: string; email: string }>('auth/account') });
   const [f, setF] = useState<Record<TextField, string>>(() => Object.fromEntries(TEXT_FIELDS.map(k => [k, String(settings[k] ?? '')])) as Record<TextField, string>);
-  const [scheme, setScheme] = useState<GstScheme>(settings.gst_scheme === 'regular' ? 'regular' : 'composition');
+  // GST numbers live on the GST page now; the old shop GSTIN + scheme are sent back unchanged (older bills still read them)
+  const scheme: GstScheme = settings.gst_scheme === 'regular' ? 'regular' : 'composition';
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const set = (k: TextField) => (e: { target: { value: string } }) => setF(x => ({ ...x, [k]: e.target.value }));
-  const hasGstin = f.gstin.trim() !== '';
   const testBill = () => makeTestBill(settings, products);
 
   const save = async () => {
@@ -53,7 +51,6 @@ function SettingsForm() {
     setBusy(false);
   };
 
-  const gstNow = gstStateText(settings);
   const I = 'input max-md:h-11';
   return (
     <Page wide>
@@ -73,33 +70,6 @@ function SettingsForm() {
             </div>
           </SettingsSection>
 
-          <SettingsSection icon={<Percent />} tone="info" title="GST" subtitle="Your GST number and how bills are taxed.">
-            <Field label="GSTIN · optional" hint="15 letters and numbers. Leave empty if you have no GST.">
-              <input className={cn(I, 'uppercase placeholder:normal-case')} maxLength={15} placeholder="Leave empty if you have no GST" value={f.gstin}
-                onChange={e => setF(x => ({ ...x, gstin: e.target.value.toUpperCase().replace(/\s/g, '') }))} />
-            </Field>
-            <div>
-              <span className="label" id="gst-type-label">GST type</span>
-              <div aria-labelledby="gst-type-label">
-                <Segmented value={hasGstin ? scheme : ('' as GstScheme)} onChange={setScheme} className="max-md:[&>button]:h-11"
-                  options={[{ value: 'composition', label: 'Composition', disabled: !hasGstin }, { value: 'regular', label: 'Regular GST', disabled: !hasGstin }]} />
-              </div>
-            </div>
-            <Notice icon={<Info className="size-4" />}>
-              {!hasGstin ? <>No GSTIN: bills say <b>BILL</b> and the GST section is hidden.</>
-                : scheme === 'regular' ? <><b>Regular GST:</b> bills can add GST (Tax Invoice). Turn it on below in "GST on bills".</>
-                  : <><b>Composition:</b> bills say <b>BILL OF SUPPLY</b>, no GST is charged to customers.</>}
-            </Notice>
-            <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-soft/60 px-3.5 py-3">
-              <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-semibold">GST on bills</div>
-                <p className="text-[12px] text-ink-3">Turn GST on or off for the next bills. Old bills never change.</p>
-                <Pill tone={gstNow.on ? 'ok' : 'off'} className="mt-1.5 !text-[12.5px]">{gstNow.text}</Pill>
-              </div>
-              <Button variant="soft" className="max-md:h-11"
-                onClick={() => { if (gstScheme(settings) === 'none') toast.error('Add your GSTIN above and save first.'); else openDialog(<GstBillDialog />); }}>Change</Button>
-            </div>
-          </SettingsSection>
         </div>
 
         <div className="space-y-4">
@@ -133,7 +103,7 @@ function SettingsForm() {
 
       {/* save bar: stays in view while scrolling */}
       <div className="card sticky bottom-3 z-20 flex flex-wrap items-center gap-3 px-4 py-3 shadow-pop">
-        <p className="min-w-0 flex-1 text-[12.5px] text-ink-3">Shop, GST and bill details are saved together.</p>
+        <p className="min-w-0 flex-1 text-[12.5px] text-ink-3">Shop and bill details are saved together.</p>
         <Button variant="primary" size="lg" className="max-sm:w-full" icon={<Save className="size-4" />} loading={busy} onClick={save}>Save settings</Button>
       </div>
     </Page>

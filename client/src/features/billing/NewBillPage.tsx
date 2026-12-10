@@ -4,7 +4,6 @@ import { BadgePercent, Banknote, CalendarDays, ChevronDown, Clock4, Hash, Minus,
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, apiPost } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
-import { Page } from '@/app/layout/AppLayout';
 import { Button, ErrorState, Field, FormError, PageHeader, PageLoader, PhoneInput, Segmented } from '@/components/ui';
 import { phoneError, splitPhone } from '@/lib/phone';
 import { closeDialog, openDialog } from '@/stores/dialogs';
@@ -218,7 +217,8 @@ function BillForm({ editing }: { editing?: Bill }) {
   };
 
   return (
-    <Page>
+    // desktop: exactly the screen height, no page scroll; only the product list scrolls (without a visible bar)
+    <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-4 px-4 py-5 md:px-6 lg:h-full lg:min-h-0 lg:py-5">
       {editing ? (
         <PageHeader title={`Edit bill · Sl. No. ${billNo(editing)}`} subtitle="Change anything, check the preview and save. The bill keeps its place in your records."
           actions={<Button onClick={() => navigate('/bills')} disabled={busy}>Cancel edit</Button>} />
@@ -227,12 +227,12 @@ function BillForm({ editing }: { editing?: Bill }) {
           actions={<Button onClick={reset} disabled={busy}>Clear</Button>} />
       )}
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="flex min-w-0 flex-col gap-4">
+      <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_360px]">
+        <div className="flex min-w-0 flex-col gap-4 lg:min-h-0">
           {/* Customer */}
-          <section className="card p-4 md:p-5">
+          <section className="card shrink-0 p-4 md:p-5">
             <SectionTitle icon={<UserRound className="size-4" />} title="Customer" />
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               <Field label="Phone no. *" hint={known ? undefined : "A returning customer's name fills in by itself."}>
                 <PhoneInput key={formKey} value={f.phone} onChange={v => setF(x => ({ ...x, phone: v }))} />
               </Field>
@@ -254,7 +254,7 @@ function BillForm({ editing }: { editing?: Bill }) {
                   <input className="input pl-9" type="date" value={f.date} max={max} min={min} onChange={e => setF(x => ({ ...x, date: e.target.value }))} />
                 </IconInput>
               </Field>
-              <Field label="GST number" hint={gstins.length ? 'Printed on this bill. Manage the list on the GST page.' : 'No GST numbers saved yet: add them on the GST page.'}>
+              <Field label="GST number" className="xl:col-span-2" hint={gstins.length ? 'Printed on this bill. Manage the list on the GST page.' : 'No GST numbers saved yet: add them on the GST page.'}>
                 <IconInput icon={<BadgePercent className="size-4" />}>
                   <select className="input cursor-pointer appearance-none pl-9 pr-9 font-medium" value={gstin} onChange={e => setGstin(e.target.value)}>
                     {gstins.map(x => <option key={x.id} value={x.gstin}>{x.gstin}{x.name ? ` · ${x.name}` : ''}</option>)}
@@ -268,14 +268,14 @@ function BillForm({ editing }: { editing?: Bill }) {
             </div>
           </section>
 
-          {/* Products */}
-          <section className="card p-4 md:p-5">
+          {/* Products: fills the rest of the height; its list scrolls inside */}
+          <section className="card flex flex-col p-4 md:p-5 lg:min-h-0 lg:flex-1">
             <SectionTitle icon={<ReceiptText className="size-4" />} title="Products"
               extra={<span className="text-[12.5px] text-ink-3">{pcs ? plural(pcs, 'piece') : 'No items yet'}</span>} />
-            <div className="hidden grid-cols-[28px_minmax(0,1fr)_120px_120px_100px_36px] gap-2 px-1 pb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-3 md:grid">
+            <div className="hidden shrink-0 grid-cols-[28px_minmax(0,1fr)_120px_120px_100px_36px] gap-2 px-1 pb-1.5 text-[11.5px] font-semibold uppercase tracking-wide text-ink-3 md:grid">
               <span>#</span><span>Product</span><span>Price</span><span className="text-center">Qty</span><span className="text-right">Amount</span><span />
             </div>
-            <div ref={list} className="space-y-2">
+            <div ref={list} className="space-y-2 no-scrollbar lg:-mx-1 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:px-1">
               {rows.map((r, i) => {
                 const amt = r.name.trim() ? toNum(r.rate) * r.qty : 0;
                 return (
@@ -311,14 +311,14 @@ function BillForm({ editing }: { editing?: Bill }) {
               })}
             </div>
             <button type="button" onClick={addRow} disabled={rows.length >= 50}
-              className="mt-3 flex h-11 w-full items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line text-[13.5px] font-semibold text-brand-700 transition hover:border-leaf-500 hover:bg-leaf-500/5 disabled:opacity-40">
+              className="mt-3 flex h-11 w-full shrink-0 items-center justify-center gap-2 rounded-xl border-2 border-dashed border-line text-[13.5px] font-semibold text-brand-700 transition hover:border-leaf-500 hover:bg-leaf-500/5 disabled:opacity-40">
               <PackagePlus className="size-4" /> Add another product
             </button>
           </section>
         </div>
 
         {/* Summary */}
-        <aside className="card flex flex-col gap-4 p-4 md:p-5 lg:sticky lg:top-4">
+        <aside className="card flex flex-col gap-4 p-4 no-scrollbar md:p-5 lg:min-h-0 lg:overflow-y-auto">
           <SectionTitle icon={<Wallet className="size-4" />} title="Payment" />
           <div className="rounded-2xl bg-brand-800 px-4 py-4 text-white">
             <span className="text-[12px] font-medium text-white/70">Bill total</span>
@@ -358,7 +358,7 @@ function BillForm({ editing }: { editing?: Bill }) {
           <Button variant="primary" size="lg" loading={busy} onClick={go} className="w-full">{editing ? 'Review changes' : 'Generate Bill'}</Button>
         </aside>
       </div>
-    </Page>
+    </div>
   );
 }
 

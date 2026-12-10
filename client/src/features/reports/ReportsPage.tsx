@@ -180,7 +180,7 @@ function ReportBody({ d }: { d: Report }) {
                         <b className="min-w-0 truncate">{c.name}</b>
                         <span className="tnum shrink-0 text-ink-2">{rs(c.amount)} <span className="inline-block w-9 text-right text-[12px] font-semibold text-ink-3">{pctOf(c.amount, s.total)}%</span></span>
                       </div>
-                      <Bar value={c.amount} max={catMax} />
+                      <Bar value={c.amount} max={catMax} tip={{ value: rs(c.amount), label: `${c.name} · ${pctOf(c.amount, s.total)}% of sales` }} />
                     </li>
                   ))}
                 </ul>
@@ -248,9 +248,9 @@ function ReportBody({ d }: { d: Report }) {
                       const r = d.week.find(x => x.w === w);
                       const top = !!r?.n && r.n === wmax;
                       return (
-                        <li key={w} className="flex items-center gap-2.5 text-[12.5px]" title={`${WEEKDAYS[w - 1]}: ${plural(r?.n || 0, 'bill')}, ${rs(r?.t || 0)}`}>
+                        <li key={w} className="flex items-center gap-2.5 text-[12.5px]">
                           <span className={cn('w-9 shrink-0', top ? 'font-bold text-ink' : 'text-ink-3')}>{WEEKDAYS[w - 1]}</span>
-                          <div className="flex-1"><Bar value={r?.n || 0} max={wmax} /></div>
+                          <div className="flex-1"><Bar value={r?.n || 0} max={wmax} tip={{ value: plural(r?.n || 0, 'bill'), label: `${WEEKDAYS[w - 1]} · ${rs(r?.t || 0)}` }} /></div>
                           <span className="tnum w-8 shrink-0 text-right font-semibold">{r?.n || 0}</span>
                           <span className="tnum hidden w-20 shrink-0 text-right text-ink-3 sm:inline">{rs(r?.t || 0)}</span>
                         </li>

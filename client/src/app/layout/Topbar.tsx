@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { CalendarDays, ChevronLeft, LayoutGrid, MapPin, SquarePlus, type LucideIcon } from 'lucide-react';
+import { ChevronLeft, LayoutGrid, Search, SquarePlus, type LucideIcon } from 'lucide-react';
 import { useSession } from '@/stores/session';
-import { useOnline } from '@/hooks/useOnline';
 import { ShopMark } from '@/features/print/ShopMark';
-import { cn } from '@/lib/cn';
 import { MONTHS, WEEKDAYS } from '@/lib/format';
 import { MORE_ROUTES, NAV, NAV_SETTINGS } from '../nav';
 
-/** The section the URL belongs to (longest matching nav entry), for the title on the left. */
+/** The section the URL belongs to (longest matching nav entry), for the phone title. */
 function useSection(pathname: string): { label: string; icon: LucideIcon } {
   if (pathname === '/more') return { label: 'More', icon: LayoutGrid };
   const all = [...NAV, NAV_SETTINGS];
@@ -31,71 +29,67 @@ function useNow() {
 }
 
 /**
- * Top bar: where you are (section) + whose shop (name · location) on the left;
- * today's date + live time, connection status and a New Bill shortcut on the right.
+ * Top bar. Desktop: search (bills, customers, phones) on the left; today's date and the
+ * person logged in on the right. Phone: back / logo + the section name + the date.
  */
 export function Topbar() {
   const settings = useSession(s => s.settings);
+  const user = useSession(s => s.user);
   const { pathname } = useLocation();
   const navigate = useNavigate();
-  const online = useOnline();
   const now = useNow();
   const section = useSection(pathname);
+  const [q, setQ] = useState('');
   const back = pathname !== '/' && pathname !== '/more';
   const goBack = () => navigate(MORE_ROUTES.includes(pathname) && matchMedia('(max-width: 767px)').matches ? '/more' : '/');
   const time = now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
-  const dateShort = `${WEEKDAYS[now.getDay()]}, ${String(now.getDate()).padStart(2, '0')} ${MONTHS[now.getMonth()]} ${now.getFullYear()}`;
-  const Icon = section.icon;
+  const dateShort = `${WEEKDAYS[now.getDay()]}, ${String(now.getDate()).padStart(2, '0')} ${MONTHS[now.getMonth()]}`;
+  const owner = user?.role === 'owner';
+  const search = () => { const t = q.trim(); navigate(t ? `/bills?q=${encodeURIComponent(t)}` : '/bills'); setQ(''); };
 
   return (
-    <header className="z-20 flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface/90 px-3 backdrop-blur-md supports-[backdrop-filter]:bg-surface/80 md:h-16 md:gap-4 md:px-6">
-      {/* phone: back or logo */}
+    <header className="z-20 flex h-14 shrink-0 items-center gap-3 border-b border-line bg-surface/90 px-3 backdrop-blur-md md:h-[76px] md:rounded-[28px] md:border-0 md:bg-panel md:px-5 md:backdrop-blur-none">
+      {/* phone: back or logo + section */}
       {back ? (
         <button onClick={goBack} aria-label="Back" className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-xl text-ink-2 transition-colors duration-200 hover:bg-line-soft md:hidden">
           <ChevronLeft className="size-5" aria-hidden />
         </button>
       ) : <div className="md:hidden"><ShopMark settings={settings} size="sm" /></div>}
+      <span className="min-w-0 flex-1 truncate text-[16px] font-extrabold text-ink md:hidden">{section.label}</span>
 
-      {/* section + shop */}
-      <div className="flex min-w-0 flex-1 items-center gap-3">
-        <span className="hidden size-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 md:grid" aria-hidden><Icon className="size-[19px]" /></span>
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className="truncate text-[16px] font-extrabold leading-tight text-ink md:text-[17px]">{section.label}</span>
-            <span aria-hidden className="hidden h-4 w-px bg-line md:block" />
-            <span className="hidden truncate font-display text-[15px] font-bold leading-tight text-brand-700 md:block">{settings.shop_name}</span>
-          </div>
-          {settings.address && (
-            <p className="mt-0.5 flex min-w-0 items-center gap-1 text-[12px] text-ink-3" title={settings.address}>
-              <MapPin className="size-3.5 shrink-0 text-leaf-600" aria-hidden />
-              <span className="truncate">{settings.address}</span>
-            </p>
-          )}
-        </div>
-      </div>
+      {/* desktop: search */}
+      <form role="search" className="relative hidden min-w-0 max-w-[420px] flex-1 md:block" onSubmit={e => { e.preventDefault(); search(); }}>
+        <Search className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-ink-3" aria-hidden />
+        <input type="search" value={q} onChange={e => setQ(e.target.value)} aria-label="Search bills" placeholder="Search bills, customers or phone…"
+          className="h-12 w-full rounded-full border-0 bg-white pl-11 pr-4 text-[14px] text-ink shadow-[0_1px_2px_rgba(16,40,28,.06)] ring-1 ring-line-soft outline-none placeholder:text-ink-3/80 focus:ring-2 focus:ring-brand-700/40" />
+      </form>
+      <span className="hidden flex-1 md:block" />
 
       {/* right side */}
       <div className="flex shrink-0 items-center gap-2 md:gap-3">
-        <span className={cn('hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold lg:inline-flex', online ? 'bg-ok-soft text-ok' : 'bg-danger-soft text-danger')}
-          role="status" aria-label={online ? 'Online' : 'Offline: reconnect to save bills'}>
-          <i aria-hidden className={cn('size-2 rounded-full', online ? 'bg-ok' : 'bg-danger')} />{online ? 'Online' : 'Offline'}
-        </span>
-        <div className="flex items-center gap-2 rounded-xl border border-line bg-soft px-2.5 py-1.5 md:px-3" aria-label={`Today ${dateShort}, ${time}`}>
-          <CalendarDays className="size-4 shrink-0 text-brand-600 max-sm:hidden" aria-hidden />
-          <div className="text-right leading-tight">
-            <div className="text-[12.5px] font-bold text-ink md:text-[13px]">
-              <span className="max-sm:hidden">{dateShort}</span>
-              <span className="sm:hidden">{String(now.getDate()).padStart(2, '0')} {MONTHS[now.getMonth()]}</span>
+        <span className="text-[12.5px] font-semibold text-ink-2 md:hidden">{String(now.getDate()).padStart(2, '0')} {MONTHS[now.getMonth()]}</span>
+        <div className="hidden items-center gap-2.5 md:flex">
+          {pathname !== '/bill' && (
+            <Link to="/bill" aria-label="New bill" title="New bill"
+              className="grid size-11 place-items-center rounded-full bg-brand-800 text-white transition-colors duration-150 hover:bg-brand-700 lg:hidden">
+              <SquarePlus className="size-[18px]" aria-hidden />
+            </Link>
+          )}
+          <div className="hidden text-right leading-tight xl:block" aria-label={`Today ${dateShort}, ${time}`}>
+            <div className="text-[13px] font-bold text-ink">{dateShort}</div>
+            <div className="tnum text-[12px] text-ink-3">{time}</div>
+          </div>
+          <span aria-hidden className="mx-1 hidden h-8 w-px bg-line xl:block" />
+          <div className="flex items-center gap-3">
+            <span aria-hidden className="grid size-11 place-items-center rounded-full bg-gradient-to-br from-leaf-400 to-brand-600 text-[15px] font-bold text-white">
+              {(user?.name || '?').charAt(0).toUpperCase()}
+            </span>
+            <div className="hidden min-w-0 leading-tight lg:block">
+              <div className="max-w-[160px] truncate text-[14px] font-bold text-ink">{user?.name}</div>
+              <div className="max-w-[160px] truncate text-[12px] text-ink-3">{owner ? 'Owner' : 'Staff'} · {settings.shop_name}</div>
             </div>
-            <div className="text-[11.5px] text-ink-3 tnum">{time}</div>
           </div>
         </div>
-        {pathname !== '/bill' && (
-          <Link to="/bill" aria-label="New bill"
-            className="hidden h-10 cursor-pointer items-center gap-2 rounded-xl bg-brand-700 px-4 text-[13.5px] font-bold text-white shadow-sm transition-colors duration-200 hover:bg-brand-800 md:inline-flex">
-            <SquarePlus className="size-4" aria-hidden /> New Bill
-          </Link>
-        )}
       </div>
     </header>
   );

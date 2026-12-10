@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Banknote, Clock4, Download, IndianRupee, Pencil, QrCode, Receipt, SearchX, Trash2 } from 'lucide-react';
-import { useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { apiGet, download } from '@/api/client';
 import { Page } from '@/app/layout/AppLayout';
 import { Avatar, Button, Card, Chips, DateRange, Empty, ErrorState, Kpi, KpiSkeleton, ListSkeleton, PageHeader, Pill, SearchInput } from '@/components/ui';
@@ -51,8 +51,13 @@ const dayLabel = (ymd: string) => (ymd === today() ? 'Today' : ymd === daysAgo(1
 export function BillsPage() {
   const owner = useIsOwner();
   const navigate = useNavigate();
-  const [f, setF] = useState('today');
-  const [search, setSearch] = useState('');
+  const [f, setF] = useState(() => (new URLSearchParams(location.search).get('q') ? 'all' : 'today'));
+  const [urlParams] = useSearchParams();
+  // a search typed in the top bar arrives as ?q= (and widens the period to All so it finds older bills too)
+  const urlQ = urlParams.get('q');
+  const [search, setSearch] = useState(() => urlQ || '');
+  const [seenQ, setSeenQ] = useState(urlQ);
+  if (urlQ !== seenQ) { setSeenQ(urlQ); if (urlQ) { setSearch(urlQ); setF('all'); } }
   const [from, setFrom] = useState(daysAgo(30));
   const [to, setTo] = useState(today());
   const q = useDebounced(search.trim(), 300);

@@ -1,87 +1,89 @@
 import type { ReactNode } from 'react';
-import { BadgeCheck, Flower2, ReceiptText, Sprout } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, Flower2, ReceiptText, Sprout } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { BRAND, LOGO, LOGO_ALT } from '@/lib/logo';
 
-/** One leaf (stem at the bottom). Drawn as one shape so it scales cleanly at any size. */
-function Leaf({ className, vein = true }: { className?: string; vein?: boolean }) {
-  return (
-    <svg viewBox="0 0 100 160" aria-hidden className={className}>
-      <path d="M50 158C49 128 18 112 12 78 6 42 30 14 50 2c20 12 44 40 38 76-6 34-37 50-38 80Z" fill="currentColor" />
-      {vein && <path d="M50 152V20M50 60l-18-14M50 84l-24-18M50 108l-20-16M50 72l18-14M50 96l22-18M50 120l16-14" stroke="rgba(255,255,255,.18)" strokeWidth="2" fill="none" strokeLinecap="round" />}
-    </svg>
-  );
-}
+const FEATURES: [typeof ReceiptText, string][] = [
+  [ReceiptText, 'Bills on your own letterhead, PDF and WhatsApp'],
+  [Sprout, 'Plants, pots and supplies in one list'],
+  [Flower2, 'Pay later customers and daily sales'],
+  [BadgeCheck, 'Your GST number printed on every bill'],
+];
 
-/** Soft leaves growing in from the corners of the green panel. */
-function Foliage() {
+/** Decorative mini dashboard on the green panel (shapes only, no real numbers) */
+function Preview() {
+  const bars = [46, 70, 58, 92, 40, 64, 80];
   return (
-    <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-      <Leaf className="absolute -left-10 -bottom-16 h-[340px] rotate-[28deg] text-leaf-500/25" />
-      <Leaf className="absolute left-24 -bottom-24 h-[300px] -rotate-[14deg] text-brand-500/40" />
-      <Leaf className="absolute -left-4 bottom-40 h-[150px] rotate-[62deg] text-leaf-400/20" vein={false} />
-      <Leaf className="absolute -right-12 -top-10 h-[280px] rotate-[200deg] text-leaf-500/20" />
-      <Leaf className="absolute right-20 -top-20 h-[220px] rotate-[160deg] text-brand-500/35" vein={false} />
-      <div className="absolute -right-40 bottom-10 size-[420px] rounded-full bg-leaf-500/10 blur-3xl" />
-      <div className="absolute -left-20 top-10 size-[300px] rounded-full bg-brand-400/20 blur-3xl" />
+    <div aria-hidden className="pointer-events-none mt-10 grid max-w-[460px] grid-cols-[1fr_1.25fr] gap-3">
+      <div className="rounded-[22px] bg-white/95 p-4 text-ink shadow-[0_18px_40px_rgba(0,0,0,.25)]">
+        <div className="flex items-center justify-between">
+          <span className="text-[12px] font-semibold">Today's sales</span>
+          <span className="grid size-7 place-items-center rounded-full border border-ink/60"><ArrowUpRight className="size-3.5" /></span>
+        </div>
+        <div className="mt-4 h-6 w-24 rounded-full bg-brand-800" />
+        <div className="mt-2.5 h-2 w-28 rounded-full bg-ok/30" />
+      </div>
+      <div className="flex items-end gap-1.5 rounded-[22px] bg-white/10 p-4 ring-1 ring-white/15">
+        {bars.map((h, i) => (
+          <span key={i} className="flex-1 rounded-full" style={{
+            height: `${h}%`, minHeight: 18,
+            background: i === 3 ? '#E8F5EC' : i % 3 === 1 ? 'repeating-linear-gradient(135deg,rgba(255,255,255,.55) 0 2px,transparent 2px 6px)' : 'rgba(143,211,168,.75)',
+            outline: i % 3 === 1 ? '1px solid rgba(255,255,255,.35)' : undefined,
+          }} />
+        ))}
+      </div>
     </div>
   );
 }
 
-const FEATURES: [typeof ReceiptText, string][] = [
-  [ReceiptText, 'Bills printed on your own letterhead'],
-  [Sprout, 'Plants, pots and supplies in one list'],
-  [Flower2, 'Pay-later customers and daily sales'],
-  [BadgeCheck, 'GST returns ready for your CA'],
-];
-
 /**
- * Split screen: the nursery's green brand panel (desktop) + the form card.
- * On phones: a short brand header over the card, on the same green background.
+ * Login / first-time setup in the app's look: grey frame, a dark-green brand panel (desktop) and a light panel with
+ * the white form card. Phones: a short brand header above the card.
  */
 type CardSize = 'sm' | 'md' | 'xl';
-const CARD: Record<CardSize, string> = { sm: 'max-w-[420px]', md: 'max-w-[740px]', xl: 'max-w-[980px]' };
+const CARD: Record<CardSize, string> = { sm: 'max-w-[440px]', md: 'max-w-[740px]', xl: 'max-w-[980px]' };
 
 export function AuthLayout({ children, wide, size }: { children: ReactNode; wide?: boolean; size?: CardSize }) {
   const card = size || (wide ? 'xl' : 'sm');
   return (
-    <div className={cn('relative min-h-dvh overflow-hidden lg:grid',
-      card === 'sm' ? 'lg:grid-cols-[1.05fr_1fr]' : 'lg:grid-cols-[minmax(0,.8fr)_minmax(0,1.2fr)]',
-      'bg-[radial-gradient(1000px_600px_at_10%_0%,#187A53_0%,transparent_60%),linear-gradient(160deg,#055A3E_0%,#044634_55%,#022E21_100%)]')}>
-      <Foliage />
-
+    <div className={cn('min-h-dvh bg-panel lg:grid lg:gap-3 lg:bg-frame lg:p-3',
+      card === 'sm' ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,.75fr)_minmax(0,1.25fr)]')}>
       {/* brand panel (desktop) */}
-      <section className="relative hidden flex-col justify-between p-10 text-white lg:flex xl:p-14">
-        <div className="flex items-center gap-3">
-          <img src={LOGO.md} alt="" className="size-11 rounded-full bg-white object-contain ring-2 ring-white/20" />
-          <span className="font-display text-[19px] font-extrabold tracking-[.06em]">{BRAND.short}</span>
+      <section className="relative hidden flex-col overflow-hidden rounded-[28px] bg-[radial-gradient(120%_90%_at_100%_100%,#2E8A5B_0%,#0F4A32_45%,#06281B_100%)] p-10 text-white lg:flex xl:p-14">
+        <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-20" viewBox="0 0 600 800" preserveAspectRatio="none" fill="none" stroke="#8FD3A8" strokeWidth="1">
+          {Array.from({ length: 12 }, (_, i) => <path key={i} d={`M -40 ${520 + i * 18} C 160 ${420 + i * 20}, 340 ${760 - i * 10}, 640 ${440 + i * 22}`} />)}
+        </svg>
+        <div className="relative flex items-center gap-3">
+          <img src={LOGO.md} alt="" className="size-11 rounded-full bg-white object-contain" />
+          <div className="leading-tight">
+            <div className="text-[16px] font-bold">{BRAND.short}</div>
+            <div className="text-[12px] text-white/60">Billing</div>
+          </div>
         </div>
-        <div className="max-w-[460px]">
-          <img src={LOGO.lg} alt={LOGO_ALT} width={132} height={132}
-            className="mb-7 size-[132px] rounded-full bg-white object-contain p-1 shadow-[0_20px_60px_rgba(0,0,0,.35)] ring-4 ring-leaf-400/40" />
-          <h2 className="font-display text-[40px] font-extrabold leading-[1.02] xl:text-[46px]">
-            {BRAND.name.replace(/ Nursery$/, '')}<br /><span className="text-leaf-400">Nursery</span>
-          </h2>
-          <p className="mt-4 text-[15px] leading-relaxed text-white/75">{BRAND.lines[0]}.<br />{BRAND.lines[1]}.</p>
-          <ul className="mt-8 grid gap-3 text-[14px] text-white/90">
+        <div className="relative mt-auto">
+          <h2 className="max-w-[520px] text-[38px] font-bold leading-[1.08] tracking-tight xl:text-[44px]">{BRAND.name}</h2>
+          <p className="mt-3 max-w-[460px] text-[15px] leading-relaxed text-white/70">{BRAND.lines[0]}. {BRAND.lines[1]}.</p>
+          <ul className="mt-7 grid gap-2.5 text-[14px] text-white/90">
             {FEATURES.map(([Icon, t]) => (
               <li key={t} className="flex items-center gap-3">
-                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-leaf-500/20 text-leaf-300 ring-1 ring-leaf-400/30"><Icon className="size-4" /></span>{t}
+                <span className="grid size-8 shrink-0 place-items-center rounded-full bg-white/12 ring-1 ring-white/20"><Icon className="size-4" /></span>{t}
               </li>
             ))}
           </ul>
+          <Preview />
         </div>
-        <p className="text-[12px] text-white/45">{BRAND.place}</p>
+        <p className="relative mt-10 text-[12px] text-white/45">{BRAND.place}</p>
       </section>
 
-      {/* form */}
-      <section className="relative flex min-h-dvh flex-col items-center justify-center gap-5 p-4 py-8 lg:min-h-0">
-        <div className="flex flex-col items-center text-center text-white lg:hidden">
-          <img src={LOGO.md} alt={LOGO_ALT} width={72} height={72} className="size-[72px] rounded-full bg-white object-contain shadow-lg shadow-black/30 ring-4 ring-leaf-400/40" />
-          <div className="mt-3 font-display text-[21px] font-extrabold leading-tight">{BRAND.name}</div>
-          <div className="text-[12.5px] text-white/65">{BRAND.lines[0]}</div>
+      {/* form panel */}
+      <section className="flex min-h-dvh flex-col items-center justify-center gap-6 p-4 py-8 lg:min-h-0 lg:rounded-[28px] lg:bg-panel">
+        <div className="flex flex-col items-center text-center lg:hidden">
+          <img src={LOGO.md} alt={LOGO_ALT} width={72} height={72} className="size-[72px] rounded-full bg-white object-contain shadow-[0_10px_30px_rgba(11,63,43,.2)]" />
+          <div className="mt-3 text-[20px] font-bold leading-tight tracking-tight text-ink">{BRAND.name}</div>
+          <div className="text-[12.5px] text-ink-3">{BRAND.lines[0]}</div>
         </div>
-        <div className={cn('w-full rounded-[28px] bg-surface p-6 shadow-pop sm:p-8', CARD[card])}>{children}</div>
+        <div className={cn('w-full rounded-[28px] bg-white p-6 shadow-[0_1px_2px_rgba(16,40,28,.04),0_20px_50px_rgba(16,40,28,.08)] sm:p-9', CARD[card])}>{children}</div>
+        <p className="hidden text-[12px] text-ink-3 lg:block">© {new Date().getFullYear()} {BRAND.name}</p>
       </section>
     </div>
   );
@@ -89,11 +91,11 @@ export function AuthLayout({ children, wide, size }: { children: ReactNode; wide
 
 export function AuthHeader({ icon, title, subtitle, plain }: { icon: ReactNode; title: ReactNode; subtitle?: ReactNode; plain?: boolean }) {
   return (
-    <div className="mb-5 text-center">
+    <div className="mb-6 text-center">
       {plain ? <div className="mx-auto mb-3 flex justify-center">{icon}</div>
-        : <div className="mx-auto mb-3 grid size-16 place-items-center rounded-2xl bg-gradient-to-br from-leaf-300 to-leaf-500 text-[28px] text-brand-800 shadow-lg shadow-leaf-500/30">{icon}</div>}
-      <h1 className="font-display text-[24px] font-extrabold leading-tight text-brand-700">{title}</h1>
-      {subtitle && <p className="mt-1 text-[13.5px] text-ink-3">{subtitle}</p>}
+        : <div className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] text-[24px] text-white shadow-[0_10px_24px_rgba(11,63,43,.25)]">{icon}</div>}
+      <h1 className="text-[26px] font-bold leading-tight tracking-tight text-ink">{title}</h1>
+      {subtitle && <p className="mt-1.5 text-[14px] text-ink-3">{subtitle}</p>}
     </div>
   );
 }

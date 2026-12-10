@@ -53,13 +53,13 @@ function niceScale(max: number) {
 /* ---------------- tooltip ---------------- */
 interface Tip { x: number; y: number; value: ReactNode; label: ReactNode; sub?: ReactNode; color?: string }
 /** One tooltip per chart, positioned in % of the chart box (no measuring). Value is the strong element. */
-function Tooltip({ tip, w, h }: { tip: Tip | null; w: number; h: number }) {
+export function Tooltip({ tip, w, h }: { tip: Tip | null; w: number; h: number }) {
   if (!tip) return null;
   const fx = tip.x / w, fy = tip.y / h;
   const shift = fx < 0.14 ? '0%' : fx > 0.86 ? '-100%' : '-50%';
   return (
     <div role="status" aria-live="polite"
-      className="pointer-events-none absolute z-10 min-w-[96px] whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2 text-left shadow-[0_10px_30px_rgba(18,38,29,.16)]"
+      className="chart-tip pointer-events-none absolute z-10 min-w-[96px] whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2 text-left shadow-[0_10px_30px_rgba(18,38,29,.16)]"
       style={{ left: `${fx * 100}%`, top: `${fy * 100}%`, transform: `translate(${shift}, calc(-100% - 10px))` }}>
       <div className="text-[15px] font-extrabold leading-tight text-ink">{tip.value}</div>
       <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-ink-3">
@@ -127,7 +127,8 @@ export function ColumnChart({ points, label, tick, highlight, height = 240, widt
               className="cursor-pointer outline-none [&:focus-visible>rect:first-child]:stroke-brand-500" onPointerEnter={() => show(i)} onFocus={() => show(i)} onBlur={hide}>
               <rect x={L + i * slot + 1} y={T - 6} width={slot - 2} height={base - T + 6} rx={6} fill={on ? 'rgba(24,122,83,.06)' : 'transparent'} stroke="transparent" strokeWidth="2" />
               {v > 0
-                ? <path d={columnPath(x, Math.min(yt, base - 2), bw, base)} fill={hl ? CHART.accent : CHART.series} opacity={hover !== null && !on ? 0.55 : 1} className="transition-opacity duration-150" />
+                ? <path d={columnPath(x, Math.min(yt, base - 2), bw, base)} fill={hl ? CHART.accent : CHART.series} opacity={hover !== null && !on ? 0.45 : 1}
+                    style={{ transformBox: 'fill-box', transformOrigin: 'bottom', transform: on ? 'scale(1.12, 1.04)' : 'none', transition: 'transform .2s cubic-bezier(.2,.8,.2,1), opacity .15s', filter: on ? 'brightness(1.1)' : undefined }} />
                 : <rect x={x} y={base - 1.5} width={bw} height={1.5} fill={CHART.axis} />}
               {labelled && !on && <text x={x + bw / 2} y={yt - 7} textAnchor="middle" className="fill-ink-2 text-[11px] font-semibold tnum">{short(v)}</text>}
               <text x={x + bw / 2} y={H - 8} textAnchor="middle" className={cn('text-[11px] tnum', hl ? 'fill-ink font-bold' : 'fill-ink-3')}>{tick(p, i)}</text>
@@ -193,11 +194,15 @@ export function TrendChart({ points, label, height = 230, mark = 'last' }: {
         {points.map((p, k) => (k % every === 0 || k === n - 1) && !(k === n - 1 && k % every && k % every < every / 2)
           ? <text key={k} x={x(k)} y={H - 8} textAnchor="middle" className="fill-ink-3 text-[11px] tnum">{label(p)}</text> : null)}
         {n > 0 && <path d={area} fill={`url(#wash-${gid})`} />}
-        {n > 0 && <path d={line} fill="none" stroke={CHART.series} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />}
+        {n > 0 && <path d={line} fill="none" stroke={CHART.series} strokeWidth={i === null ? 2 : 2.5} strokeLinejoin="round" strokeLinecap="round" style={{ transition: 'stroke-width .2s' }} />}
         {cur && i !== null && (
           <g aria-hidden>
-            <line x1={x(i)} x2={x(i)} y1={T - 6} y2={y(0)} stroke={CHART.axis} strokeWidth="1" />
-            <circle cx={x(i)} cy={y(cur.t)} r="5" fill={CHART.series} stroke={CHART.surface} strokeWidth="2" />
+            <line x1={0} x2={0} y1={T - 6} y2={y(0)} stroke={CHART.series} strokeOpacity=".35" strokeWidth="1" strokeDasharray="3 3"
+              style={{ transform: `translateX(${x(i)}px)`, transition: 'transform .15s ease-out' }} />
+            <g style={{ transform: `translate(${x(i)}px, ${y(cur.t)}px)`, transition: 'transform .15s ease-out' }}>
+              <circle r="5" fill={CHART.series} className="pt-ring" />
+              <circle r="5.5" fill={CHART.series} stroke={CHART.surface} strokeWidth="2" />
+            </g>
           </g>
         )}
         {last && i === null && (
@@ -231,14 +236,14 @@ export function SegmentedBar({ parts, total: totalIn, legend = true }: { parts: 
   return (
     <div>
       <div className="relative" onPointerLeave={() => setTip(null)}>
-        <div className="flex h-7 w-full gap-[2px] overflow-hidden rounded-[4px]" role="img" aria-label={total ? name : 'Nothing yet'}>
+        <div className="flex h-7 w-full gap-[2px] rounded-[4px] py-px" role="img" aria-label={total ? name : 'Nothing yet'}>
           {total ? shown.map(p => {
             const w = (p.value / total) * 100, mid = acc + w / 2;
             acc += w;
             return (
               <button key={p.name} type="button" aria-label={`${p.name}: ${rs(p.value)}, ${pct(p.value)}%`}
-                className="relative h-full min-w-[3px] cursor-pointer rounded-[4px] outline-none transition-opacity duration-150 focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1 hover:opacity-90"
-                style={{ width: `${w}%`, background: p.color }}
+                className="relative h-full min-w-[3px] cursor-pointer rounded-[4px] outline-none transition-[opacity,transform,filter] duration-200 focus-visible:ring-2 focus-visible:ring-ink focus-visible:ring-offset-1"
+                style={{ width: `${w}%`, background: p.color, opacity: tip && tip.p.name !== p.name ? 0.45 : 1, transform: tip?.p.name === p.name ? 'scaleY(1.12)' : undefined, filter: tip?.p.name === p.name ? 'brightness(1.08)' : undefined }}
                 onPointerEnter={() => setTip({ p, at: mid })} onFocus={() => setTip({ p, at: mid })} onBlur={() => setTip(null)}>
                 {w >= 13 && <span className="absolute inset-y-0 left-2 flex items-center text-[12px] font-bold" style={{ color: INK_ON[p.color] || '#fff' }}>{pct(p.value)}%</span>}
               </button>
@@ -246,7 +251,7 @@ export function SegmentedBar({ parts, total: totalIn, legend = true }: { parts: 
           }) : <div className="h-full w-full rounded-[4px] bg-line-soft" />}
         </div>
         {tip && (
-          <div role="status" className="pointer-events-none absolute bottom-full z-10 mb-2 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2 shadow-[0_10px_30px_rgba(18,38,29,.16)]"
+          <div key={tip.p.name} role="status" className="chart-tip pointer-events-none absolute bottom-full z-10 mb-2 whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-2 shadow-[0_10px_30px_rgba(18,38,29,.16)]"
             style={{ left: `${tip.at}%`, transform: `translateX(${tip.at < 15 ? '-10%' : tip.at > 85 ? '-90%' : '-50%'})` }}>
             <div className="text-[15px] font-extrabold leading-tight text-ink">{rs(tip.p.value)}</div>
             <div className="mt-0.5 flex items-center gap-1.5 text-[12px] text-ink-3">
@@ -274,10 +279,25 @@ export function SegmentedBar({ parts, total: totalIn, legend = true }: { parts: 
 
 /* ---------------- small figures ---------------- */
 /** Thin meter for ranked lists: one hue, the track is a lighter step of the same ramp, fully rounded. */
-export function Bar({ value, max, color = CHART.series, track = '#E3EFE7' }: { value: number; max: number; color?: string; track?: string }) {
+export function Bar({ value, max, color = CHART.series, track = '#E3EFE7', tip }: {
+  value: number; max: number; color?: string; track?: string;
+  /** hover / focus tooltip (value first) shown above the end of the bar */
+  tip?: { value: ReactNode; label: ReactNode };
+}) {
+  const w = Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100));
   return (
-    <div className="h-2 overflow-hidden rounded-full" style={{ background: track }} role="presentation">
-      <i className="block h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none" style={{ width: `${Math.max(0, Math.min(100, (value / Math.max(1, max)) * 100))}%`, background: color }} />
+    <div className={cn('group/bar relative py-1 outline-none', tip && 'cursor-pointer')} tabIndex={tip ? 0 : undefined}
+      aria-label={tip ? `${typeof tip.label === 'string' ? tip.label : ''} ${typeof tip.value === 'string' ? tip.value : ''}`.trim() || undefined : undefined}>
+      <div className="h-2 overflow-hidden rounded-full transition-transform duration-200 group-hover/bar:scale-y-150 group-focus-visible/bar:scale-y-150" style={{ background: track }} role="presentation">
+        <i className="block h-full rounded-full transition-[width,filter] duration-500 group-hover/bar:brightness-110 motion-reduce:transition-none" style={{ width: `${w}%`, background: color }} />
+      </div>
+      {tip && (
+        <div role="status" className="pointer-events-none absolute bottom-full z-10 mb-1 hidden whitespace-nowrap rounded-xl border border-line bg-surface px-3 py-1.5 shadow-[0_10px_30px_rgba(18,38,29,.16)] group-hover/bar:block group-hover/bar:[animation:tip-in_.16s_ease-out_both] group-focus-visible/bar:block"
+          style={{ left: `${Math.min(88, Math.max(12, w))}%`, transform: 'translateX(-50%)' }}>
+          <div className="tnum text-[14px] font-extrabold leading-tight text-ink">{tip.value}</div>
+          <div className="text-[11.5px] text-ink-3">{tip.label}</div>
+        </div>
+      )}
     </div>
   );
 }

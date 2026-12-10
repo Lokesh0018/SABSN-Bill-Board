@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { toast } from '@/lib/notify';
-import { Outlet, ScrollRestoration } from 'react-router';
+import { Outlet, ScrollRestoration, useLocation } from 'react-router';
+import { cn } from '@/lib/cn';
 import { WifiOff } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -10,6 +11,7 @@ import { useOnline } from '@/hooks/useOnline';
 
 export function AppLayout() {
   const online = useOnline();
+  const { pathname } = useLocation();
   // Ctrl+P outside an open bill: the screen itself is not printable (it would come out blank) — say how to print instead.
   // An open bill catches Ctrl+P first and prints itself.
   useEffect(() => {
@@ -23,16 +25,17 @@ export function AppLayout() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div className="flex h-dvh overflow-hidden md:gap-3 md:p-3">
       <Sidebar />
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col md:gap-3">
         <Topbar />
         {!online && (
-          <div className="flex items-center gap-2 bg-ink px-4 py-1.5 text-[12.5px] font-medium text-white">
+          <div className="flex items-center gap-2 bg-ink px-4 py-1.5 text-[12.5px] font-medium text-white md:rounded-2xl">
             <WifiOff className="size-3.5" /> No internet · reconnect to save the bill
           </div>
         )}
-        <main id="main" className="relative min-h-0 flex-1 overflow-y-auto pb-[calc(64px+env(safe-area-inset-bottom))] md:pb-0">
+        <main id="main" className={cn('relative min-h-0 flex-1 overflow-y-auto pb-[calc(64px+env(safe-area-inset-bottom))] md:rounded-[28px] md:bg-panel md:pb-0',
+          'no-scrollbar', pathname === '/bill' && 'lg:overflow-hidden')}>   {/* every page scrolls without a visible bar; New Bill fits the screen on desktop */}
           <Outlet />
         </main>
         <BottomNav />
