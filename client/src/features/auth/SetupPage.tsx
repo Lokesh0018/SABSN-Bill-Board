@@ -68,7 +68,7 @@ export function SetupPage() {
         <header className="mb-6 flex items-center gap-4">
           <ShopMark size="md" className="size-14" />
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-[22px] font-extrabold leading-tight text-brand-800 sm:text-[24px]">
+            <h1 className="text-[22px] font-extrabold leading-tight text-brand-800 sm:text-[24px]">
               Welcome to {settings.shop_name || 'SABSN'}
             </h1>
             <p className="mt-0.5 text-[13px] text-ink-3">Set up your shop in one step.</p>

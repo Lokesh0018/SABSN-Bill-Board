@@ -19,7 +19,6 @@ import * as auth from './modules/auth.js';
 import * as settings from './modules/settings.js';
 import * as products from './modules/products.js';
 import * as bills from './modules/bills.js';
-import * as gst from './modules/gst.js';
 import * as gstnumbers from './modules/gstnumbers.js';
 
 /* ---------------- API routes ---------------- */
@@ -31,14 +30,9 @@ const ROUTES = {
   'POST auth/password': auth.rAuthPassword,
   'POST auth/phone': auth.rAuthPhone,
   'POST auth/email': auth.rAuthEmail,
-  'POST auth/pass-check': auth.rAuthPassCheck,
   'GET auth/account': auth.rAuthAccount,
   'GET dashboard': settings.rDashboard,
-  'GET users': auth.rUsersList,
-  'POST users/add': auth.rUsersAdd,
-  'POST users/remove': auth.rUsersRemove,
   'POST settings': settings.rSettingsSave,
-  'POST settings/gst': settings.rSettingsBillGst,
   'GET products': products.rProductsList,
   'POST products/save': products.rProductsSave,
   'POST products/hide': products.rProductsHide,
@@ -47,13 +41,11 @@ const ROUTES = {
   'POST products/import': products.rProductsImport,
   'GET products/template': products.rProductsTemplate,
   'GET customers/lookup': bills.rCustomersLookup,
-  'GET customers/search': bills.rCustomersSearch,
   'GET dues': bills.rDuesList,
   'POST products/delete': products.rProductsDelete,
   'GET badges': settings.rBadges,
   'GET dues/customer': bills.rDuesCustomer,
   'POST dues/pay': bills.rDuesPay,
-  'POST bills': bills.rBillsCreate,
   'POST bills/custom': bills.rBillsCustom,
   'GET bills': bills.rBillsList,
   'GET bills/get': bills.rBillsGet,
@@ -67,21 +59,6 @@ const ROUTES = {
   'GET gstins': gstnumbers.rGstinsList,
   'POST gstins/save': gstnumbers.rGstinsSave,
   'POST gstins/delete': gstnumbers.rGstinsDelete,
-  'GET gst/overview': gst.rGstOverview,
-  'GET gst/cmp08': gst.rGstCmp08,
-  'GET gst/gstr4': gst.rGstGstr4,
-  'GET gst/hsn': gst.rGstHsn,
-  'GET gst/export': gst.rGstExport,
-  'GET gst/report': gst.rGstReport,
-  'POST gst/settings': gst.rGstSettings,
-  'GET gst/split': gst.rGstSplit,
-  'POST gst/filed': gst.rGstFiled,
-  'POST gst/unfile': gst.rGstUnfile,
-  'GET purchases': gst.rPurchasesList,
-  'POST purchases/save': gst.rPurchasesSave,
-  'POST purchases/delete': gst.rPurchasesDelete,
-  'POST purchases/photo': gst.rPurchasesPhotoUpload,
-  'GET purchases/photo': gst.rPurchasesPhotoView,
   'GET products/sales': products.rProductsSales,
 };
 for (const [k, fn] of Object.entries(ROUTES)) if (typeof fn !== 'function') throw new Error(`Route ${k}: handler missing`);
