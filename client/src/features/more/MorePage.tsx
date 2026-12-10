@@ -1,16 +1,13 @@
 import { useEffect, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { BarChart3, ChevronRight, Clock4, Download, FileText, LogOut, Package, ReceiptText, Settings, Smartphone } from 'lucide-react';
+import { BarChart3, ChevronRight, Clock4, Download, FileText, LogOut, Package, Settings } from 'lucide-react';
 import { Page } from '@/app/layout/AppLayout';
 import { useBadges } from '@/app/useBadges';
 import { Avatar, IconBadge, PageHeader, type KpiTone } from '@/components/ui';
-import { openDialog } from '@/stores/dialogs';
 import { useIsOwner, useSession } from '@/stores/session';
 import { download } from '@/api/client';
-import { gstStateText } from '@/lib/gst';
 import { toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
-import { GstBillDialog } from '@/features/gst/components/GstBillDialog';
 import { activeProducts, useProducts } from '@/features/products/queries';
 
 function Row({ icon, tone = 'brand', label, hint, right, onClick, badge }: {
@@ -46,13 +43,12 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 export function MorePage() {
   const navigate = useNavigate();
   const owner = useIsOwner();
-  const { user, settings, logout } = useSession();
+  const { user, logout } = useSession();
   const badges = useBadges();
   const products = activeProducts(useProducts().data);
   // on a computer the sidebar has everything: no "More" page there
   useEffect(() => { if (matchMedia('(min-width: 768px)').matches) navigate('/', { replace: true }); }, [navigate]);
   if (!owner) return null;
-  const gst = gstStateText(settings);
 
   return (
     <Page>
@@ -69,14 +65,12 @@ export function MorePage() {
       <Group title="Money">
         <Row icon={<BarChart3 />} label="Sales reports" hint="Day, month and product sales" onClick={() => navigate('/reports')} />
         <Row icon={<Clock4 />} tone="soil" label="Pay later (dues)" hint="Customers who still have to pay" badge={badges?.dues} onClick={() => navigate('/dues')} />
-        <Row icon={<ReceiptText />} tone="info" label="Purchases" hint="Bills from your suppliers" onClick={() => navigate('/gst/purchases')} />
-        <Row icon={<FileText />} tone={gst.on ? 'ok' : 'brand'} label="GST on bills" hint={gst.text} onClick={() => openDialog(<GstBillDialog />)} />
+        <Row icon={<FileText />} tone="ok" label="GST numbers" hint="Add, edit or remove the GST numbers for bills" onClick={() => navigate('/gst')} />
       </Group>
 
       <Group title="Shop">
         <Row icon={<Package />} label="Products" hint="Add, edit, photos, import" right={products.length || undefined} onClick={() => navigate('/products')} />
         <Row icon={<Settings />} label="Shop details, printers & login" onClick={() => navigate('/settings')} />
-        <Row icon={<Smartphone />} label="Devices" hint="Phones and computers that can log in" right={badges?.phones || undefined} onClick={() => navigate('/settings')} />
         <Row icon={<Download />} label="Backup" hint="Download all your data" onClick={() => { download('backup'); toast('Backup downloading…'); }} />
       </Group>
 

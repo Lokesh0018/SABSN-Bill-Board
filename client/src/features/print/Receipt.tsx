@@ -7,13 +7,15 @@ import { dmy, pct, prettyPhone, rs2 } from '@/lib/format';
 import { amountInWords } from '@/lib/words';
 import { LOGO, LOGO_ALT } from '@/lib/logo';
 import { GUARANTEE, WHATSAPP } from '@/lib/billExtras';
+import { settingsForBill } from '@/features/gst/queries';
 
 /**
  * 3-inch (80 mm) receipt for the browser print window. Thermal paper prints black only, so the design uses
  * black text, rules and solid black bars (no greys): shop header → bill details → numbered products →
  * boxed total → payment → guarantee + WhatsApp QR → thank-you.
  */
-export function Receipt({ bill: b, settings: s }: { bill: Bill; settings: Settings }) {
+export function Receipt({ bill: b, settings: shop }: { bill: Bill; settings: Settings }) {
+  const s = settingsForBill(b, shop);   // this bill's own GST number
   const tax = isTaxBill(b);
   const scheme = gstScheme(s);
   const pieces = b.items.reduce((t, l) => t + l.qty, 0);

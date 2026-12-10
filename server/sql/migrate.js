@@ -144,12 +144,38 @@ async function widenPhones() {
   }
 }
 
+/** Printers were removed from Settings: the "Print Bill prints A4 / receipt / both" setting is gone. */
+async function dropPrintMode() {
+  const has = Number((await q(`SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'settings' AND COLUMN_NAME = 'print_mode'`)).col);
+  if (!has) return;
+  if (DRY) return console.log('would drop settings.print_mode');
+  await q('ALTER TABLE `settings` DROP COLUMN `print_mode`');
+  console.log('dropped settings.print_mode (printer setting removed)');
+}
+
+/** GST numbers per bill: bills.seller_gstin, and the Settings GSTIN as the first saved GST number. */
+async function gstNumbers() {
+  const has = (await q(`SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bills' AND COLUMN_NAME = 'seller_gstin'`)).col;
+  if (!Number(has)) {
+    if (DRY) console.log('would add bills.seller_gstin');
+    else { await q("ALTER TABLE `bills` ADD COLUMN `seller_gstin` VARCHAR(15) NULL AFTER `customer_gstin`"); console.log('added bills.seller_gstin (GST number picked on each bill)'); }
+  }
+  const n = Number((await q('SELECT COUNT(*) FROM gst_numbers')).col);
+  const set = (await q('SELECT gstin, shop_name FROM settings WHERE id = 1')).row;
+  if (!n && set?.gstin) {
+    if (DRY) console.log(`would save ${set.gstin} as the first GST number`);
+    else { await q('INSERT IGNORE INTO gst_numbers (gstin, name) VALUES (?, ?)', [set.gstin, set.shop_name || '']); console.log(`GST numbers: added ${set.gstin} from Settings`); }
+  }
+}
+
 try {
   await withContext(newContext(), async () => {
     console.log(`Database: ${cfg().db_name}`);
     await createSchema();
     await convertOldLayout();
     await widenPhones();
+    await gstNumbers();
+    await dropPrintMode();
     const owner = (await q("SELECT email FROM users WHERE role = 'owner' AND active = 1 LIMIT 1")).row;
     console.log(owner ? `owner login: ${owner.email || '(no email yet: npm run set-login -- --email=...)'}` : 'no owner login yet: open the app to set it up (or npm run seed:demo)');
   });

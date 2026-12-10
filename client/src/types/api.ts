@@ -4,7 +4,6 @@ export type Role = 'owner' | 'staff';
 export type PayMode = 'Cash' | 'UPI' | 'Later';
 export type GstMode = 'none' | 'add' | 'incl';
 export type GstScheme = 'composition' | 'regular';
-export type PrintMode = 'a4' | 'rc' | 'both';
 
 export interface User {
   id: number;
@@ -24,7 +23,6 @@ export interface Settings {
   terms: string;
   jurisdiction: string;
   next_bill_no: number | string;
-  print_mode: PrintMode;
   bill_gst_on: boolean | number;
   bill_gst_rate: number | string;
   bill_gst_mode: 'add' | 'incl';
@@ -80,6 +78,8 @@ export interface Bill {
   date: string;
   time: string;
   customer: { name: string; phone: string; gstin: string };
+  /** the shop GSTIN picked on this bill: '' = No GST, null/undefined = older bill (the Settings GSTIN) */
+  gstin?: string | null;
   total: number;
   gst?: BillGst;
   items_count: number;
@@ -151,3 +151,6 @@ export interface DueCustomerResponse {
   bills: { id: number; bill_no: number; sl_no?: string; date: string; total: number; advance: number; kind: string; status: string }[];
   payments: { at: string; method: string; note?: string; amount: number }[];
 }
+
+/** One of the shop's GST numbers (GST page) */
+export interface GstNumber { id: number; gstin: string; name: string; bills: number }

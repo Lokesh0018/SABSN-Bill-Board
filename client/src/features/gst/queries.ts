@@ -1,17 +1,15 @@
 import { useQuery } from '@tanstack/react-query';
-import { useOutletContext } from 'react-router';
 import { apiGet } from '@/api/client';
-import { queryClient } from '@/app/queryClient';
-import type { GstOverview } from './types';
+import type { Bill, GstNumber, Settings } from '@/types/api';
 
-export function useGstOverview(fy: string) {
-  return useQuery({ queryKey: ['gst', 'overview', fy], queryFn: () => apiGet<GstOverview>('gst/overview', { fy }), placeholderData: p => p });
+/** The shop's saved GST numbers (GST page; New Bill's GST box) */
+export function useGstins() {
+  return useQuery({ queryKey: ['gstins'], queryFn: () => apiGet<{ gstins: GstNumber[] }>('gstins').then(d => d.gstins), staleTime: 60_000 });
 }
 
-export const refreshGst = () => {
-  queryClient.invalidateQueries({ queryKey: ['gst'] });
-  queryClient.invalidateQueries({ queryKey: ['badges'] });
-};
+/** The GSTIN printed on a bill: the one picked on it; older bills (none saved) show the Settings GSTIN */
+export const billGstin = (b: Pick<Bill, 'gstin'>, s: Pick<Settings, 'gstin'>) =>
+  b.gstin === null || b.gstin === undefined ? String(s.gstin || '') : b.gstin;
 
-export interface GstCtx { fy: string; ov: GstOverview; setQuarter: (q: number) => void; quarter: number }
-export const useGst = () => useOutletContext<GstCtx>();
+/** Settings as seen by one bill's print: its own GSTIN (so BILL / BILL OF SUPPLY / TAX INVOICE and the header follow it) */
+export const settingsForBill = <S extends Pick<Settings, 'gstin'>>(b: Pick<Bill, 'gstin'>, s: S): S => ({ ...s, gstin: billGstin(b, s) });

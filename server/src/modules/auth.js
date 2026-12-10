@@ -15,7 +15,7 @@ export const FAILS_PER_IP = 10;         // wrong passwords from one IP (new devi
 export const FAILS_ALL_HOUR = 30;       // wrong passwords from ALL new devices together / hour (someone guessing from many places)
 
 export async function publicSettings() {
-  const s = (await q('SELECT shop_name, tagline, bill_header, address, phone1, phone2, gstin, jurisdiction, terms, next_bill_no, print_mode, gst_scheme, comp_rate, bill_gst_on, bill_gst_rate, bill_gst_mode FROM {settings} WHERE id = 1')).row;
+  const s = (await q('SELECT shop_name, tagline, bill_header, address, phone1, phone2, gstin, jurisdiction, terms, next_bill_no, gst_scheme, comp_rate, bill_gst_on, bill_gst_rate, bill_gst_mode FROM {settings} WHERE id = 1')).row;
   s.next_bill_no = Number(s.next_bill_no); s.comp_rate = Number(s.comp_rate);
   if (s.gstin === '') s.gst_scheme = 'none';   // no GSTIN = no GST anywhere (plain BILL)
   s.bill_gst_on = Number(s.bill_gst_on) === 1 && s.gst_scheme === 'regular'; s.bill_gst_rate = Number(s.bill_gst_rate);
@@ -199,32 +199,6 @@ export async function rAuthEmail() {
   out({ ok: true, email });
 }
 
-/* ---------------- devices (owner): name a phone, remove a lost phone ---------------- */
-export async function rDevicesList() {
-  await needOwner();
-  const rows = (await q('SELECT id, name, created_at, last_used FROM {devices} WHERE revoked = 0 ORDER BY last_used IS NULL, last_used DESC LIMIT 300')).rows;
-  const cur = Number(session().dev ?? 0);
-  out({ devices: rows.map(r => ({ id: Number(r.id), name: r.name || 'Device', since: String(r.created_at).slice(0, 10), last_used: String(r.last_used ?? r.created_at), current: Number(r.id) === cur })) });
-}
-export async function rDevicesRemove() {
-  const o = await needOwner();
-  const id = vInt(body().id ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
-  if (id === Number(session().dev ?? 0)) fail('This is the device you are using now.');
-  const n = (await q('UPDATE {devices} SET revoked = 1, login_hash = NULL, login_uid = NULL WHERE id = ? AND revoked = 0', [id])).affected;
-  if (!n) fail('Device not found.', 404);
-  await audit(Number(o.id), 'device_remove', `#${id}`);
-  out({ ok: true });
-}
-export async function rDevicesRename() {
-  const o = await needOwner();
-  const b = body();
-  const id = vInt(b.id ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
-  const name = vStr(b.name ?? '', 'Name', 40, true);
-  const n = (await q('UPDATE {devices} SET name = ? WHERE id = ? AND revoked = 0', [name, id])).affected;
-  if (!n && !(await q('SELECT 1 FROM {devices} WHERE id = ? AND revoked = 0', [id])).col) fail('Device not found.', 404);
-  await audit(Number(o.id), 'device_rename', `#${id} ${name}`);
-  out({ ok: true });
-}
 
 /* ---------------- staff (owner only) — one shared login; separate staff logins stay off ---------------- */
 export async function rUsersList() {

@@ -7,6 +7,7 @@ import { billNo, billPaidBy, hasBalance, payLabel } from '@/lib/bill';
 import { dmy, pct, prettyPhone, rs2 } from '@/lib/format';
 import { amountInWords } from '@/lib/words';
 import { BRAND, LETTERHEAD } from '@/lib/logo';
+import { settingsForBill } from '@/features/gst/queries';
 import { GUARANTEE, WHATSAPP } from '@/lib/billExtras';
 
 /**
@@ -33,7 +34,8 @@ const FILL_GAP = 8;    // .fill gap between blocks
 type Block = 'duoLg' | 'duo' | 'guarantee' | 'contact';
 interface Page { idx: number[]; blocks: Block[] }
 
-export function A4Bill({ bill: b, settings: s }: { bill: Bill; settings: Settings }) {
+export function A4Bill({ bill: b, settings: shop }: { bill: Bill; settings: Settings }) {
+  const s = settingsForBill(b, shop);   // this bill's own GST number (picked on New Bill)
   const measure = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState<Page[] | null>(null);
 
@@ -100,6 +102,8 @@ export function A4Bill({ bill: b, settings: s }: { bill: Bill; settings: Setting
           <div key={p} className={`a4 lh ${b.status === 'cancelled' ? 'cancelled' : ''}`}>
             <img className="lhimg" src={LETTERHEAD} alt="" />
             <div className="lhdate">{dmy(b.date)}</div>
+            {/* covers the GSTIN printed in the letterhead picture with this bill's own (blank for No GST) */}
+            <div className="lhgst">{s.gstin ? `GSTIN : ${s.gstin}` : ''}</div>
             {s.address ? <div className="lhaddr"><div>Address: {s.address}</div><div>Email: {BRAND.email}</div></div> : null}
             <div className="lhbody">
               <div className="frame">
@@ -196,6 +200,7 @@ function Head1({ b, s, pageNo, pageCount }: { b: Bill; s: Settings; pageNo: numb
           <div className="kv">
             <span>Date</span><b>{dmy(b.date)}</b>
             <span>Paid by</span><b>{billPaidBy(b)}</b>
+            {s.gstin ? <><span>GSTIN</span><b className="tnum">{s.gstin}</b></> : null}
           </div>
         </div>
       </div>

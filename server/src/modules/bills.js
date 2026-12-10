@@ -7,6 +7,7 @@ import {
 import { deviceLabel, passwordOk, trustedDeviceId } from './auth.js';
 import { gstPeriodLocked, sendXlsx, xFloat } from './gst.js';
 import { dateRange } from './settings.js';
+import { vBillGstin } from './gstnumbers.js';
 
 export const MAX_LINES = 200;
 export const PAY_MODES = ['Cash', 'UPI', 'Later'];   // Later = "Pay later": the customer pays at month end (a due)
@@ -65,6 +66,8 @@ export async function billFull(id) {
   return {
     id: int(b.id), bill_no: int(b.bill_no), sl_no: str(b.sl_no ?? ''), date: b.bill_date, time: str(b.bill_time).slice(0, 5),
     customer: { name: b.customer_name, phone: b.customer_phone, gstin: b.customer_gstin },
+    // the shop GSTIN on this bill: '' = No GST; null = older bill (the Settings GSTIN applies)
+    gstin: b.seller_gstin === null || b.seller_gstin === undefined ? null : str(b.seller_gstin),
     total: Number(b.total),
     gst: { mode: b.gst_mode, rate: Number(b.gst_rate), taxable: Number(b.taxable), cgst: Number(b.cgst), sgst: Number(b.sgst),
       igst: Number(b.igst), tax: phpRound(Number(b.cgst) + Number(b.sgst) + Number(b.igst), 2), round_off: Number(b.round_off) },
@@ -208,11 +211,16 @@ async function customInput(b, keepDate = '') {
   if (adv < 0) fail('Advance: please type a correct amount.');
   const advBy = adv > 0 ? (b.advance_by ?? '') : '';
   if (adv > 0 && !['Cash', 'UPI'].includes(advBy)) fail('Choose how the advance was paid: Cash or UPI.');
-  // GST on this bill: 'on' = the shop's GST rate, 'off' = no GST, not sent = the Settings switch (older apps)
-  const gstPick = b.gst ?? '';
-  if (!['', 'on', 'off'].includes(gstPick)) fail('Choose GST or No GST.');
+  // GST on this bill. New app: `gstin` = one of the saved GST numbers ('' = No GST) → GST on/off follows it.
+  // Older apps: `gst` 'on' / 'off' / not sent (the Settings switch), seller GSTIN = the Settings GSTIN.
+  let gstPick = b.gst ?? '';
+  let sellerGstin = null;
+  if (b.gstin !== undefined && b.gstin !== null) {
+    sellerGstin = await vBillGstin(b.gstin);
+    gstPick = sellerGstin ? 'on' : 'off';
+  } else if (!['', 'on', 'off'].includes(gstPick)) fail('Choose GST or No GST.');
 
-  return { name, phone, dt, sl, asked, paidBy, adv, advBy, gstPick };
+  return { name, phone, dt, sl, asked, paidBy, adv, advBy, gstPick, sellerGstin };
 }
 
 /** GST + totals for typed products, the same for a new bill and an edited one (inside the transaction). */
@@ -236,7 +244,7 @@ export async function rBillsCustom() {
   const b = body();
   const ref = strOf(b.ref ?? '', 'Reference');
   if (!/^[a-f0-9]{32}$/.test(ref)) fail('Bad request');
-  const { name, phone, dt, sl, asked, paidBy, adv, advBy, gstPick } = await customInput(b);
+  const { name, phone, dt, sl, asked, paidBy, adv, advBy, gstPick, sellerGstin } = await customInput(b);
 
   let rid = (await q('SELECT id FROM {bills} WHERE client_ref = ?', [ref])).col;
   if (rid) out({ bill: await billFull(int(rid)), repeat: true });   // same tap sent twice
@@ -253,9 +261,9 @@ export async function rBillsCustom() {
            ON DUPLICATE KEY UPDATE name = VALUES(name), last_bill_at = NOW()`, [name, phone]);
     const cid = int((await q('SELECT id FROM {customers} WHERE phone = ?', [phone])).col);
     const pieces = asked.reduce((s, x) => s + x[1], 0);
-    const r = await q(`INSERT INTO {bills} (bill_no, sl_no, bill_date, bill_time, customer_id, customer_name, customer_phone, customer_gstin, total, gst_mode, gst_rate, taxable, cgst, sgst, igst, round_off, items_count, paid_by, kind, advance, advance_by, created_by, device_name, client_ref)
-           VALUES (?, ?, ?, CURTIME(), ?, ?, ?, "", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "custom", ?, ?, ?, ?, ?)`,
-      [no, sl, dt, cid, name, phone, money(total), gmode, gmode === 'none' ? '0.00' : numberFormat(grate, 2, '.', ''), money(g.taxable),
+    const r = await q(`INSERT INTO {bills} (bill_no, sl_no, bill_date, bill_time, customer_id, customer_name, customer_phone, customer_gstin, seller_gstin, total, gst_mode, gst_rate, taxable, cgst, sgst, igst, round_off, items_count, paid_by, kind, advance, advance_by, created_by, device_name, client_ref)
+           VALUES (?, ?, ?, CURTIME(), ?, ?, ?, "", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "custom", ?, ?, ?, ?, ?)`,
+      [no, sl, dt, cid, name, phone, sellerGstin, money(total), gmode, gmode === 'none' ? '0.00' : numberFormat(grate, 2, '.', ''), money(g.taxable),
         money(g.cgst), money(g.sgst), money(g.igst), money(g.round_off), pieces, paidBy, money(adv), advBy, int(u.id), mbSubstr(await deviceLabel(await trustedDeviceId()), 0, 100), ref]);
     bid = int(r.insertId);
     for (let k = 0; k < asked.length; k++) {
@@ -374,7 +382,7 @@ export async function rBillsUpdate() {
   const was = str(old.bill_date).slice(0, 10);
   const lockOld = await gstPeriodLocked(was);
   if (lockOld) fail(lockOld, 409);
-  const { name, phone, dt, sl, asked, paidBy, adv, advBy, gstPick } = await customInput(b, was);
+  const { name, phone, dt, sl, asked, paidBy, adv, advBy, gstPick, sellerGstin } = await customInput(b, was);
   let total;
   await begin();
   try {
@@ -384,10 +392,10 @@ export async function rBillsUpdate() {
            ON DUPLICATE KEY UPDATE name = VALUES(name)`, [name, phone]);
     const cid = int((await q('SELECT id FROM {customers} WHERE phone = ?', [phone])).col);
     const pieces = asked.reduce((t, x) => t + x[1], 0);
-    await q(`UPDATE {bills} SET sl_no = ?, bill_date = ?, customer_id = ?, customer_name = ?, customer_phone = ?, customer_gstin = "",
+    await q(`UPDATE {bills} SET sl_no = ?, bill_date = ?, customer_id = ?, customer_name = ?, customer_phone = ?, customer_gstin = "", seller_gstin = ?,
              total = ?, gst_mode = ?, gst_rate = ?, taxable = ?, cgst = ?, sgst = ?, igst = ?, round_off = ?, items_count = ?,
              paid_by = ?, kind = "custom", advance = ?, advance_by = ? WHERE id = ?`,
-      [sl, dt, cid, name, phone, money(total), gmode, gmode === 'none' ? '0.00' : numberFormat(grate, 2, '.', ''), money(g.taxable),
+      [sl, dt, cid, name, phone, sellerGstin, money(total), gmode, gmode === 'none' ? '0.00' : numberFormat(grate, 2, '.', ''), money(g.taxable),
         money(g.cgst), money(g.sgst), money(g.igst), money(g.round_off), pieces, paidBy, money(adv), advBy, id]);
     await q('DELETE FROM {bill_items} WHERE bill_id = ?', [id]);
     for (let k = 0; k < asked.length; k++) {
@@ -431,7 +439,7 @@ export async function rBillsDelete() {
 
 /**
  * Bills as an Excel file (.xlsx): one row per bill + a totals row. Dates are written as dd-mm-yyyy text so Excel always
- * shows them. "GSTIN" is the shop's GSTIN (printed on every bill's letterhead); a Customer GSTIN column is
+ * shows them. "GSTIN" is the GST number picked on that bill (older bills: the Settings GSTIN); a Customer GSTIN column is
  * added only when some bill has one. Tax is one "GST amount" column (no CGST / SGST / IGST / round-off split).
  */
 export async function rBillsExport() {
@@ -459,7 +467,7 @@ export async function rBillsExport() {
       date('d-m-Y', strtotime(str(r.bill_date).slice(0, 10))),
       str(r.bill_time).slice(0, 5),
       r.customer_name, r.customer_phone,
-      shopGstin,
+      r.seller_gstin === null || r.seller_gstin === undefined ? shopGstin : str(r.seller_gstin),
       ...(withCustGstin ? [str(r.customer_gstin)] : []),
       r.items ?? '', int(r.items_count), paid,
       later ? xFloat(adv) : '', later ? xFloat(bal) : '',

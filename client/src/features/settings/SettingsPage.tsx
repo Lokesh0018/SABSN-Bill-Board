@@ -11,13 +11,11 @@ import { gstScheme, gstStateText } from '@/lib/gst';
 import { errorText, toast } from '@/lib/notify';
 import { prettyPhone } from '@/lib/format';
 import { cn } from '@/lib/cn';
-import type { GstScheme, PrintMode, Settings } from '@/types/api';
+import type { GstScheme, Settings } from '@/types/api';
 import { useProducts } from '@/features/products/queries';
 import { BillViewDialog } from '@/features/bills/BillViewDialog';
 import { GstBillDialog } from '@/features/gst/components/GstBillDialog';
 import { ChangeEmailDialog, ChangePasswordDialog, ChangePhoneDialog } from './components/AccountDialogs';
-import { DevicesCard } from './components/DevicesCard';
-import { PrinterCard } from './components/PrinterCard';
 import { SettingsSection } from './components/SettingsSection';
 import { makeTestBill } from './testBill';
 
@@ -37,7 +35,6 @@ function SettingsForm() {
   const products = useProducts().data?.products || [];
   const account = useQuery({ queryKey: ['account'], queryFn: () => apiGet<{ phone: string; email: string }>('auth/account') });
   const [f, setF] = useState<Record<TextField, string>>(() => Object.fromEntries(TEXT_FIELDS.map(k => [k, String(settings[k] ?? '')])) as Record<TextField, string>);
-  const [mode, setMode] = useState<PrintMode>(settings.print_mode || 'a4');
   const [scheme, setScheme] = useState<GstScheme>(settings.gst_scheme === 'regular' ? 'regular' : 'composition');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -48,7 +45,7 @@ function SettingsForm() {
   const save = async () => {
     setBusy(true); setErr('');
     try {
-      const d = await apiPost<{ settings: Settings }>('settings', { ...f, print_mode: mode, gst_scheme: scheme });
+      const d = await apiPost<{ settings: Settings }>('settings', { ...f, gst_scheme: scheme });
       useSession.getState().setSettings(d.settings);
       queryClient.invalidateQueries({ queryKey: ['gst'] });
       toast.success('Saved. Bills use the new details from now on.');
@@ -112,7 +109,6 @@ function SettingsForm() {
             <Button className="max-md:h-11" icon={<Printer className="size-4" />} onClick={() => openDialog(<BillViewDialog bill={testBill()} fresh />)}>Print a test bill</Button>
           </SettingsSection>
 
-          <PrinterCard mode={mode} onMode={setMode} settings={settings} testBill={testBill} />
         </div>
 
         <SettingsSection icon={<KeyRound />} tone="ok" title="Login" subtitle="Owner and staff log in with this email and password on every phone and computer.">
@@ -133,12 +129,11 @@ function SettingsForm() {
             onClick={() => { download('backup'); toast('Backup downloading…'); }}>Download backup</Button>
         </SettingsSection>
 
-        <div className="lg:col-span-2"><DevicesCard /></div>
       </div>
 
       {/* save bar: stays in view while scrolling */}
       <div className="card sticky bottom-3 z-20 flex flex-wrap items-center gap-3 px-4 py-3 shadow-pop">
-        <p className="min-w-0 flex-1 text-[12.5px] text-ink-3">Shop, GST and bill details and the print choice are saved together.</p>
+        <p className="min-w-0 flex-1 text-[12.5px] text-ink-3">Shop, GST and bill details are saved together.</p>
         <Button variant="primary" size="lg" className="max-sm:w-full" icon={<Save className="size-4" />} loading={busy} onClick={save}>Save settings</Button>
       </div>
     </Page>

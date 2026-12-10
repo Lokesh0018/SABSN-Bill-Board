@@ -20,7 +20,7 @@ export function BillConfirmDialog({ bill: b, onSave }: {
   onSave: (print: BillView | null) => Promise<void>;
 }) {
   const settings = useSettings();
-  const [view, setView] = useState<BillView>(settings.print_mode === 'rc' ? 'rc' : 'a4');
+  const [view, setView] = useState<BillView>('a4');
   const [busy, setBusy] = useState<'' | 'save' | 'print'>('');
   const [err, setErr] = useState('');
 

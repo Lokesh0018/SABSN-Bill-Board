@@ -26,17 +26,7 @@ export const router = createBrowserRouter([
           { path: 'products', lazy: async () => ({ Component: (await import('@/features/products/ProductsPage')).ProductsPage }) },
           { path: 'dues', lazy: async () => ({ Component: (await import('@/features/dues/DuesPage')).DuesPage }) },
           { path: 'reports', lazy: async () => ({ Component: (await import('@/features/reports/ReportsPage')).ReportsPage }) },
-          {
-            path: 'gst',
-            lazy: async () => ({ Component: (await import('@/features/gst/GstLayout')).GstLayout }),
-            children: [
-              { index: true, lazy: async () => ({ Component: (await import('@/features/gst/pages/GstOverview')).GstOverview }) },
-              { path: 'purchases', lazy: async () => ({ Component: (await import('@/features/gst/pages/PurchasesPage')).PurchasesPage }) },
-              { path: 'cmp08', lazy: async () => ({ Component: (await import('@/features/gst/pages/Cmp08Page')).Cmp08Page }) },
-              { path: 'gstr4', lazy: async () => ({ Component: (await import('@/features/gst/pages/Gstr4Page')).Gstr4Page }) },
-              { path: 'files', lazy: async () => ({ Component: (await import('@/features/gst/pages/CaFilesPage')).CaFilesPage }) },
-            ],
-          },
+          { path: 'gst', lazy: async () => ({ Component: (await import('@/features/gst/GstNumbersPage')).GstNumbersPage }) },
           { path: 'settings', lazy: async () => ({ Component: (await import('@/features/settings/SettingsPage')).SettingsPage }) },
         ],
       },

@@ -17,7 +17,7 @@ export const NAV: NavItem[] = [
   { to: '/products', label: 'Products', icon: Package, ownerOnly: true },
   { to: '/dues', label: 'Pay later', icon: Clock4, ownerOnly: true, badge: b => b.dues },
   { to: '/reports', label: 'Reports', icon: BarChart3, ownerOnly: true },
-  { to: '/gst', label: 'GST', icon: FileText, ownerOnly: true, badge: b => b.gst },
+  { to: '/gst', label: 'GST', icon: FileText, ownerOnly: true },
 ];
 export const NAV_SETTINGS: NavItem = { to: '/settings', label: 'Settings', icon: Settings, ownerOnly: true };
 
@@ -26,7 +26,7 @@ export const TABS: NavItem[] = [
   { to: '/', label: 'Home', icon: House, ownerOnly: true },
   { to: '/bill', label: 'Bill', icon: SquarePlus },
   { to: '/bills', label: 'Bills', icon: Receipt },
-  { to: '/gst', label: 'GST', icon: FileText, ownerOnly: true, badge: b => b.gst },
+  { to: '/gst', label: 'GST', icon: FileText, ownerOnly: true },
   { to: '/more', label: 'More', icon: LayoutGrid, badge: b => b.dues },
 ];
 export const MORE_ROUTES = ['/more', '/reports', '/products', '/dues', '/settings'];

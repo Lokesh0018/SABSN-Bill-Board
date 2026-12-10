@@ -4,7 +4,7 @@ import { gstRows } from '@/lib/gst';
 import { dmy, rs2 } from '@/lib/format';
 import { waNumber } from '@/lib/phone';
 import { GUARANTEE, WHATSAPP } from '@/lib/billExtras';
-import { getPrinter, printReceiptDirect } from '@/lib/receiptPrinter';
+import { billGstin } from '@/features/gst/queries';
 import { notifyError, toast } from '@/lib/notify';
 import { apiGet } from '@/api/client';
 import { useSession } from '@/stores/session';
@@ -27,6 +27,8 @@ export function billWhatsAppText(b: Bill, s: Settings) {
   L.push('');
   L.push(`*Bill:* ${billNo(b)}`);
   L.push(`*Date:* ${dmy(b.date)}${b.time ? ` · ${b.time}` : ''}`);
+  const gst = billGstin(b, s);
+  if (gst) L.push(`*GSTIN:* ${gst}`);
   if (b.status === 'cancelled') L.push('*Status: CANCELLED*');
   L.push('');
   b.items.slice(0, MAX_LINES).forEach((l, i) => L.push(`${i + 1}. ${l.name}\n    ${l.qty} × ₹${rs2(l.rate)} = *₹${rs2(l.amount)}*`));
@@ -59,34 +61,18 @@ export function printBill(bill: Bill, settings: Settings, kind: BillView) {
     : printElement(<Receipt bill={bill} settings={settings} />, { kind: 'rc', title: billFileName(bill) });
 }
 
-/** Receipt: the connected receipt printer when there is one, otherwise the print window. */
+/** 3-inch receipt through the print window */
 export async function printReceipt(bill: Bill, settings: Settings) {
-  const p = getPrinter();
-  if (p) {
-    try { await printReceiptDirect(bill, settings); toast.success(`Receipt sent to ${p.name}`); return; }
-    catch (e) { toast.error('Receipt printer: ' + (e as Error).message); }
-  }
   await printBill(bill, settings, 'rc');
 }
 
-/** After saving: print what Settings → Printers says (A4, receipt or both). */
-export async function autoPrint(bill: Bill, settings: Settings) {
-  const m = settings.print_mode || 'a4';
-  if (m === 'a4' || m === 'both') await printBill(bill, settings, 'a4');
-  if (m === 'rc' || m === 'both') await printReceipt(bill, settings);
-}
-
-/**
- * Print a saved bill straight from a list (no need to open it first). Fetches the full bill, then prints what
- * Settings → Printers says (A4 letterhead, 3-inch receipt or both), or the given kind.
- */
+/** Print a saved bill straight from a list (no need to open it first): the A4 bill, or the given kind. */
 export async function printBillById(id: number, kind?: BillView) {
   try {
     const { bill } = await apiGet<{ bill: Bill }>('bills/get', { id });
     const settings = useSession.getState().settings;
     toast(`Printing Sl. No. ${billNo(bill)}…`);
     if (kind === 'rc') await printReceipt(bill, settings);
-    else if (kind === 'a4') await printBill(bill, settings, 'a4');
-    else await autoPrint(bill, settings);
+    else await printBill(bill, settings, 'a4');
   } catch (e) { notifyError(e); }
 }

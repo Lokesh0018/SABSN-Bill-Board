@@ -16,7 +16,7 @@ import { DeleteBillDialog } from './DeleteBillDialog';
 export function BillViewDialog({ bill: b, fresh = false }: { bill: Bill; fresh?: boolean }) {
   const settings = useSettings();
   const owner = useIsOwner();
-  const [view, setView] = useState<'a4' | 'rc'>(settings.print_mode === 'rc' ? 'rc' : 'a4');
+  const [view, setView] = useState<'a4' | 'rc'>('a4');
   const navigate = useNavigate();
   const saved = owner && !fresh && b.id !== 0;
   const canCancel = saved && b.status === 'ok';

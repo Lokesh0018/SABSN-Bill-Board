@@ -20,6 +20,7 @@ import * as settings from './modules/settings.js';
 import * as products from './modules/products.js';
 import * as bills from './modules/bills.js';
 import * as gst from './modules/gst.js';
+import * as gstnumbers from './modules/gstnumbers.js';
 
 /* ---------------- API routes ---------------- */
 const ROUTES = {
@@ -63,6 +64,9 @@ const ROUTES = {
   'GET bills/export': bills.rBillsExport,
   'GET reports': settings.rReports,
   'GET backup': settings.rBackup,
+  'GET gstins': gstnumbers.rGstinsList,
+  'POST gstins/save': gstnumbers.rGstinsSave,
+  'POST gstins/delete': gstnumbers.rGstinsDelete,
   'GET gst/overview': gst.rGstOverview,
   'GET gst/cmp08': gst.rGstCmp08,
   'GET gst/gstr4': gst.rGstGstr4,
@@ -79,9 +83,6 @@ const ROUTES = {
   'POST purchases/photo': gst.rPurchasesPhotoUpload,
   'GET purchases/photo': gst.rPurchasesPhotoView,
   'GET products/sales': products.rProductsSales,
-  'GET devices': auth.rDevicesList,
-  'POST devices/remove': auth.rDevicesRemove,
-  'POST devices/rename': auth.rDevicesRename,
 };
 for (const [k, fn] of Object.entries(ROUTES)) if (typeof fn !== 'function') throw new Error(`Route ${k}: handler missing`);
 

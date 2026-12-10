@@ -10,6 +10,7 @@ import { phoneError, splitPhone } from '@/lib/phone';
 import { closeDialog, openDialog } from '@/stores/dialogs';
 import { useSession, useSettings } from '@/stores/session';
 import { gstCalc, gstScheme } from '@/lib/gst';
+import { billGstin, useGstins } from '@/features/gst/queries';
 import { billNo, newRef } from '@/lib/bill';
 import { cleanMoney, daysAgo, pct, plural, rs, toNum, today } from '@/lib/format';
 import { toast } from '@/lib/notify';
@@ -51,7 +52,6 @@ function fromBill(b: Bill) {
     f: { name: b.customer.name, slNo: b.sl_no || String(b.bill_no) as string | null, phone: b.customer.phone, date: b.date, advance: adv > 0 ? String(adv) : '' },
     pay: b.paid_by as Pay,
     by: (b.advance_by === 'UPI' ? 'UPI' : 'Cash') as 'Cash' | 'UPI',
-    gst: (b.gst && b.gst.mode !== 'none' ? 'on' : 'off') as 'on' | 'off',
   };
 }
 
@@ -89,8 +89,11 @@ function BillForm({ editing }: { editing?: Bill }) {
 
   const filled = rows.filter(r => r.name.trim());
   const settings = useSettings();
-  const shopGstin = String(settings.gstin || '');
-  const [gst, setGst] = useState<'on' | 'off'>(start?.gst ?? (shopGstin ? 'on' : 'off'));
+  // GST number on this bill: one of the saved GST numbers, or '' = No GST (null = not chosen yet → the first saved one)
+  const gstins = useGstins().data || [];
+  const [gstinSel, setGstin] = useState<string | null>(editing ? (editing.gstin === null || editing.gstin === undefined ? (editing.gst && editing.gst.mode !== 'none' ? billGstin(editing, settings) : '') : editing.gstin) : null);
+  const gstin = gstinSel ?? (gstins[0]?.gstin || '');
+  const gst = gstin ? 'on' : 'off';
   // same maths as the server: GST is added only for a regular-scheme shop with a rate set
   const g = gstCalc({ ...settings, bill_gst_on: gst === 'on' && gstScheme(settings) === 'regular' },
     filled.map(r => toNum(r.rate) * r.qty));
@@ -151,7 +154,7 @@ function BillForm({ editing }: { editing?: Bill }) {
   };
 
   const reset = () => {
-    setRows([emptyRow()]); setF(blank); setFormKey(k => k + 1); setGst(shopGstin ? 'on' : 'off'); setPay('Cash'); setBy('Cash'); setErr(''); setKnown(false);
+    setRows([emptyRow()]); setF(blank); setFormKey(k => k + 1); setGstin(null); setPay('Cash'); setBy('Cash'); setErr(''); setKnown(false);
     ref.current = { ref: newRef(), sig: '' };
   };
 
@@ -169,14 +172,14 @@ function BillForm({ editing }: { editing?: Bill }) {
     if (adv > total) return setErr(`The advance is more than the total (${rs(total)}).`);
     setErr('');
     const body = {
-      name: f.name.trim(), sl_no: slNo.trim(), phone, date: f.date, gst, paid_by: sendPaidBy, advance: sendAdv > 0 ? String(sendAdv) : '', advance_by: sendAdv > 0 ? sendAdvBy : '',
+      name: f.name.trim(), sl_no: slNo.trim(), phone, date: f.date, gstin, paid_by: sendPaidBy, advance: sendAdv > 0 ? String(sendAdv) : '', advance_by: sendAdv > 0 ? sendAdvBy : '',
       items: items.map(r => ({ name: r.name.trim(), qty: r.qty, rate: String(toNum(r.rate)) })),
     };
     // the bill as it will print (same GST maths as the server)
     const now = new Date();
     const preview: Bill = {
       id: 0, bill_no: editing?.bill_no ?? '', sl_no: body.sl_no, date: f.date, time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
-      customer: { name: body.name, phone, gstin: '' }, total, gst: g, items_count: pcs,
+      customer: { name: body.name, phone, gstin: '' }, gstin, total, gst: g, items_count: pcs,
       paid_by: sendPaidBy, kind: 'custom', advance: sendAdv, advance_by: sendAdv > 0 ? sendAdvBy : '',
       balance: sendPaidBy === 'Later' ? Math.round((total - sendAdv) * 100) / 100 : 0, status: 'ok',
       items: items.map(r => ({ name: r.name.trim(), qty: r.qty, rate: toNum(r.rate), amount: Math.round(toNum(r.rate) * r.qty * 100) / 100 })),
@@ -251,11 +254,13 @@ function BillForm({ editing }: { editing?: Bill }) {
                   <input className="input pl-9" type="date" value={f.date} max={max} min={min} onChange={e => setF(x => ({ ...x, date: e.target.value }))} />
                 </IconInput>
               </Field>
-              <Field label="GST">
+              <Field label="GST number" hint={gstins.length ? 'Printed on this bill. Manage the list on the GST page.' : 'No GST numbers saved yet: add them on the GST page.'}>
                 <IconInput icon={<BadgePercent className="size-4" />}>
-                  <select className="input cursor-pointer appearance-none pl-9 pr-9" value={gst} onChange={e => setGst(e.target.value as 'on' | 'off')}>
-                    {shopGstin && <option value="on">GST · {shopGstin}</option>}
-                    <option value="off">No GST</option>
+                  <select className="input cursor-pointer appearance-none pl-9 pr-9 font-medium" value={gstin} onChange={e => setGstin(e.target.value)}>
+                    {gstins.map(x => <option key={x.id} value={x.gstin}>{x.gstin}{x.name ? ` · ${x.name}` : ''}</option>)}
+                    {/* a bill being edited may carry a number that was since removed from the list */}
+                    {gstin && !gstins.some(x => x.gstin === gstin) && <option value={gstin}>{gstin} · not in the list any more</option>}
+                    <option value="">No GST</option>
                   </select>
                   <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
                 </IconInput>

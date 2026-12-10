@@ -11,7 +11,6 @@ import { cmp08Calc, fyParam, fyRange, gstSettings, gstr4Calc, quarter } from './
 export async function rSettingsSave() {
   const o = await needOwner();
   const b = body();
-  const pm = ['a4', 'rc', 'both'].includes(b.print_mode) ? b.print_mode : 'a4';
   const d = [
     vStr(b.shop_name ?? '', 'Shop name', 120, true),
     vStr(b.tagline ?? '', 'Tagline', 160),
@@ -22,7 +21,6 @@ export async function rSettingsSave() {
     vGstin(b.gstin ?? ''),
     vStr(b.jurisdiction ?? '', 'Jurisdiction', 80),
     vText(b.terms ?? '', 'Terms', 2000),
-    pm,
   ];
   const gstin = d[6];
   const next = vInt(b.next_bill_no ?? null, 'Next bill number', 1, 99999999);
@@ -34,7 +32,7 @@ export async function rSettingsSave() {
   const cur = (await q('SELECT next_bill_no FROM {settings} WHERE id = 1 FOR UPDATE')).col;
   const max = Number((await q('SELECT COALESCE(MAX(bill_no), 0) FROM {bills}')).col);
   if (next <= max) { await rollback(); fail(`Next bill number must be more than ${max} (the last bill).`); }
-  await q('UPDATE {settings} SET shop_name=?, tagline=?, bill_header=?, address=?, phone1=?, phone2=?, gstin=?, jurisdiction=?, terms=?, print_mode=?, next_bill_no=?, gst_scheme=? WHERE id = 1',
+  await q('UPDATE {settings} SET shop_name=?, tagline=?, bill_header=?, address=?, phone1=?, phone2=?, gstin=?, jurisdiction=?, terms=?, next_bill_no=?, gst_scheme=? WHERE id = 1',
     [...d, next, scheme]);
   await commit();
   await audit(Number(o.id), 'settings_save', Number(cur) !== next ? `next_bill_no ${cur} → ${next}` : '');

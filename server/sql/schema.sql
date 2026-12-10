@@ -16,7 +16,6 @@ CREATE TABLE IF NOT EXISTS settings (
   jurisdiction  VARCHAR(80)  NOT NULL DEFAULT '',
   terms         TEXT         NOT NULL,
   next_bill_no  INT UNSIGNED NOT NULL DEFAULT 1,
-  print_mode    ENUM('a4','rc','both') NOT NULL DEFAULT 'a4',
   gst_scheme    ENUM('none','composition','regular') NOT NULL DEFAULT 'none',   -- none = no GSTIN (plain BILL)
   comp_rate     DECIMAL(4,2) NOT NULL DEFAULT 1.00,   -- composition tax % on sales
   bill_gst_on   TINYINT(1)   NOT NULL DEFAULT 0,      -- GST on bills (Tax Invoice); OFF = Bill of Supply
@@ -129,6 +128,7 @@ CREATE TABLE IF NOT EXISTS bills (
   customer_name  VARCHAR(80)  NOT NULL,
   customer_phone VARCHAR(16)  NOT NULL DEFAULT '',
   customer_gstin VARCHAR(15)  NOT NULL DEFAULT '',
+  seller_gstin   VARCHAR(15)  NULL,                         -- the shop GSTIN picked on this bill ('' = No GST, NULL = older bill: the Settings GSTIN)
   total          DECIMAL(12,2) NOT NULL,                    -- what the customer pays
   gst_mode       ENUM('none','add','incl') NOT NULL DEFAULT 'none',   -- frozen per bill
   gst_rate       DECIMAL(4,2) NOT NULL DEFAULT 0,
@@ -225,6 +225,15 @@ CREATE TABLE IF NOT EXISTS purchases (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- GST returns marked as filed.
+-- The shop's GST numbers (GST page). Picked per bill on New Bill and printed on that bill.
+CREATE TABLE IF NOT EXISTS gst_numbers (
+  id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  gstin      VARCHAR(15)  NOT NULL,
+  name       VARCHAR(80)  NOT NULL DEFAULT '',
+  created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_gstin (gstin)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS gst_filings (
   id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   form         ENUM('CMP-08','GSTR-4') NOT NULL,

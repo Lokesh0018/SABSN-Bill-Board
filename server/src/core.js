@@ -188,7 +188,7 @@ async function releaseConn(c) {
 
 /* One shop (SABSN), one set of tables. Queries may still name tables as {bills}: q() checks the name is a known table,
    which catches typos early. shopId() is always 1 (used in folder names such as uploads/products/s1/). */
-export const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'products', 'customers', 'bills', 'bill_items', 'purchases', 'gst_filings', 'dues_payments', 'audit_log'];
+export const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'products', 'customers', 'bills', 'bill_items', 'purchases', 'gst_filings', 'gst_numbers', 'dues_payments', 'audit_log'];
 export const SHOP_ID = 1;
 export const shopId = () => SHOP_ID;
 export function shopSql(sql) {
