@@ -7,12 +7,28 @@ import { q, out, fail, body, needAuth, needOwner, audit, vInt, vStr, vGstin } fr
 const int = v => Math.trunc(Number(v) || 0);
 const str = v => (v === null || v === undefined ? '' : String(v));
 
-const row = r => ({ id: int(r.id), gstin: str(r.gstin), name: str(r.name ?? ''), bills: int(r.bills ?? 0) });
+const row = r => ({ id: int(r.id), gstin: str(r.gstin), name: str(r.name ?? ''), rate: Number(r.rate ?? 0), bills: int(r.bills ?? 0) });
+
+/** GST %: 0 to 100, at most 2 decimals (0 = the number is printed but no GST is added) */
+function vRate(v) {
+  const t = str(v).trim();
+  if (t === '') return 0;
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(t)) fail('GST % must be a number like 5, 12 or 18.');
+  const n = Number(t);
+  if (n > 100) fail('GST % cannot be more than 100.');
+  return n;
+}
+
+/** The GST % saved with a GST number ('' = No GST → 0) */
+export async function gstinRate(gstin) {
+  if (!gstin) return 0;
+  return Number((await q('SELECT rate FROM {gst_numbers} WHERE gstin = ?', [gstin])).col ?? 0);
+}
 
 /** Every GST number with how many bills use it (anyone logged in: New Bill needs the list) */
 export async function rGstinsList() {
   await needAuth();
-  const rows = (await q(`SELECT g.id, g.gstin, g.name, (SELECT COUNT(*) FROM {bills} b WHERE b.seller_gstin = g.gstin) bills
+  const rows = (await q(`SELECT g.id, g.gstin, g.name, g.rate, (SELECT COUNT(*) FROM {bills} b WHERE b.seller_gstin = g.gstin) bills
                          FROM {gst_numbers} g ORDER BY g.id`)).rows;
   out({ gstins: rows.map(row) });
 }
@@ -25,18 +41,19 @@ export async function rGstinsSave() {
   const gstin = vGstin(b.gstin ?? '');
   if (gstin === '') fail('Type the GST number (15 letters and numbers).');
   const name = vStr(b.name ?? '', 'Name', 80);
+  const rate = vRate(b.rate ?? '');
   const dup = (await q('SELECT id FROM {gst_numbers} WHERE gstin = ? AND id <> ?', [gstin, id ?? 0])).col;
   if (dup) fail('This GST number is already saved.', 409);
   let gid = id;
   if (id) {
-    const n = (await q('UPDATE {gst_numbers} SET gstin = ?, name = ? WHERE id = ?', [gstin, name, id])).affected;
+    const n = (await q('UPDATE {gst_numbers} SET gstin = ?, name = ?, rate = ? WHERE id = ?', [gstin, name, rate, id])).affected;
     if (!n && !(await q('SELECT id FROM {gst_numbers} WHERE id = ?', [id])).col) fail('GST number not found.', 404);
-    await audit(int(o.id), 'gstin_edit', `#${id} ${gstin} ${name}`);
+    await audit(int(o.id), 'gstin_edit', `#${id} ${gstin} ${name} ${rate}%`);
   } else {
-    gid = int((await q('INSERT INTO {gst_numbers} (gstin, name) VALUES (?, ?)', [gstin, name])).insertId);
-    await audit(int(o.id), 'gstin_add', `${gstin} ${name}`);
+    gid = int((await q('INSERT INTO {gst_numbers} (gstin, name, rate) VALUES (?, ?, ?)', [gstin, name, rate])).insertId);
+    await audit(int(o.id), 'gstin_add', `${gstin} ${name} ${rate}%`);
   }
-  const r = (await q(`SELECT g.id, g.gstin, g.name, (SELECT COUNT(*) FROM {bills} b WHERE b.seller_gstin = g.gstin) bills FROM {gst_numbers} g WHERE g.id = ?`, [gid])).row;
+  const r = (await q(`SELECT g.id, g.gstin, g.name, g.rate, (SELECT COUNT(*) FROM {bills} b WHERE b.seller_gstin = g.gstin) bills FROM {gst_numbers} g WHERE g.id = ?`, [gid])).row;
   out({ gstin: row(r) });
 }
 

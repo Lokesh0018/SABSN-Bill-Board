@@ -230,6 +230,7 @@ CREATE TABLE IF NOT EXISTS gst_numbers (
   id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   gstin      VARCHAR(15)  NOT NULL,
   name       VARCHAR(80)  NOT NULL DEFAULT '',
+  rate       DECIMAL(5,2) NOT NULL DEFAULT 0.00,   -- GST % added on bills made with this number (0 = printed only)
   created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_gstin (gstin)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

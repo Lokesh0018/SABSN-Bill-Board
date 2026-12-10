@@ -153,4 +153,4 @@ export interface DueCustomerResponse {
 }
 
 /** One of the shop's GST numbers (GST page) */
-export interface GstNumber { id: number; gstin: string; name: string; bills: number }
+export interface GstNumber { id: number; gstin: string; name: string; /** GST % added on bills made with this number (0 = printed only) */ rate: number; bills: number }

@@ -8,7 +8,7 @@ import { Button, ErrorState, Field, FormError, PageHeader, PageLoader, PhoneInpu
 import { phoneError, splitPhone } from '@/lib/phone';
 import { closeDialog, openDialog } from '@/stores/dialogs';
 import { useSession, useSettings } from '@/stores/session';
-import { gstCalc, gstScheme } from '@/lib/gst';
+import { gstCalc } from '@/lib/gst';
 import { billGstin, useGstins } from '@/features/gst/queries';
 import { billNo, newRef } from '@/lib/bill';
 import { cleanMoney, daysAgo, pct, plural, rs, toNum, today } from '@/lib/format';
@@ -92,9 +92,10 @@ function BillForm({ editing }: { editing?: Bill }) {
   const gstins = useGstins().data || [];
   const [gstinSel, setGstin] = useState<string | null>(editing ? (editing.gstin === null || editing.gstin === undefined ? (editing.gst && editing.gst.mode !== 'none' ? billGstin(editing, settings) : '') : editing.gstin) : null);
   const gstin = gstinSel ?? (gstins[0]?.gstin || '');
-  const gst = gstin ? 'on' : 'off';
-  // same maths as the server: GST is added only for a regular-scheme shop with a rate set
-  const g = gstCalc({ ...settings, bill_gst_on: gst === 'on' && gstScheme(settings) === 'regular' },
+  // same maths as the server: the picked GST number's own GST % is added (0 % = number printed, no GST)
+  const picked = gstins.find(x => x.gstin === gstin);
+  const rate = gstin ? (picked ? picked.rate : Number(editing?.gst?.rate) || 0) : 0;
+  const g = gstCalc({ ...settings, bill_gst_on: rate > 0, bill_gst_rate: rate },
     filled.map(r => toNum(r.rate) * r.qty));
   const total = g.total;
   const pcs = filled.reduce((s, r) => s + r.qty, 0);
@@ -257,7 +258,7 @@ function BillForm({ editing }: { editing?: Bill }) {
               <Field label="GST number" className="xl:col-span-2" hint={gstins.length ? 'Printed on this bill. Manage the list on the GST page.' : 'No GST numbers saved yet: add them on the GST page.'}>
                 <IconInput icon={<BadgePercent className="size-4" />}>
                   <select className="input cursor-pointer appearance-none pl-9 pr-9 font-medium" value={gstin} onChange={e => setGstin(e.target.value)}>
-                    {gstins.map(x => <option key={x.id} value={x.gstin}>{x.gstin}{x.name ? ` · ${x.name}` : ''}</option>)}
+                    {gstins.map(x => <option key={x.id} value={x.gstin}>{x.gstin}{x.name ? ` · ${x.name}` : ''} · {x.rate > 0 ? `GST ${x.rate}%` : 'no GST %'}</option>)}
                     {/* a bill being edited may carry a number that was since removed from the list */}
                     {gstin && !gstins.some(x => x.gstin === gstin) && <option value={gstin}>{gstin} · not in the list any more</option>}
                     <option value="">No GST</option>
@@ -326,7 +327,7 @@ function BillForm({ editing }: { editing?: Bill }) {
             <span className="text-[12px] text-white/70">{filled.length ? `${plural(filled.length, 'product')} · ${plural(pcs, 'piece')}` : 'Add products to see the total'}</span>
             {g.tax > 0 && (
               <div className="mt-3 space-y-0.5 border-t border-white/15 pt-2 text-[12px] text-white/80">
-                <div className="flex justify-between"><span>Taxable value</span><span className="tnum">{rs(g.taxable)}</span></div>
+                <div className="flex justify-between"><span>Amount</span><span className="tnum">{rs(g.taxable)}</span></div>
                 <div className="flex justify-between"><span>GST {pct(g.rate)}%{g.mode === 'incl' ? ' (included)' : ''}</span><span className="tnum">{rs(g.tax)}</span></div>
                 {g.round_off !== 0 && <div className="flex justify-between"><span>Round off</span><span className="tnum">{rs(g.round_off)}</span></div>}
               </div>

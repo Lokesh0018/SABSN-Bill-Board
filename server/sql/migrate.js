@@ -160,6 +160,11 @@ async function gstNumbers() {
     if (DRY) console.log('would add bills.seller_gstin');
     else { await q("ALTER TABLE `bills` ADD COLUMN `seller_gstin` VARCHAR(15) NULL AFTER `customer_gstin`"); console.log('added bills.seller_gstin (GST number picked on each bill)'); }
   }
+  const hasRate = (await q(`SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'gst_numbers' AND COLUMN_NAME = 'rate'`)).col;
+  if (!Number(hasRate)) {
+    if (DRY) console.log('would add gst_numbers.rate');
+    else { await q("ALTER TABLE `gst_numbers` ADD COLUMN `rate` DECIMAL(5,2) NOT NULL DEFAULT 0.00 AFTER `name`"); console.log('added gst_numbers.rate (GST % per GST number, 0 for existing ones)'); }
+  }
   const n = Number((await q('SELECT COUNT(*) FROM gst_numbers')).col);
   const set = (await q('SELECT gstin, shop_name FROM settings WHERE id = 1')).row;
   if (!n && set?.gstin) {

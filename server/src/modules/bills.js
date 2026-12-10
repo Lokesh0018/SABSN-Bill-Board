@@ -7,7 +7,7 @@ import {
 import { deviceLabel, passwordOk, trustedDeviceId } from './auth.js';
 import { gstPeriodLocked, sendXlsx, xFloat } from './gst.js';
 import { dateRange } from './settings.js';
-import { vBillGstin } from './gstnumbers.js';
+import { vBillGstin, gstinRate } from './gstnumbers.js';
 
 export const MAX_LINES = 200;
 export const PAY_MODES = ['Cash', 'UPI', 'Later'];   // Later = "Pay later": the customer pays at month end (a due)
@@ -224,10 +224,15 @@ async function customInput(b, keepDate = '') {
 }
 
 /** GST + totals for typed products, the same for a new bill and an edited one (inside the transaction). */
-async function customTotals(asked, gstPick, adv) {
+async function customTotals(asked, gstPick, adv, sellerGstin = null) {
   const set = (await q('SELECT gstin, gst_scheme, bill_gst_on, bill_gst_rate, bill_gst_mode FROM {settings} WHERE id = 1')).row;
-  const grate = Number(set.bill_gst_rate);
-  const gmode = gstPick === 'off' ? 'none' : await gstModeOf(gstPick === 'on' ? { ...set, bill_gst_on: 1 } : set, grate);
+  let grate = Number(set.bill_gst_rate);
+  let gmode;
+  if (sellerGstin !== null) {
+    // a GST number was picked (or No GST): its own GST % decides; 0 % = the number is printed, no GST added
+    grate = await gstinRate(sellerGstin);
+    gmode = sellerGstin && grate > 0 ? (str(set.bill_gst_mode) || 'add') : 'none';
+  } else gmode = gstPick === 'off' ? 'none' : await gstModeOf(gstPick === 'on' ? { ...set, bill_gst_on: 1 } : set, grate);
   const g = billGst(asked.map(x => x[2] * x[1]), gmode, grate, false);
   if (g.total > 99_999_999_999) { await rollback(); fail('Bill total is too large.'); }
   if (adv > g.total) { await rollback(); fail('The advance is more than the bill total (₹' + money(g.total) + ').'); }
@@ -252,7 +257,7 @@ export async function rBillsCustom() {
   let no, total, bid;
   await begin();
   try {
-    const { g, gmode, grate } = await customTotals(asked, gstPick, adv);
+    const { g, gmode, grate } = await customTotals(asked, gstPick, adv, sellerGstin);
     total = g.total;
 
     no = int((await q('SELECT next_bill_no FROM {settings} WHERE id = 1 FOR UPDATE')).col);
@@ -386,7 +391,7 @@ export async function rBillsUpdate() {
   let total;
   await begin();
   try {
-    const { g, gmode, grate } = await customTotals(asked, gstPick, adv);
+    const { g, gmode, grate } = await customTotals(asked, gstPick, adv, sellerGstin);
     total = g.total;
     await q(`INSERT INTO {customers} (name, phone, gstin, last_bill_at) VALUES (?, ?, "", NOW())
            ON DUPLICATE KEY UPDATE name = VALUES(name)`, [name, phone]);

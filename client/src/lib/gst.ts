@@ -47,13 +47,11 @@ export const billTitle = (b: Pick<Bill, 'gst'>, s: Partial<Settings>) =>
   isTaxBill(b) ? 'TAX INVOICE' : gstScheme(s) === 'none' ? 'BILL' : 'BILL OF SUPPLY';
 
 /** GST lines for receipts, the A4 bill and the receipt printer: [label, amount] */
-export function gstRows(b: Pick<Bill, 'gst'>): [string, number][] {
-  if (!isTaxBill(b) || !b.gst) return [];
+export function gstRows(b: Pick<Bill, 'gst' | 'total'>): [string, number][] {
+  // bill totals in reading order: the amount (before GST), then GST with its % when the bill has GST; TOTAL follows on the bill
+  if (!isTaxBill(b) || !b.gst) return [['Amount', b.total]];
   const g = b.gst;
-  const half = pct(g.rate / 2);
-  const rows: [string, number][] = [['Taxable value (owner)', g.taxable]];
-  if (g.igst) rows.push([`IGST ${pct(g.rate)}%`, g.igst]);
-  else rows.push([`CGST ${half}%`, g.cgst], [`SGST ${half}%`, g.sgst]);
+  const rows: [string, number][] = [['Amount', g.taxable], [`GST ${pct(g.rate)}%${g.igst ? ' (IGST)' : ''}`, g.tax ?? (g.cgst + g.sgst + g.igst)]];
   if (g.round_off) rows.push(['Round off', g.round_off]);
   return rows;
 }
