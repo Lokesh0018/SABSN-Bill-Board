@@ -31,20 +31,22 @@ function imagesReady(host: HTMLElement) {
 export async function printElement(el: ReactElement, { kind, page, title }: PrintOptions): Promise<void> {
   if (busy) await busy;
   const host = document.getElementById('print-root')!;
-  host.className = kind;
+  // Render laid out (off-screen), not display:none: the A4 bill measures its rows to split pages and the receipt
+  // measures its length. Hidden elements measure 0 px, which made the print differ from the on-screen preview.
+  host.className = `${kind} measure`;
   const root = createRoot(host);
   flushSync(() => root.render(el));
+  await new Promise(r => requestAnimationFrame(() => r(null)));   // the A4 pages are re-dealt right after mount
   await imagesReady(host);   // the logo must be on paper, also on the very first print
   const run = new Promise<void>(resolve => {
 
     let pageRule = page || (kind === 'a4' ? 'size:A4;margin:8mm' : 'size:A4;margin:12mm');
     if (kind === 'rc') {
       // 80 mm wide and exactly as long as the receipt, so 3-inch printers don't shrink it (+6 mm spare)
-      host.classList.add('measure');
       const mm = Math.ceil(host.scrollHeight / 3.78) + 14;
-      host.classList.remove('measure');
       pageRule = `size:80mm ${mm}mm;margin:4mm`;
     }
+    host.classList.remove('measure');
     const style = document.createElement('style');
     style.textContent = `@page{${pageRule}}`;
     document.head.appendChild(style);

@@ -94,13 +94,13 @@
 /* Printing: only the document in #print-root goes to paper */
 #print-root { display: none; }
 #print-root.measure { display: block; position: absolute; left: -9999px; top: 0; }
-#print-root.measure .rcpt { width: 72mm; padding: 0; }
 @media print {
   body { background: #fff; }
   #root, [data-sonner-toaster] { display: none !important; }
   #print-root { display: block; }
   #print-root .a4 { padding: 0; transform: none !important; margin: 0 !important; }
-  #print-root.rc .rcpt { width: 72mm; padding: 0; }
+  /* keep every tint, strip and badge of the bill (browsers drop backgrounds by default) */
+  #print-root .a4, #print-root .a4 *, #print-root .rcpt, #print-root .rcpt * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
 @keyframes fade { from { opacity: 0 } to { opacity: 1 } }

@@ -12,5 +12,5 @@ export const BRAND = {
   lines: ['Growers of hybrid flowers & fruit plants', 'Lawn work · natural plants · all supplies'],
   place: 'Madhurawada, Visakhapatnam · A.P. – 530 048',
   /** the email printed on the letterhead */
-  email: 'uppadakumaraswamy@gmail.com',
+  email: 'sabsnnursery@gmail.com',
 };

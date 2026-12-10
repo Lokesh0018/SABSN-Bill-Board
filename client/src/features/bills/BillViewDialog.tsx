@@ -5,7 +5,7 @@ import { Button, Modal, Notice, Pill, Segmented, Spacer } from '@/components/ui'
 import { closeAllDialogs, closeDialog, openDialog } from '@/stores/dialogs';
 import { useIsOwner, useSettings } from '@/stores/session';
 import { billNo, payLabel } from '@/lib/bill';
-import { toast } from '@/lib/notify';
+import { notifyError, toast } from '@/lib/notify';
 import type { Bill } from '@/types/api';
 import { printBill, printReceipt, shareOnWhatsApp } from '@/features/print/billActions';
 import { BillPreview } from './BillPreview';
@@ -27,6 +27,17 @@ export function BillViewDialog({ bill: b, fresh = false }: { bill: Bill; fresh?:
     : <Pill tone={b.paid_by === 'Cash' ? 'cash' : b.paid_by === 'Later' ? 'later' : 'upi'}>{payLabel(b.paid_by)}</Pill>;
   const title = b.id === 0 ? 'Test bill · not saved' : fresh ? `✓ Sl. No. ${billNo(b)} saved` : `Sl. No. ${billNo(b)}`;
   const print = () => (view === 'rc' ? printReceipt(b, settings) : printBill(b, settings, 'a4'));
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const pdf = async () => {
+    if (pdfBusy) return;
+    setPdfBusy(true);
+    try {
+      const { downloadBillPdf } = await import('@/features/print/pdf');
+      await downloadBillPdf(b, settings, view);
+      toast.success('PDF downloaded');
+    } catch (e) { notifyError(e); }
+    finally { setPdfBusy(false); }
+  };
 
   // Ctrl+P / ⌘P while a bill is open prints THIS bill (the browser's own page print would come out blank)
   useEffect(() => {
@@ -45,7 +56,7 @@ export function BillViewDialog({ bill: b, fresh = false }: { bill: Bill; fresh?:
         {saved && <Button variant="danger" icon={<Trash2 className="size-4" />} onClick={del} className="max-sm:px-3" aria-label="Delete bill"><span className="max-sm:hidden">Delete</span></Button>}
         <Spacer />
         <Button icon={<MessageCircle className="size-4" />} variant="whatsapp" onClick={() => shareOnWhatsApp(b, settings)} className="max-sm:hidden">WhatsApp</Button>
-        <Button icon={<Download className="size-4" />} onClick={() => { toast('Choose "Save as PDF" in the print window'); printBill(b, settings, view); }}>PDF</Button>
+        <Button icon={<Download className="size-4" />} loading={pdfBusy} onClick={pdf}>PDF</Button>
         <Button variant="accent" icon={<Printer className="size-4" />} onClick={print} title="Print (Ctrl+P)">Print</Button>
         {fresh && b.id !== 0 && <Button variant="primary" onClick={() => closeDialog()}>＋ New bill</Button>}
       </>}>

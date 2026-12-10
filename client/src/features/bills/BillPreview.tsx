@@ -37,7 +37,7 @@ export function BillPreview({ bill, settings, view }: { bill: Bill; settings: Se
           </div>
         </div>
       ) : (
-        <div className="rounded-sm shadow-[0_6px_22px_rgba(20,48,31,.16)]"><Receipt bill={bill} settings={settings} /></div>
+        <div className="rounded-sm bg-white px-[4mm] py-[4mm] shadow-[0_6px_22px_rgba(20,48,31,.16)]"><Receipt bill={bill} settings={settings} /></div>
       )}
     </div>
   );
