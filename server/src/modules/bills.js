@@ -213,6 +213,9 @@ export async function rBillsCustom() {
   if (adv < 0) fail('Advance: please type a correct amount.');
   const advBy = adv > 0 ? (b.advance_by ?? '') : '';
   if (adv > 0 && !['Cash', 'UPI'].includes(advBy)) fail('Choose how the advance was paid: Cash or UPI.');
+  // GST on this bill: 'on' = the shop's GST rate, 'off' = no GST, not sent = the Settings switch (older apps)
+  const gstPick = b.gst ?? '';
+  if (!['', 'on', 'off'].includes(gstPick)) fail('Choose GST or No GST.');
 
   let rid = (await q('SELECT id FROM {bills} WHERE client_ref = ?', [ref])).col;
   if (rid) out({ bill: await billFull(int(rid)), repeat: true });   // same tap sent twice
@@ -222,7 +225,7 @@ export async function rBillsCustom() {
   try {
     const set = (await q('SELECT gstin, gst_scheme, bill_gst_on, bill_gst_rate, bill_gst_mode FROM {settings} WHERE id = 1')).row;
     const grate = Number(set.bill_gst_rate);
-    const gmode = await gstModeOf(set, grate);
+    const gmode = gstPick === 'off' ? 'none' : await gstModeOf(gstPick === 'on' ? { ...set, bill_gst_on: 1 } : set, grate);
     const amounts = asked.map(x => x[2] * x[1]);
     const g = billGst(amounts, gmode, grate, false);
     total = g.total;

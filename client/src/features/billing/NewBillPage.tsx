@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Banknote, CalendarDays, ChevronDown, Clock4, Hash, Minus, PackagePlus, Plus, QrCode, ReceiptText, Trash2, UserRound, Wallet } from 'lucide-react';
+import { BadgePercent, Banknote, CalendarDays, ChevronDown, Clock4, Hash, Minus, PackagePlus, Plus, QrCode, ReceiptText, Trash2, UserRound, Wallet } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, apiPost } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
@@ -7,9 +7,10 @@ import { Page } from '@/app/layout/AppLayout';
 import { Button, Field, FormError, PageHeader, PhoneInput, Segmented } from '@/components/ui';
 import { phoneError, splitPhone } from '@/lib/phone';
 import { openDialog } from '@/stores/dialogs';
-import { useSession } from '@/stores/session';
+import { useSession, useSettings } from '@/stores/session';
+import { gstCalc, gstScheme } from '@/lib/gst';
 import { billNo, newRef } from '@/lib/bill';
-import { cleanMoney, daysAgo, plural, rs, toNum, today } from '@/lib/format';
+import { cleanMoney, daysAgo, pct, plural, rs, toNum, today } from '@/lib/format';
 import { errorText, toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
 import type { Bill } from '@/types/api';
@@ -46,9 +47,20 @@ export function NewBillPage() {
   const list = useRef<HTMLDivElement>(null);
 
   const filled = rows.filter(r => r.name.trim());
-  const total = filled.reduce((s, r) => s + Math.round(toNum(r.rate) * 100) * r.qty, 0) / 100;
+  const settings = useSettings();
+  const shopGstin = String(settings.gstin || '');
+  const [gst, setGst] = useState<'on' | 'off'>(shopGstin ? 'on' : 'off');
+  // same maths as the server: GST is added only for a regular-scheme shop with a rate set
+  const g = gstCalc({ ...settings, bill_gst_on: gst === 'on' && gstScheme(settings) === 'regular' },
+    filled.map(r => toNum(r.rate) * r.qty));
+  const total = g.total;
   const pcs = filled.reduce((s, r) => s + r.qty, 0);
-  const adv = pay === 'Later' ? toNum(f.advance) : 0;
+  const adv = toNum(f.advance);
+  // Cash / UPI with an advance below the total = part paid now (that way), the rest goes to Pay later
+  const partial = pay !== 'Later' && adv > 0 && adv < total;
+  const sendPaidBy: Pay = partial ? 'Later' : pay;
+  const sendAdv = pay === 'Later' || partial ? adv : 0;
+  const sendAdvBy = pay === 'Later' ? by : pay;
   const setRow = (i: number, patch: Partial<Row>) => setRows(x => x.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
   // after a pick: price box of that line (empty price) or the next step. Waits for the picker to close.
@@ -76,7 +88,7 @@ export function NewBillPage() {
   };
 
   const reset = () => {
-    setRows([emptyRow()]); setF(blank); setFormKey(k => k + 1); setPay('Cash'); setBy('Cash'); setErr('');
+    setRows([emptyRow()]); setF(blank); setFormKey(k => k + 1); setGst(shopGstin ? 'on' : 'off'); setPay('Cash'); setBy('Cash'); setErr('');
     ref.current = { ref: newRef(), sig: '' };
   };
 
@@ -94,7 +106,7 @@ export function NewBillPage() {
     if (adv > total) return setErr(`The advance is more than the total (${rs(total)}).`);
     setErr(''); setBusy(true);
     const body = {
-      name: f.name.trim(), sl_no: slNo.trim(), phone, date: f.date, paid_by: pay, advance: adv > 0 ? String(adv) : '', advance_by: adv > 0 ? by : '',
+      name: f.name.trim(), sl_no: slNo.trim(), phone, date: f.date, gst, paid_by: sendPaidBy, advance: sendAdv > 0 ? String(sendAdv) : '', advance_by: sendAdv > 0 ? sendAdvBy : '',
       items: items.map(r => ({ name: r.name.trim(), qty: r.qty, rate: String(toNum(r.rate)) })),
     };
     const sig = JSON.stringify(body);
@@ -145,6 +157,15 @@ export function NewBillPage() {
               <Field label="Date">
                 <IconInput icon={<CalendarDays className="size-4" />}>
                   <input className="input pl-9" type="date" value={f.date} max={max} min={min} onChange={e => setF(x => ({ ...x, date: e.target.value }))} />
+                </IconInput>
+              </Field>
+              <Field label="GST">
+                <IconInput icon={<BadgePercent className="size-4" />}>
+                  <select className="input cursor-pointer appearance-none pl-9 pr-9" value={gst} onChange={e => setGst(e.target.value as 'on' | 'off')}>
+                    {shopGstin && <option value="on">GST · {shopGstin}</option>}
+                    <option value="off">No GST</option>
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
                 </IconInput>
               </Field>
             </div>
@@ -206,6 +227,13 @@ export function NewBillPage() {
             <span className="text-[12px] font-medium text-white/70">Bill total</span>
             <b className="tnum block text-[28px] leading-tight">{rs(total)}</b>
             <span className="text-[12px] text-white/70">{filled.length ? `${plural(filled.length, 'product')} · ${plural(pcs, 'piece')}` : 'Add products to see the total'}</span>
+            {g.tax > 0 && (
+              <div className="mt-3 space-y-0.5 border-t border-white/15 pt-2 text-[12px] text-white/80">
+                <div className="flex justify-between"><span>Taxable value</span><span className="tnum">{rs(g.taxable)}</span></div>
+                <div className="flex justify-between"><span>GST {pct(g.rate)}%{g.mode === 'incl' ? ' (included)' : ''}</span><span className="tnum">{rs(g.tax)}</span></div>
+                {g.round_off !== 0 && <div className="flex justify-between"><span>Round off</span><span className="tnum">{rs(g.round_off)}</span></div>}
+              </div>
+            )}
           </div>
           <div>
             <span className="label">Payment method</span>
@@ -219,17 +247,16 @@ export function NewBillPage() {
               ))}
             </div>
           </div>
-          {pay === 'Later' && (
-            <div className="space-y-2 rounded-xl bg-soft p-3">
-              <Field label="Advance paid now (optional)">
-                <span className="relative block">
-                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-bold text-ink-3">₹</span>
-                  <input className={cn('input pl-7 tnum', adv > total && total > 0 && 'border-danger')} inputMode="decimal" maxLength={11} placeholder="Leave empty if no advance" value={f.advance} onChange={e => setF(x => ({ ...x, advance: cleanMoney(e.target.value) }))} />
-                </span>
-              </Field>
-              {adv > 0 && <Segmented size="sm" value={by} onChange={setBy} options={[{ value: 'Cash', label: 'Advance by Cash' }, { value: 'UPI', label: 'Advance by UPI' }]} />}
-            </div>
-          )}
+          <div className="space-y-2 rounded-xl bg-soft p-3">
+            <Field label="Advance paid now (optional)"
+              hint={partial ? `Paid by ${pay} now · ${rs(total - adv)} goes to Pay later` : undefined}>
+              <span className="relative block">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-bold text-ink-3">₹</span>
+                <input className={cn('input pl-7 tnum', adv > total && total > 0 && 'border-danger')} inputMode="decimal" maxLength={11} placeholder="Leave empty if no advance" value={f.advance} onChange={e => setF(x => ({ ...x, advance: cleanMoney(e.target.value) }))} />
+              </span>
+            </Field>
+            {pay === 'Later' && adv > 0 && <Segmented size="sm" value={by} onChange={setBy} options={[{ value: 'Cash', label: 'Advance by Cash' }, { value: 'UPI', label: 'Advance by UPI' }]} />}
+          </div>
           <FormError>{err}</FormError>
           <Button variant="primary" size="lg" loading={busy} onClick={go} className="w-full">Generate Bill</Button>
         </aside>
