@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Banknote, CalendarDays, Clock4, Hash, Minus, PackagePlus, Phone, Plus, QrCode, ReceiptText, Trash2, UserRound, Wallet } from 'lucide-react';
+import { Banknote, CalendarDays, ChevronDown, Clock4, Hash, Minus, PackagePlus, Phone, Plus, QrCode, ReceiptText, Trash2, UserRound, Wallet } from 'lucide-react';
 import { apiPost } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
 import { Page } from '@/app/layout/AppLayout';
@@ -15,6 +15,7 @@ import { BillViewDialog } from '@/features/bills/BillViewDialog';
 import { autoPrint } from '@/features/print/billActions';
 import { CustomerNameInput } from './components/CustomerNameInput';
 import { OfflineDialog } from './components/OfflineDialog';
+import { ProductPickerDialog, type Picked } from './components/ProductPickerDialog';
 
 interface Row { name: string; rate: string; qty: number }
 type Pay = 'Cash' | 'UPI' | 'Later';
@@ -44,11 +45,28 @@ export function NewBillPage() {
   const adv = pay === 'Later' ? toNum(f.advance) : 0;
   const setRow = (i: number, patch: Partial<Row>) => setRows(x => x.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
+  // after a pick: price box of that line (empty price) or the next step. Waits for the picker to close.
+  const focusRate = (i: number) => setTimeout(() => {
+    const el = list.current?.querySelectorAll<HTMLInputElement>('[data-rate]')[i];
+    if (el && !el.value) el.focus();
+  }, 80);
+  const fromPick = (p: Picked, qty = 1): Row => ({ name: p.name, rate: p.price > 0 ? String(p.price) : '', qty });
+
+  /** Product box tapped: choose a product for line i */
+  const pickFor = (i: number) => openDialog(<ProductPickerDialog onPick={p => {
+    setRows(x => x.map((r, j) => (j === i ? fromPick(p, r.name ? r.qty : 1) : r)));
+    focusRate(i);
+  }} />);
+
+  /** "Add another product": pick first, then the line appears (fills an empty last line if there is one) */
   const addRow = () => {
     if (rows.length >= 50) return;
-    setRows(x => [...x, emptyRow()]);
-    // focus the new product's name box
-    setTimeout(() => list.current?.querySelector<HTMLInputElement>('[data-row]:last-child input')?.focus(), 0);
+    const last = rows[rows.length - 1];
+    const at = last && !last.name.trim() && !last.rate.trim() ? rows.length - 1 : rows.length;   // rows can't change while the picker is open
+    openDialog(<ProductPickerDialog onPick={p => {
+      setRows(x => [...x.slice(0, at), fromPick(p)]);
+      focusRate(at);
+    }} />);
   };
 
   const reset = () => {
@@ -142,9 +160,11 @@ export function NewBillPage() {
                   <div key={i} data-row
                     className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border border-line bg-soft/40 p-2 transition focus-within:border-leaf-500/60 focus-within:bg-surface md:grid-cols-[28px_minmax(0,1fr)_120px_120px_100px_36px] md:border-transparent md:bg-transparent md:p-1 md:focus-within:border-line">
                     <span className="hidden size-7 place-items-center rounded-lg bg-line-soft text-[12px] font-bold text-ink-3 md:grid">{i + 1}</span>
-                    <input className="input" maxLength={120} placeholder="Product name" value={r.name}
-                      onChange={e => setRow(i, { name: e.target.value, qty: e.target.value.trim() ? r.qty : 1 })}
-                      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); (e.currentTarget.parentElement?.querySelector<HTMLInputElement>('[data-rate]'))?.focus(); } }} />
+                    <button type="button" onClick={() => pickFor(i)} aria-haspopup="dialog"
+                      className="input flex cursor-pointer items-center gap-2 text-left transition-colors duration-200 hover:border-leaf-500/60">
+                      <span className={cn('min-w-0 flex-1 truncate', !r.name && 'text-ink-3/80')}>{r.name || 'Tap to choose a product'}</span>
+                      <ChevronDown className="size-4 shrink-0 text-ink-3" aria-hidden />
+                    </button>
                     <button type="button" aria-label="Remove product" disabled={rows.length === 1 && !r.name && !r.rate}
                       onClick={() => setRows(x => (x.length > 1 ? x.filter((_, j) => j !== i) : [emptyRow()]))}
                       className="grid size-9 place-items-center rounded-lg text-ink-3 transition hover:bg-danger-soft hover:text-danger disabled:opacity-30 md:order-last">
