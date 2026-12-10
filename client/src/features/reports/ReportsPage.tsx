@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { apiGet, download } from '@/api/client';
 import { Page } from '@/app/layout/AppLayout';
-import { Avatar, Button, Card, CardHeader, Chips, Empty, ErrorState, IconBadge, Kpi, KpiSkeleton, ListSkeleton, PageHeader, type KpiTone } from '@/components/ui';
+import { Avatar, Button, Card, CardHeader, Chips, DateRange, Empty, ErrorState, IconBadge, Kpi, KpiSkeleton, ListSkeleton, PageHeader, type KpiTone } from '@/components/ui';
 import { WEEKDAYS, daysAgo, dmy, hourName, plural, prettyPhone, rs, today } from '@/lib/format';
 import { toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
@@ -58,21 +58,13 @@ export function ReportsPage() {
         actions={<Button variant="accent" icon={<Download className="size-4" />} onClick={() => { download('bills/export', params); toast('Excel file downloading…'); }}>Download Excel</Button>} />
 
       {/* period */}
-      <Card className="flex flex-col gap-3 p-3 md:flex-row md:items-center">
+      {/* period: one row of fixed height on desktop, so choosing "Pick dates" never resizes it */}
+      <Card className="flex flex-col gap-2.5 p-3 md:h-14 md:flex-row md:items-center md:gap-3 md:py-0">
         <span className="hidden shrink-0 items-center gap-2 pl-1 text-[12.5px] font-semibold text-ink-3 md:flex">
           <CalendarRange className="size-4" aria-hidden />Period
         </span>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <Chips options={FILTERS} value={f} onChange={setF} />
-          {f === 'range' && (
-            <div className="flex flex-wrap items-center gap-2 rounded-xl bg-soft px-2.5 py-1.5 text-[12.5px] font-medium text-ink-2 md:ml-auto">
-              <CalendarRange className="size-4 text-ink-3" aria-hidden />
-              <input type="date" aria-label="From" className="input h-8 w-auto" value={from} max={to} onChange={e => setFrom(e.target.value)} />
-              <span>to</span>
-              <input type="date" aria-label="To" className="input h-8 w-auto" value={to} min={from} max={today()} onChange={e => setTo(e.target.value)} />
-            </div>
-          )}
-        </div>
+        <Chips options={FILTERS} value={f} onChange={setF} className="min-w-0 md:flex-1" />
+        {f === 'range' && <DateRange from={from} to={to} max={today()} onFrom={setFrom} onTo={setTo} className="animate-[fade_.15s_ease-out]" />}
       </Card>
 
       {q.isPending ? <ReportSkeleton /> : q.isError ? <ErrorState message={q.error.message} onRetry={() => q.refetch()} /> : d && (
@@ -107,6 +99,8 @@ function ReportBody({ d }: { d: Report }) {
   const hrs = Array.from(new Set([...Array.from({ length: 13 }, (_, i) => i + 9), ...d.hours.map(h => h.h)])).sort((a, b) => a - b);
   const hourly: Point[] = hrs.map(h => { const r = d.hours.find(x => x.h === h); return { k: h, t: r?.t || 0, n: r?.n || 0 }; });
   const byDay = d.trend.length > 1;
+  // daily totals are separate amounts, so columns (one per day); a line only for long runs where the shape matters
+  // every period is drawn as a line: by hour (one day), by day, or by month — the best point is marked
   const trendLabel = (pt: Point, full?: boolean) => {
     const k = String(pt.k);
     return d.by_month ? new Date(k + '-01T00:00').toLocaleDateString('en-IN', { month: 'short', year: full ? 'numeric' : '2-digit' }) : full ? dmy(k) : k.slice(8) + '/' + k.slice(5, 7);
@@ -154,10 +148,10 @@ function ReportBody({ d }: { d: Report }) {
           <div className="grid gap-4 lg:grid-cols-2">
             {/* trend */}
             <Panel className="lg:col-span-2" icon={<BarChart3 />} title={byDay ? 'Sales trend' : 'Sales by hour'}
-              subtitle={byDay ? `${d.by_month ? 'Monthly' : 'Daily'} sales in ₹ · point at the chart, or tab to it and use ← →` : 'Sales in ₹ for each hour of the day'}
+              subtitle={byDay ? `${d.by_month ? 'Monthly' : 'Daily'} sales in ₹ · best ${d.by_month ? 'month' : 'day'} marked · point at the line for the amount` : 'Sales in ₹ through the day, hour by hour · busiest hour marked · point at the line for the amount'}
               actions={<ViewToggle value={view} onChange={setView} />}>
               {view === 'chart'
-                ? <TrendChart points={byDay ? d.trend : hourly} label={byDay ? trendLabel : pt => hourName(Number(pt.k))} />
+                ? <TrendChart points={byDay ? d.trend : hourly} label={byDay ? trendLabel : pt => hourName(Number(pt.k))} mark="peak" />
                 : <SeriesTable points={byDay ? d.trend : hourly} label={byDay ? pt => trendLabel(pt, true) : pt => hourName(Number(pt.k))} />}
             </Panel>
 
@@ -196,45 +190,42 @@ function ReportBody({ d }: { d: Report }) {
             {/* top products */}
             <Panel flush icon={<Sprout />} title="Top products" subtitle="Best sellers by sales value">
               {d.top.length ? (
-                <RankTable head={['Product', 'Sales']}>
+                <DataTable cols={['#', 'Product', 'Qty', 'Share', 'Sales']}>
                   {d.top.map((t, i) => (
-                    <li key={t.name} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
-                      <Rank n={i + 1} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-baseline justify-between gap-2 text-[13px]">
-                          <b className="min-w-0 truncate">{t.name}</b><b className="tnum shrink-0">{rs(t.amount)}</b>
-                        </div>
-                        <div className="mt-1 flex items-center gap-2">
-                          <div className="flex-1"><Bar value={t.amount} max={topMax} /></div>
-                          <span className="tnum w-16 shrink-0 text-right text-[11.5px] text-ink-3">{t.qty} sold</span>
-                        </div>
-                      </div>
-                    </li>
+                    <tr key={t.name} className="transition-colors duration-150 hover:bg-soft">
+                      <td className="py-2.5 pl-4 pr-2 sm:pl-5"><Rank n={i + 1} /></td>
+                      <td className="max-w-0 px-2 py-2.5"><b className="block truncate text-[13px]" title={t.name}>{t.name}</b></td>
+                      <td className="tnum px-2 py-2.5 text-right text-ink-2">{t.qty}</td>
+                      <td className="px-2 py-2.5"><Share value={t.amount} max={topMax} total={s.total} /></td>
+                      <td className="tnum py-2.5 pl-2 pr-4 text-right font-bold sm:pr-5">{rs(t.amount)}</td>
+                    </tr>
                   ))}
-                </RankTable>
+                </DataTable>
               ) : <Empty icon={<Sprout className="size-6" />} title="No products sold yet" className="py-8" />}
             </Panel>
 
             {/* top customers */}
             <Panel flush icon={<UsersRound />} tone="info" title="Top customers" subtitle="Who bought the most (bills with a phone number)">
               {d.top_customers.length ? (
-                <RankTable head={['Customer', 'Bought']}>
-                  {d.top_customers.map(c => (
-                    <li key={c.phone + c.name} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
-                      <Avatar name={c.name} />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-baseline justify-between gap-2 text-[13px]">
-                          <b className="min-w-0 truncate">{c.name}</b><b className="tnum shrink-0">{rs(c.amount)}</b>
-                        </div>
-                        <div className="mt-1 flex items-center gap-2">
-                          <div className="flex-1"><Bar value={c.amount} max={custMax} /></div>
-                          <span className="tnum w-16 shrink-0 text-right text-[11.5px] text-ink-3">{plural(c.bills, 'bill')}</span>
-                        </div>
-                        <span className="tnum block truncate text-[11.5px] text-ink-3">{c.phone ? prettyPhone(c.phone) : '—'}</span>
-                      </div>
-                    </li>
+                <DataTable cols={['#', 'Customer', 'Bills', 'Share', 'Bought']}>
+                  {d.top_customers.map((c, i) => (
+                    <tr key={c.phone + c.name} className="transition-colors duration-150 hover:bg-soft">
+                      <td className="py-2.5 pl-4 pr-2 sm:pl-5"><Rank n={i + 1} /></td>
+                      <td className="max-w-0 px-2 py-2.5">
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <Avatar name={c.name} className="size-8 text-[11px] max-sm:hidden" />
+                          <span className="min-w-0">
+                            <b className="block truncate text-[13px]" title={c.name}>{c.name}</b>
+                            <span className="tnum block truncate text-[11.5px] text-ink-3">{c.phone ? prettyPhone(c.phone) : '—'}</span>
+                          </span>
+                        </span>
+                      </td>
+                      <td className="tnum px-2 py-2.5 text-right text-ink-2">{c.bills}</td>
+                      <td className="px-2 py-2.5"><Share value={c.amount} max={custMax} total={s.total} /></td>
+                      <td className="tnum py-2.5 pl-2 pr-4 text-right font-bold sm:pr-5">{rs(c.amount)}</td>
+                    </tr>
                   ))}
-                </RankTable>
+                </DataTable>
               ) : (
                 <Empty icon={<UsersRound className="size-6" />} title="No customers with phone numbers yet" className="py-8">
                   Add the customer's phone number on a bill to see your regular buyers here.
@@ -307,22 +298,43 @@ function Fact({ icon, tone, label, value, sub, className }: { icon: ReactNode; t
   );
 }
 
-/** Ranked list with the soft uppercase header row used by the Bills table */
-function RankTable({ head, children }: { head: [string, string]; children: ReactNode }) {
+/** Compact ranked table (soft uppercase header like the Bills table): rank · name · count · share bar · amount */
+function DataTable({ cols, children }: { cols: [string, string, string, string, string]; children: ReactNode }) {
   return (
     <div className="border-t border-line-soft">
-      <div className="flex justify-between bg-soft px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-ink-3 sm:px-5" aria-hidden>
-        <span>{head[0]}</span><span>{head[1]}</span>
-      </div>
-      <ol className="divide-y divide-line-soft">{children}</ol>
+      <table className="w-full table-fixed text-[13px]">
+        <colgroup><col className="w-14 sm:w-16" /><col /><col className="w-14" /><col className="w-28 sm:w-36" /><col className="w-24 sm:w-28" /></colgroup>
+        <thead className="bg-soft text-[11px] font-semibold uppercase tracking-wide text-ink-3">
+          <tr>
+            <th className="py-2 pl-4 pr-2 text-left sm:pl-5"><span className="sr-only">Rank</span>{cols[0]}</th>
+            <th className="px-2 py-2 text-left">{cols[1]}</th>
+            <th className="px-2 py-2 text-right">{cols[2]}</th>
+            <th className="px-2 py-2 text-left">{cols[3]}</th>
+            <th className="py-2 pl-2 pr-4 text-right sm:pr-5">{cols[4]}</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line-soft">{children}</tbody>
+      </table>
     </div>
+  );
+}
+
+/** Small bar (relative to the top row) + the % of all sales */
+function Share({ value, max, total }: { value: number; max: number; total: number }) {
+  return (
+    <span className="flex items-center gap-2" title={`${pctOf(value, total)}% of all sales`}>
+      <span className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-line-soft" aria-hidden>
+        <span className="block h-full rounded-full bg-brand-700" style={{ width: `${Math.max(3, (value / max) * 100)}%` }} />
+      </span>
+      <span className="tnum w-9 shrink-0 text-right text-[12px] font-semibold text-ink-2">{value > 0 && pctOf(value, total) === 0 ? '<1' : pctOf(value, total)}%</span>
+    </span>
   );
 }
 
 function Rank({ n }: { n: number }) {
   return (
     <span
-      className={cn('grid size-9 shrink-0 place-items-center rounded-full text-[12px] font-bold', n <= 3 ? 'bg-brand-700 text-white' : 'bg-brand-50 text-brand-700')}>
+      className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[11.5px] font-bold', n <= 3 ? 'bg-brand-700 text-white' : 'bg-brand-50 text-brand-700')}>
       {n}
     </span>
   );

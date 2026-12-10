@@ -22,9 +22,9 @@ export const CHART = {
   surface: '#FFFFFF',
 };
 /** Payment methods: fixed order + validated colours (Cash, UPI, Pay later). Always shown with a name + value. */
-export const PAY_COLORS = { Cash: '#1E7F4F', UPI: '#2563B8', 'Pay later': '#8C6248' } as const;   // --color-ok, --color-info, --color-soil-400
+export const PAY_COLORS = { Cash: '#1E7F4F', UPI: '#2563B8', 'Pay later': '#9A5B2E' } as const;   // --color-ok, --color-info, --color-later (validated: chroma, CVD, contrast all pass)
 /** Text that sits INSIDE a coloured block: white or near-black by the fill's luminance. */
-const INK_ON: Record<string, string> = { '#1E7F4F': '#FFFFFF', '#2563B8': '#FFFFFF', '#8C6248': '#FFFFFF' };
+const INK_ON: Record<string, string> = { '#1E7F4F': '#FFFFFF', '#2563B8': '#FFFFFF', '#9A5B2E': '#FFFFFF' };
 
 /** Width of the chart's box in CSS px (falls back to `fallback` until measured), so the SVG draws 1:1 and text keeps its size. */
 function useBoxWidth(fallback: number) {
@@ -142,7 +142,11 @@ export function ColumnChart({ points, label, tick, highlight, height = 240, widt
 
 /* ---------------- trend (line + wash) with crosshair ---------------- */
 /** One series over time: 2px line, 10% wash, crosshair snapping to the nearest point (pointer + arrow keys), value label at the end. */
-export function TrendChart({ points, label, height = 230 }: { points: Point[]; label: (p: Point, full?: boolean) => string; height?: number }) {
+export function TrendChart({ points, label, height = 230, mark = 'last' }: {
+  points: Point[]; label: (p: Point, full?: boolean) => string; height?: number;
+  /** which point gets the dot + direct label when nothing is hovered: the latest one, or the highest one (e.g. busiest hour) */
+  mark?: 'last' | 'peak';
+}) {
   const [box, W] = useBoxWidth(680);
   const H = height, L = 46, R = 14, T = 22, B = 28, n = points.length;
   const { step, top } = niceScale(Math.max(...points.map(p => p.t)));
@@ -167,7 +171,10 @@ export function TrendChart({ points, label, height = 230 }: { points: Point[]; l
     }
   };
   const cur = i === null ? null : points[i];
-  const last = points[n - 1];
+  // the labelled point: the latest one, or the highest one ('peak')
+  const mi = mark === 'peak' ? points.reduce((b, p, k) => (p.t > points[b].t ? k : b), 0) : n - 1;
+  const last = points[mi];
+  const anchor = mi > n / 2 ? 'end' : 'start';
   return (
     <div ref={box} className="relative" onPointerLeave={() => setI(null)}>
       <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full overflow-visible outline-none focus-visible:[&>rect:last-child]:stroke-brand-400"
@@ -195,8 +202,10 @@ export function TrendChart({ points, label, height = 230 }: { points: Point[]; l
         )}
         {last && i === null && (
           <g aria-hidden>
-            <circle cx={x(n - 1)} cy={y(last.t)} r="5" fill={CHART.series} stroke={CHART.surface} strokeWidth="2" />
-            <text x={x(n - 1) - 8} y={y(last.t) - 10} textAnchor="end" className="fill-ink text-[11.5px] font-bold tnum">{rsK(last.t)}</text>
+            <circle cx={x(mi)} cy={y(last.t)} r="5" fill={CHART.series} stroke={CHART.surface} strokeWidth="2" />
+            <text x={x(mi) + (anchor === 'end' ? -8 : 8)} y={y(last.t) - 10} textAnchor={anchor} className="fill-ink text-[11.5px] font-bold tnum">
+              {mark === 'peak' ? `${rsK(last.t)} · ${label(last)}` : rsK(last.t)}
+            </text>
           </g>
         )}
         <rect x={L} y={0} width={W - L - R} height={H} fill="transparent" stroke="transparent" strokeWidth="2" rx="8" onPointerMove={pick} onPointerDown={pick} />

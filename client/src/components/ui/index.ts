@@ -10,3 +10,4 @@ export * from './SearchInput';
 export * from './PhoneInput';
 export * from './ConfirmDialog';
 export * from './Display';
+export * from './DateRange';

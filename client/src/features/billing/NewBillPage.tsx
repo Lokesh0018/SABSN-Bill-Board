@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { BadgePercent, Banknote, CalendarDays, ChevronDown, Clock4, Hash, Minus, PackagePlus, Plus, QrCode, ReceiptText, Trash2, UserRound, Wallet } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
@@ -16,7 +16,6 @@ import { toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
 import type { Bill } from '@/types/api';
 import { printBill, printReceipt, type BillView } from '@/features/print/billActions';
-import { CustomerNameInput } from './components/CustomerNameInput';
 import { BillConfirmDialog } from './components/BillConfirmDialog';
 import { ProductPickerDialog, type Picked } from './components/ProductPickerDialog';
 
@@ -69,6 +68,18 @@ function BillForm({ editing }: { editing?: Bill }) {
   const [formKey, setFormKey] = useState(0);   // new bill → phone box back to India
   const next = useQuery({ queryKey: ['bills', 'next-slno'], queryFn: () => apiGet<{ sl_no: string }>('bills/next-slno'), staleTime: 0, enabled: !editing });
   const slNo = f.slNo ?? next.data?.sl_no ?? '';
+
+  // a full, valid phone of an old customer fills the name (only when the name box is still empty)
+  const [known, setKnown] = useState(false);
+  useEffect(() => {
+    const { country, national } = splitPhone(f.phone);
+    if (editing || !f.phone || phoneError(country, national) || f.name.trim()) return;
+    let alive = true;
+    apiGet<{ customer: { name: string } | null }>('customers/lookup', { phone: f.phone })
+      .then(d => { if (alive && d.customer?.name) { setF(x => (x.name.trim() ? x : { ...x, name: d.customer!.name })); setKnown(true); } })
+      .catch(() => { /* lookup is only a help */ });
+    return () => { alive = false; };
+  }, [f.phone]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [pay, setPay] = useState<Pay>(start?.pay ?? 'Cash');
   const [by, setBy] = useState<'Cash' | 'UPI'>(start?.by ?? 'Cash');   // how the Pay later advance was paid
   const [busy, setBusy] = useState(false);
@@ -140,7 +151,7 @@ function BillForm({ editing }: { editing?: Bill }) {
   };
 
   const reset = () => {
-    setRows([emptyRow()]); setF(blank); setFormKey(k => k + 1); setGst(shopGstin ? 'on' : 'off'); setPay('Cash'); setBy('Cash'); setErr('');
+    setRows([emptyRow()]); setF(blank); setFormKey(k => k + 1); setGst(shopGstin ? 'on' : 'off'); setPay('Cash'); setBy('Cash'); setErr(''); setKnown(false);
     ref.current = { ref: newRef(), sig: '' };
   };
 
@@ -219,11 +230,16 @@ function BillForm({ editing }: { editing?: Bill }) {
           <section className="card p-4 md:p-5">
             <SectionTitle icon={<UserRound className="size-4" />} title="Customer" />
             <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="Customer name *" className="sm:col-span-2">
-                <CustomerNameInput autoFocus={!editing} value={f.name} onChange={v => setF(x => ({ ...x, name: v }))} onPick={c => setF(x => ({ ...x, name: c.name, phone: c.phone }))} />
-              </Field>
-              <Field label="Phone no. *">
+              <Field label="Phone no. *" hint={known ? undefined : "A returning customer's name fills in by itself."}>
                 <PhoneInput key={formKey} value={f.phone} onChange={v => setF(x => ({ ...x, phone: v }))} />
+              </Field>
+              <Field label="Customer name *" hint={known ? <span className="font-semibold text-ok">Returning customer · name filled from their last bill</span> : undefined}>
+                <IconInput icon={<UserRound className="size-4" />}>
+                  {/* plain box: no suggestion list, and browser autofill off */}
+                  <input className="input pl-9" maxLength={80} placeholder="Customer's full name" value={f.name}
+                    autoComplete="off" autoCorrect="off" spellCheck={false} name="bill-customer-name" data-lpignore="true" data-form-type="other"
+                    onChange={e => { setKnown(false); setF(x => ({ ...x, name: e.target.value })); }} />
+                </IconInput>
               </Field>
               <Field label="Sl. No. *">
                 <IconInput icon={<Hash className="size-4" />}>

@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Banknote, CalendarRange, Clock4, Download, IndianRupee, Pencil, QrCode, Receipt, SearchX, Trash2 } from 'lucide-react';
+import { Banknote, Clock4, Download, IndianRupee, Pencil, QrCode, Receipt, SearchX, Trash2 } from 'lucide-react';
 import { useNavigate } from 'react-router';
 import { apiGet, download } from '@/api/client';
 import { Page } from '@/app/layout/AppLayout';
-import { Avatar, Button, Card, Chips, Empty, ErrorState, Kpi, KpiSkeleton, ListSkeleton, PageHeader, Pill, SearchInput } from '@/components/ui';
+import { Avatar, Button, Card, Chips, DateRange, Empty, ErrorState, Kpi, KpiSkeleton, ListSkeleton, PageHeader, Pill, SearchInput } from '@/components/ui';
 import { openDialog } from '@/stores/dialogs';
 import { useIsOwner } from '@/stores/session';
 import { useDebounced } from '@/hooks/useDebounced';
@@ -76,19 +76,11 @@ export function BillsPage() {
         actions={owner && <Button variant="accent" icon={<Download className="size-4" />} onClick={() => { download('bills/export', params); toast('Excel file downloading…'); }}>Download Excel</Button>} />
 
       {/* search + period */}
-      <Card className="flex flex-col gap-3 p-3 md:flex-row md:items-center">
-        <SearchInput className="md:w-[360px] md:shrink-0" placeholder="Bill number, customer name or phone…" value={search} onChange={e => setSearch(e.target.value)} />
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 md:justify-end">
-          <Chips options={owner ? OWNER_FILTERS : STAFF_FILTERS} value={f} onChange={setF} />
-          {f === 'range' && (
-            <div className="flex items-center gap-2 rounded-xl bg-soft px-2.5 py-1.5 text-[12.5px] font-medium text-ink-2">
-              <CalendarRange className="size-4 text-ink-3" aria-hidden />
-              <input type="date" aria-label="From" className="input h-8 w-auto" value={from} max={to} onChange={e => setFrom(e.target.value)} />
-              <span>to</span>
-              <input type="date" aria-label="To" className="input h-8 w-auto" value={to} min={from} max={today()} onChange={e => setTo(e.target.value)} />
-            </div>
-          )}
-        </div>
+      {/* search + period: fixed height on desktop, so choosing "Pick dates" never resizes it */}
+      <Card className="flex flex-col gap-2.5 p-3 lg:h-16 lg:flex-row lg:items-center lg:gap-3 lg:py-0">
+        <SearchInput className="lg:min-w-[240px] lg:flex-1" placeholder="Bill number, customer name or phone…" value={search} onChange={e => setSearch(e.target.value)} />
+        <Chips options={owner ? OWNER_FILTERS : STAFF_FILTERS} value={f} onChange={setF} className="min-w-0 lg:shrink-0" />
+        {f === 'range' && <DateRange from={from} to={to} max={today()} onFrom={setFrom} onTo={setTo} className="animate-[fade_.15s_ease-out]" />}
       </Card>
 
       {/* summary */}
@@ -226,7 +218,7 @@ function Split({ cash, upi, later }: { cash: number; upi: number; later: number 
   const parts = [
     { label: 'Cash', v: cash, cls: 'bg-ok' },
     { label: 'UPI', v: upi, cls: 'bg-info' },
-    { label: 'Pay later', v: later, cls: 'bg-soil-400' },
+    { label: 'Pay later', v: later, cls: 'bg-later' },
   ].filter(p => p.v > 0);
   return (
     <div className="card flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">

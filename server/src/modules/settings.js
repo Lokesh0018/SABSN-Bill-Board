@@ -117,11 +117,17 @@ export async function rReports() {
   }
 
 
-  const cats = (await q(`SELECT COALESCE(NULLIF(p.category,''),'Other') name, SUM(i.amount) amount, SUM(i.qty) qty
-             FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id LEFT JOIN {products} p ON p.id = i.product_id
-             WHERE b.status='ok' AND b.bill_date BETWEEN ? AND ? GROUP BY name ORDER BY amount DESC`, R)).rows;
+  // category of each line: its product, or (lines typed by name on New Bill have no product id) the product with that name
+  const cats = (await q(`SELECT name, SUM(amount) amount, SUM(qty) qty FROM (
+               SELECT COALESCE(NULLIF(COALESCE(
+                 (SELECT p.category FROM {products} p WHERE p.id = i.product_id),
+                 (SELECT p2.category FROM {products} p2 WHERE i.product_id IS NULL AND p2.name = i.name ORDER BY p2.id LIMIT 1)), ''), 'Other') name,
+                 i.amount, i.qty
+               FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id
+               WHERE b.status='ok' AND b.bill_date BETWEEN ? AND ?) x
+             GROUP BY name ORDER BY amount DESC`, R)).rows;
   const top = (await q(`SELECT i.name, SUM(i.qty) qty, SUM(i.amount) amount FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id
-            WHERE b.status='ok' AND b.bill_date BETWEEN ? AND ? GROUP BY i.name ORDER BY amount DESC LIMIT 6`, R)).rows;
+            WHERE b.status='ok' AND b.bill_date BETWEEN ? AND ? GROUP BY i.name ORDER BY amount DESC LIMIT 8`, R)).rows;
   const hours = (await q("SELECT HOUR(bill_time) h, COUNT(*) n, SUM(total) t FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY h", R)).rows;
   const week = (await q("SELECT DAYOFWEEK(bill_date) w, COUNT(*) n, SUM(total) t FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY w", R)).rows;
   const newCust = Number((await q(`SELECT COUNT(*) FROM (SELECT customer_id FROM {bills} WHERE status='ok' AND customer_id IS NOT NULL

@@ -2,10 +2,10 @@
 import {
   Reply, q, out, fail, body, qs, needAuth, needOwner, me, pinGuardFail, audit, kvPut, shopId, begin, commit, rollback,
   strOf, vStr, vInt, vMoney, vPhone, vCustPhone, vGstin, vDate, money, toPaise, date, strtotime, mbLen, mbSubstr, numberFormat, phpRound,
-  sendCsv, shopFileName,
+  shopFileName,
 } from '../core.js';
 import { deviceLabel, passwordOk, trustedDeviceId } from './auth.js';
-import { gstPeriodLocked } from './gst.js';
+import { gstPeriodLocked, sendXlsx, xFloat } from './gst.js';
 import { dateRange } from './settings.js';
 
 export const MAX_LINES = 200;
@@ -429,22 +429,53 @@ export async function rBillsDelete() {
   out({ ok: true });
 }
 
+/**
+ * Bills as an Excel file (.xlsx): one row per bill + a totals row. Dates are written as dd-mm-yyyy text so Excel always
+ * shows them. "GSTIN" is the shop's GSTIN (printed on every bill's letterhead); a Customer GSTIN column is
+ * added only when some bill has one. Tax is one "GST amount" column (no CGST / SGST / IGST / round-off split).
+ */
 export async function rBillsExport() {
   const u = await needOwner();   // customer list is sensitive: owner only
   const [w, a, from, to] = await billWhere();
-  const rows = [['Sl. No.', 'Date', 'Time', 'Customer', 'Phone', 'GSTIN', 'Items', 'Pieces', 'Paid by', 'Owner amount (before GST)', 'GST %', 'CGST', 'SGST', 'IGST', 'GST total', 'Round off', 'Total paid', 'Status', 'Cancel reason']];
+  const shopGstin = str((await q('SELECT gstin FROM {settings} WHERE id = 1')).col ?? '');
   const list = (await q(`SELECT b.*, (SELECT GROUP_CONCAT(CONCAT(name, ' x', qty, ' @ ', rate) ORDER BY sort SEPARATOR '; ') FROM {bill_items} WHERE bill_id = b.id) items
-             FROM {bills} b WHERE ${w} ORDER BY bill_no`, a)).rows;
+             FROM {bills} b WHERE ${w} ORDER BY b.bill_date, b.bill_time, b.bill_no`, a)).rows;
+  const withCustGstin = list.some(r => str(r.customer_gstin) !== '');
+  const B = t => ['b', t];
+  const head = ['Sl. No.', 'Date', 'Time', 'Customer', 'Phone', 'GSTIN', ...(withCustGstin ? ['Customer GSTIN'] : []), 'Items', 'Pieces',
+    'Paid by', 'Advance paid', 'Balance due', 'Amount before GST', 'GST %', 'GST amount', 'Total', 'Status', 'Cancel reason'].map(B);
+  const rows = [head];
+  const sum = { pcs: 0, adv: 0, bal: 0, taxable: 0, gst: 0, total: 0 };
   for (const r of list) {
-    rows.push([(r.sl_no ?? '') !== '' ? r.sl_no : r.bill_no, date('d-m-Y', strtotime(r.bill_date)), str(r.bill_time).slice(0, 5), r.customer_name, r.customer_phone, r.customer_gstin,
-      r.items, r.items_count,
-      (r.kind ?? '') === 'custom' && r.paid_by === 'Later' ? 'Pay later · advance ' + dec2(r.advance) + (truthy(r.advance_by) ? ' ' + r.advance_by : '') + ' · balance ' + money(toPaise(r.total) - toPaise(r.advance)) : (r.paid_by === 'Later' ? 'Pay later' : r.paid_by),
-      dec2(r.taxable), r.gst_mode === 'none' ? 'No GST' : Number(r.gst_rate) + '%' + (r.gst_mode === 'incl' ? ' (in price)' : ''),
-      dec2(r.cgst), dec2(r.sgst), dec2(r.igst), money(toPaise(r.cgst) + toPaise(r.sgst) + toPaise(r.igst)), dec2(r.round_off), dec2(r.total),
-      r.status === 'ok' ? 'OK' : 'Cancelled', r.cancel_reason ?? '']);
+    const ok = r.status === 'ok';
+    const taxed = r.gst_mode !== 'none';
+    const gst = (toPaise(r.cgst) + toPaise(r.sgst) + toPaise(r.igst)) / 100;
+    const later = r.paid_by === 'Later';
+    const adv = later ? Number(r.advance) : 0;
+    const bal = later ? (toPaise(r.total) - toPaise(r.advance)) / 100 : 0;
+    const paid = later ? (adv > 0 ? `Pay later · advance ${str(r.advance_by)}` : 'Pay later') : r.paid_by;
+    rows.push([
+      (r.sl_no ?? '') !== '' ? r.sl_no : String(r.bill_no),
+      date('d-m-Y', strtotime(str(r.bill_date).slice(0, 10))),
+      str(r.bill_time).slice(0, 5),
+      r.customer_name, r.customer_phone,
+      shopGstin,
+      ...(withCustGstin ? [str(r.customer_gstin)] : []),
+      r.items ?? '', int(r.items_count), paid,
+      later ? xFloat(adv) : '', later ? xFloat(bal) : '',
+      xFloat(r.taxable),
+      taxed ? Number(r.gst_rate) + '%' + (r.gst_mode === 'incl' ? ' (in price)' : '') : 'No GST',
+      xFloat(gst), xFloat(r.total),
+      ok ? 'OK' : 'Cancelled', r.cancel_reason ?? '',
+    ]);
+    if (ok) { sum.pcs += int(r.items_count); sum.adv += adv; sum.bal += bal; sum.taxable += Number(r.taxable); sum.gst += gst; sum.total += Number(r.total); }
   }
-  await audit(int(u.id), 'bills_export', `${from}..${to} ` + (rows.length - 1) + ' bills');
-  sendCsv(await shopFileName() + '-Bills-' + date('d-M-Y', strtotime(from)) + '-to-' + date('d-M-Y', strtotime(to)) + '.csv', rows);
+  const lead = withCustGstin ? 7 : 6;   // columns before "Items"
+  rows.push([]);
+  rows.push([B(`Total · ${list.filter(r => r.status === 'ok').length} bills (cancelled not counted)`), ...Array(lead - 1).fill(''), '', sum.pcs, '',
+    xFloat(sum.adv), xFloat(sum.bal), xFloat(sum.taxable), '', xFloat(sum.gst), xFloat(sum.total)]);
+  await audit(int(u.id), 'bills_export', `${from}..${to} ` + list.length + ' bills');
+  sendXlsx(await shopFileName() + '-Bills-' + date('d-M-Y', strtotime(from)) + '-to-' + date('d-M-Y', strtotime(to)) + '.xlsx', { Bills: rows });
 }
 
 export async function rCustomersLookup() {
