@@ -36,7 +36,7 @@ export async function makeBillPdf(bill: Bill, settings: Settings, view: BillView
     flushSync(() => root.render(view === 'a4'
       ? <A4Bill bill={bill} settings={settings} />
       : <div style={{ padding: '4mm', background: '#fff', display: 'inline-block' }}><Receipt bill={bill} settings={settings} /></div>));
-    await new Promise(r => requestAnimationFrame(() => r(null)));
+    await new Promise(r => setTimeout(r, 30));   // the A4 pages are re-dealt right after mount (timer, not rAF: works in a background tab too)
     await imagesReady(host);
     await document.fonts?.ready;
 

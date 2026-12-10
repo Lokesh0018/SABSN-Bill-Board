@@ -7,7 +7,7 @@ import { useIsOwner, useSettings } from '@/stores/session';
 import { billNo, payLabel } from '@/lib/bill';
 import { notifyError, toast } from '@/lib/notify';
 import type { Bill } from '@/types/api';
-import { printBill, printReceipt, shareOnWhatsApp } from '@/features/print/billActions';
+import { printBill, printReceipt, shareBillOnWhatsApp } from '@/features/print/billActions';
 import { BillPreview } from './BillPreview';
 import { CancelBillDialog } from './CancelBillDialog';
 import { DeleteBillDialog } from './DeleteBillDialog';
@@ -55,7 +55,7 @@ export function BillViewDialog({ bill: b, fresh = false }: { bill: Bill; fresh?:
         {canCancel && <Button icon={<Ban className="size-4" />} onClick={cancel} className="max-sm:px-3" title="Cancel bill (keeps a record)"><span className="max-sm:hidden">Cancel bill</span></Button>}
         {saved && <Button variant="danger" icon={<Trash2 className="size-4" />} onClick={del} className="max-sm:px-3" aria-label="Delete bill"><span className="max-sm:hidden">Delete</span></Button>}
         <Spacer />
-        <Button icon={<MessageCircle className="size-4" />} variant="whatsapp" onClick={() => shareOnWhatsApp(b, settings)} className="max-sm:hidden">WhatsApp</Button>
+        <Button icon={<MessageCircle className="size-4" />} variant="whatsapp" onClick={() => shareBillOnWhatsApp(b, settings)} className="max-sm:hidden">WhatsApp</Button>
         <Button icon={<Download className="size-4" />} loading={pdfBusy} onClick={pdf}>PDF</Button>
         <Button variant="accent" icon={<Printer className="size-4" />} onClick={print} title="Print (Ctrl+P)">Print</Button>
         {fresh && b.id !== 0 && <Button variant="primary" onClick={() => closeDialog()}>＋ New bill</Button>}
@@ -63,7 +63,7 @@ export function BillViewDialog({ bill: b, fresh = false }: { bill: Bill; fresh?:
       {b.status === 'cancelled' && <Notice tone="danger">Cancelled: {b.cancel_reason || ''}</Notice>}
       <Segmented value={view} onChange={setView} options={[{ value: 'a4', label: 'A4 bill' }, { value: 'rc', label: '3-inch receipt' }]} />
       <BillPreview bill={b} settings={settings} view={view} />
-      <Button variant="whatsapp" block icon={<MessageCircle className="size-4" />} onClick={() => shareOnWhatsApp(b, settings)} className="sm:hidden">Send on WhatsApp</Button>
+      <Button variant="whatsapp" block icon={<MessageCircle className="size-4" />} onClick={() => shareBillOnWhatsApp(b, settings)} className="sm:hidden">Send bill on WhatsApp</Button>
     </Modal>
   );
 }

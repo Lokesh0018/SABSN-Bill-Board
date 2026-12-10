@@ -36,7 +36,7 @@ export async function printElement(el: ReactElement, { kind, page, title }: Prin
   host.className = `${kind} measure`;
   const root = createRoot(host);
   flushSync(() => root.render(el));
-  await new Promise(r => requestAnimationFrame(() => r(null)));   // the A4 pages are re-dealt right after mount
+  await new Promise(r => setTimeout(r, 30));   // the A4 pages are re-dealt right after mount (timer, not rAF: works in a background tab too)
   await imagesReady(host);   // the logo must be on paper, also on the very first print
   const run = new Promise<void>(resolve => {
 

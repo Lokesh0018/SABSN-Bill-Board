@@ -96,7 +96,8 @@
 #print-root.measure { display: block; position: absolute; left: -9999px; top: 0; }
 @media print {
   body { background: #fff; }
-  #root, [data-sonner-toaster] { display: none !important; }
+  /* only the bill: hide the app AND everything drawn outside it (open dialogs, toasts, menus are portals on <body>) */
+  body > *:not(#print-root) { display: none !important; }
   #print-root { display: block; }
   #print-root .a4 { padding: 0; transform: none !important; margin: 0 !important; }
   /* keep every tint, strip and badge of the bill (browsers drop backgrounds by default) */
