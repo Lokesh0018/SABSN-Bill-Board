@@ -1,9 +1,8 @@
 import { useState } from 'react';
-import { BadgeCheck, FileText, Pencil, Plus, Receipt, Trash2 } from 'lucide-react';
+import { BadgeCheck, FileText, Pencil, Percent, Plus, Receipt, Trash2 } from 'lucide-react';
 import { apiPost } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
-import { Page } from '@/app/layout/AppLayout';
-import { Button, Card, Empty, ErrorState, Field, FormError, ListSkeleton, Modal, Notice, PageHeader, Spacer } from '@/components/ui';
+import { Button, ErrorState, Field, FormError, Modal, Notice, Spacer } from '@/components/ui';
 import { closeDialog, openDialog } from '@/stores/dialogs';
 import { plural } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -14,71 +13,137 @@ import { useGstins } from './queries';
 const GSTIN_RE = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const refresh = () => queryClient.invalidateQueries({ queryKey: ['gstins'] });
 
-/** GST page: the shop's GST numbers. Add, change or remove them; New Bill offers them in its GST box. */
+/** GST state codes (first two digits of a GSTIN) */
+const STATES: Record<string, string> = {
+  '01': 'Jammu & Kashmir', '02': 'Himachal Pradesh', '03': 'Punjab', '04': 'Chandigarh', '05': 'Uttarakhand', '06': 'Haryana', '07': 'Delhi',
+  '08': 'Rajasthan', '09': 'Uttar Pradesh', '10': 'Bihar', '11': 'Sikkim', '12': 'Arunachal Pradesh', '13': 'Nagaland', '14': 'Manipur',
+  '15': 'Mizoram', '16': 'Tripura', '17': 'Meghalaya', '18': 'Assam', '19': 'West Bengal', '20': 'Jharkhand', '21': 'Odisha',
+  '22': 'Chhattisgarh', '23': 'Madhya Pradesh', '24': 'Gujarat', '26': 'Dadra & Nagar Haveli and Daman & Diu', '27': 'Maharashtra',
+  '29': 'Karnataka', '30': 'Goa', '31': 'Lakshadweep', '32': 'Kerala', '33': 'Tamil Nadu', '34': 'Puducherry', '35': 'Andaman & Nicobar',
+  '36': 'Telangana', '37': 'Andhra Pradesh', '38': 'Ladakh', '97': 'Other territory',
+};
+const stateOf = (g: string) => STATES[g.slice(0, 2)] || '';
+
+/** GST page: the shop's GST numbers as cards. Add, change or remove them; New Bill offers them in its GST box. */
 export function GstNumbersPage() {
   const q = useGstins();
   const list = q.data || [];
   const add = () => openDialog(<GstinDialog item={null} />);
+  const bills = list.reduce((t, g) => t + g.bills, 0);
 
   return (
-    <Page>
-      <PageHeader title="GST numbers"
-        subtitle="Save your GST numbers with their GST %. On New Bill you pick one (or No GST): it is printed on that bill and its GST % is added."
-        actions={<Button variant="primary" icon={<Plus className="size-4" />} onClick={add}>Add GST number</Button>} />
+    <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 px-4 py-5 md:px-7 md:py-7">
+      {/* header (dashboard style) */}
+      <div className="flex flex-wrap items-end gap-4">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-[30px] font-bold leading-tight tracking-tight text-ink md:text-[38px]">GST numbers</h1>
+          <p className="mt-1 max-w-[640px] text-[14px] text-ink-3">Save your GST numbers with their GST %. On New Bill you pick one, or No GST.</p>
+        </div>
+        <button type="button" onClick={add}
+          className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] px-6 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_rgba(11,63,43,.25)] transition-[filter] duration-150 hover:brightness-110">
+          <Plus className="size-4" aria-hidden /> Add GST number
+        </button>
+      </div>
 
-      {q.isPending ? <ListSkeleton rows={3} /> : q.isError ? <ErrorState message={q.error.message} onRetry={() => q.refetch()} /> : (
-        <Card className="overflow-hidden">
-          {list.length ? (
-            <>
-              <div className="hidden grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_96px_120px_120px] gap-3 bg-soft px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-ink-3 md:grid">
-                <span>GST number</span><span>Name</span><span>GST %</span><span>Used on</span><span className="text-right">Actions</span>
-              </div>
-              <ul className="divide-y divide-line-soft">
-                {list.map(g => (
-                  <li key={g.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-4 py-3.5 transition-colors duration-150 hover:bg-soft md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_96px_120px_120px] md:px-5">
-                    <span className="flex min-w-0 items-center gap-3">
-                      <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-700/10 text-brand-700" aria-hidden><BadgeCheck className="size-5" /></span>
-                      <span className="min-w-0">
-                        <b className="block truncate font-mono text-[15px] tracking-wide">{g.gstin}</b>
-                        <span className="block truncate text-[12px] text-ink-3 md:hidden">{g.name || 'No name'} · <RatePill rate={g.rate} /></span>
-                      </span>
-                    </span>
-                    <span className="hidden truncate text-[13.5px] text-ink-2 md:block">{g.name || <span className="text-ink-3">—</span>}</span>
-                    <span className="hidden md:block"><RatePill rate={g.rate} /></span>
-                    <span className="hidden items-center gap-1.5 text-[12.5px] text-ink-2 md:flex"><Receipt className="size-3.5 text-ink-3" aria-hidden />{plural(g.bills, 'bill')}</span>
-                    <span className="flex items-center justify-end gap-1.5">
-                      <button type="button" onClick={() => openDialog(<GstinDialog item={g} />)} aria-label={`Edit ${g.gstin}`} title="Edit"
-                        className="grid size-10 cursor-pointer place-items-center rounded-lg border border-line text-ink-2 transition-colors duration-150 hover:bg-line-soft hover:text-ink md:size-9">
-                        <Pencil className="size-4" />
-                      </button>
-                      <button type="button" onClick={() => openDialog(<DeleteGstinDialog item={g} />)} aria-label={`Delete ${g.gstin}`} title="Delete"
-                        className="grid size-10 cursor-pointer place-items-center rounded-lg border border-line text-ink-3 transition-colors duration-150 hover:border-danger/40 hover:bg-danger-soft hover:text-danger md:size-9">
-                        <Trash2 className="size-4" />
-                      </button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : (
-            <Empty icon={<FileText className="size-6" />} title="No GST numbers yet">
-              Add your GST number. New Bill will then let you put it on a bill, or choose No GST.
-            </Empty>
-          )}
-        </Card>
+      {q.isPending ? (
+        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map(i => <div key={i} className="h-[200px] animate-pulse rounded-[24px] bg-white motion-reduce:animate-none" />)}</div>
+      ) : q.isError ? <ErrorState message={q.error.message} onRetry={() => q.refetch()} /> : (
+        <>
+          {/* summary */}
+          <div className="grid gap-5 sm:grid-cols-3">
+            <Tile hero label="Saved GST numbers" value={String(list.length)} foot={list.length ? 'Offered in the GST box on New Bill' : 'Add one to print it on bills'} />
+            <Tile label="New Bill picks first" value={list[0] ? list[0].gstin : '—'} mono foot={list[0] ? `${list[0].rate > 0 ? `GST ${list[0].rate}%` : 'No GST % added'}${list[0].name ? ` · ${list[0].name}` : ''}` : 'Nothing saved yet'} />
+            <Tile label="Bills with a GST number" value={String(bills)} foot={bills ? 'Each keeps the number printed on it' : 'No bills use one yet'} />
+          </div>
+
+          {/* the numbers */}
+          <section aria-label="Your GST numbers" className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+            {list.map((g, i) => <GstCard key={g.id} g={g} first={i === 0} />)}
+            <button type="button" onClick={add}
+              className="group flex min-h-[220px] cursor-pointer flex-col items-center justify-center gap-3 rounded-[24px] border-2 border-dashed border-[#C9D3CC] bg-white/50 p-6 text-center transition-colors duration-150 hover:border-brand-700/60 hover:bg-white">
+              <span className="grid size-12 place-items-center rounded-full bg-brand-700/10 text-brand-700 transition-colors duration-150 group-hover:bg-brand-700 group-hover:text-white"><Plus className="size-5" aria-hidden /></span>
+              <b className="text-[15px] text-ink">{list.length ? 'Add another GST number' : 'Add your first GST number'}</b>
+              <span className="max-w-[240px] text-[12.5px] text-ink-3">15 letters and numbers, with the GST % to add on bills.</span>
+            </button>
+          </section>
+
+          {/* how it works */}
+          <section aria-label="How GST numbers work" className="grid gap-4 rounded-[24px] bg-white p-5 shadow-[0_1px_2px_rgba(16,40,28,.04)] md:grid-cols-3 md:p-6">
+            {[
+              [BadgeCheck, 'Save a number', 'Add each GSTIN you bill under, with its GST %.'],
+              [Percent, 'Pick it on New Bill', 'Its GST % is added after the amount. 0 % only prints the number.'],
+              [FileText, 'Printed on the bill', 'Old bills keep their number and GST, even if you change or delete it here.'],
+            ].map(([Icon, t, d], i) => {
+              const I = Icon as typeof BadgeCheck;
+              return (
+                <div key={i} className="flex items-start gap-3">
+                  <span className="relative grid size-11 shrink-0 place-items-center rounded-full bg-soft text-brand-700" aria-hidden>
+                    <I className="size-5" /><b className="absolute -right-1 -top-1 grid size-5 place-items-center rounded-full bg-brand-800 text-[10.5px] text-white">{i + 1}</b>
+                  </span>
+                  <div className="min-w-0"><b className="block text-[14px] text-ink">{t as string}</b><p className="mt-0.5 text-[12.5px] text-ink-3">{d as string}</p></div>
+                </div>
+              );
+            })}
+          </section>
+        </>
       )}
-      {!q.isPending && list.length > 0 && (
-        <p className="text-center text-[12px] text-ink-3">Changing or deleting a number does not change bills already made: they keep the number printed on them.</p>
-      )}
-    </Page>
+    </div>
+  );
+}
+
+/** Summary tile (dashboard KPI look); `hero` = dark green */
+function Tile({ label, value, foot, hero, mono }: { label: string; value: string; foot: string; hero?: boolean; mono?: boolean }) {
+  return (
+    <div className={cn('flex min-w-0 flex-col rounded-[24px] p-5 md:p-6', hero ? 'bg-[radial-gradient(120%_90%_at_100%_0%,#1F7A4D_0%,#0B3F2B_60%,#06281B_100%)] text-white shadow-[0_14px_30px_rgba(11,63,43,.25)]' : 'bg-white shadow-[0_1px_2px_rgba(16,40,28,.04)]')}>
+      <span className={cn('text-[14px] font-semibold', hero ? 'text-white/85' : 'text-ink')}>{label}</span>
+      <b className={cn('mt-3 truncate font-bold leading-tight tracking-tight', mono ? 'font-mono text-[22px] tracking-wide' : 'tnum text-[34px]', hero ? 'text-white' : 'text-ink')}>{value}</b>
+      <span className={cn('mt-1.5 truncate text-[12px]', hero ? 'text-white/70' : 'text-ink-3')}>{foot}</span>
+    </div>
+  );
+}
+
+/** One GST number as a card: number, name, state, GST %, bills, edit / delete */
+function GstCard({ g, first }: { g: GstNumber; first: boolean }) {
+  const state = stateOf(g.gstin);
+  return (
+    <article className="group relative flex min-h-[220px] flex-col rounded-[24px] bg-white p-5 shadow-[0_1px_2px_rgba(16,40,28,.04)] transition-shadow duration-200 hover:shadow-[0_14px_34px_rgba(16,40,28,.10)] md:p-6">
+      <div className="flex items-start gap-3">
+        <span className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-700/10 text-brand-700" aria-hidden><BadgeCheck className="size-5" /></span>
+        <div className="min-w-0 flex-1">
+          <b className="block truncate text-[15px] text-ink">{g.name || 'No name'}</b>
+          <span className="block truncate text-[12px] text-ink-3">{state ? `${state} · state ${g.gstin.slice(0, 2)}` : `State ${g.gstin.slice(0, 2)}`}</span>
+        </div>
+        {first && <span className="shrink-0 rounded-full bg-[#E8F5EC] px-2.5 py-1 text-[11px] font-semibold text-brand-800">Picked first</span>}
+      </div>
+
+      <div className="mt-5 rounded-2xl bg-soft px-4 py-3">
+        <span className="text-[11px] font-semibold uppercase tracking-[.12em] text-ink-3">GSTIN</span>
+        <b className="mt-0.5 block truncate font-mono text-[19px] tracking-[.08em] text-ink">{g.gstin}</b>
+      </div>
+
+      <div className="mt-auto flex items-center gap-2 pt-5">
+        <RatePill rate={g.rate} big />
+        <span className="flex items-center gap-1.5 text-[12.5px] text-ink-3"><Receipt className="size-3.5" aria-hidden />{plural(g.bills, 'bill')}</span>
+        <span className="flex-1" />
+        <button type="button" onClick={() => openDialog(<GstinDialog item={g} />)} aria-label={`Edit ${g.gstin}`} title="Edit"
+          className="grid size-11 cursor-pointer place-items-center rounded-full border border-line text-ink-2 transition-colors duration-150 hover:border-brand-700/50 hover:bg-brand-50 hover:text-brand-800 md:size-10">
+          <Pencil className="size-4" />
+        </button>
+        <button type="button" onClick={() => openDialog(<DeleteGstinDialog item={g} />)} aria-label={`Delete ${g.gstin}`} title="Delete"
+          className="grid size-11 cursor-pointer place-items-center rounded-full border border-line text-ink-3 transition-colors duration-150 hover:border-danger/40 hover:bg-danger-soft hover:text-danger md:size-10">
+          <Trash2 className="size-4" />
+        </button>
+      </div>
+    </article>
   );
 }
 
 const RATES = [0, 5, 12, 18, 28];
 
-const RatePill = ({ rate }: { rate: number }) => (
-  <span className={cn('tnum inline-flex rounded-full px-2 py-0.5 text-[12px] font-semibold', rate > 0 ? 'bg-brand-700/10 text-brand-800' : 'bg-line-soft text-ink-3')}>
-    {rate > 0 ? `${rate}%` : 'No GST %'}
+const RatePill = ({ rate, big }: { rate: number; big?: boolean }) => (
+  <span className={cn('tnum inline-flex items-center rounded-full font-semibold', big ? 'h-9 px-3.5 text-[13.5px]' : 'px-2 py-0.5 text-[12px]',
+    rate > 0 ? (big ? 'bg-brand-800 text-white' : 'bg-brand-700/10 text-brand-800') : 'bg-line-soft text-ink-3')}>
+    {rate > 0 ? `GST ${rate}%` : 'No GST %'}
   </span>
 );
 
