@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Banknote, CalendarDays, ChevronDown, Clock4, Hash, Minus, PackagePlus, Phone, Plus, QrCode, ReceiptText, Trash2, UserRound, Wallet } from 'lucide-react';
-import { apiPost } from '@/api/client';
+import { useQuery } from '@tanstack/react-query';
+import { apiGet, apiPost } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
 import { Page } from '@/app/layout/AppLayout';
 import { Button, Field, FormError, PageHeader, Segmented } from '@/components/ui';
@@ -29,9 +30,12 @@ const emptyRow = (): Row => ({ name: '', rate: '', qty: 1 });
 /** New Bill: products typed by hand + a date, paid by Cash / UPI, or Pay later (with an optional advance). */
 export function NewBillPage() {
   const max = today(), min = daysAgo(365);
-  const blank = { name: '', slNo: '', phone: '', date: max, advance: '' };
+  // slNo null = not touched: the box shows the suggested next number (SABSN_001, SABSN_002 …)
+  const blank = { name: '', slNo: null as string | null, phone: '', date: max, advance: '' };
   const [rows, setRows] = useState<Row[]>([emptyRow()]);
   const [f, setF] = useState(blank);
+  const next = useQuery({ queryKey: ['bills', 'next-slno'], queryFn: () => apiGet<{ sl_no: string }>('bills/next-slno'), staleTime: 0 });
+  const slNo = f.slNo ?? next.data?.sl_no ?? '';
   const [pay, setPay] = useState<Pay>('Cash');
   const [by, setBy] = useState<'Cash' | 'UPI'>('Cash');   // how the Pay later advance was paid
   const [busy, setBusy] = useState(false);
@@ -79,7 +83,7 @@ export function NewBillPage() {
     const items = rows.filter(r => r.name.trim() || r.rate.trim());
     const phone = cleanPhone(f.phone);
     if (f.name.trim().length < 2) return setErr('Type the customer name.');
-    if (!f.slNo.trim()) return setErr('Type the Sl. No. (your bill book number).');
+    if (!slNo.trim()) return setErr('Type the Sl. No. (your bill book number).');
     if (phone.length !== 10) return setErr('Type the 10-digit customer phone number.');
     if (!f.date || f.date > max) return setErr('Pick the date (today or an earlier day).');
     if (!items.length) return setErr('Type at least one product name and its price.');
@@ -88,7 +92,7 @@ export function NewBillPage() {
     if (adv > total) return setErr(`The advance is more than the total (${rs(total)}).`);
     setErr(''); setBusy(true);
     const body = {
-      name: f.name.trim(), sl_no: f.slNo.trim(), phone, date: f.date, paid_by: pay, advance: adv > 0 ? String(adv) : '', advance_by: adv > 0 ? by : '',
+      name: f.name.trim(), sl_no: slNo.trim(), phone, date: f.date, paid_by: pay, advance: adv > 0 ? String(adv) : '', advance_by: adv > 0 ? by : '',
       items: items.map(r => ({ name: r.name.trim(), qty: r.qty, rate: String(toNum(r.rate)) })),
     };
     const sig = JSON.stringify(body);
@@ -128,14 +132,15 @@ export function NewBillPage() {
               <Field label="Customer name *" className="sm:col-span-2">
                 <CustomerNameInput autoFocus value={f.name} onChange={v => setF(x => ({ ...x, name: v }))} onPick={c => setF(x => ({ ...x, name: c.name, phone: c.phone }))} />
               </Field>
-              <Field label="Phone no. *">
+              <Field label="Phone no. *" hint={f.phone && f.phone.length < 10 ? `${f.phone.length}/10 digits` : undefined}>
                 <IconInput icon={<Phone className="size-4" />}>
-                  <input className="input pl-9 tnum" inputMode="numeric" maxLength={10} placeholder="10-digit mobile" value={f.phone} onChange={e => setF(x => ({ ...x, phone: cleanPhone(e.target.value) }))} />
+                  <input className="input pl-9 tnum" type="tel" inputMode="numeric" autoComplete="off" placeholder="10-digit mobile" value={f.phone}
+                    onChange={e => setF(x => ({ ...x, phone: cleanPhone(e.target.value) }))} />
                 </IconInput>
               </Field>
               <Field label="Sl. No. *">
                 <IconInput icon={<Hash className="size-4" />}>
-                  <input className="input pl-9" maxLength={20} placeholder="Bill book number" value={f.slNo} onChange={e => setF(x => ({ ...x, slNo: e.target.value }))} />
+                  <input className="input pl-9" maxLength={20} placeholder={next.isPending ? 'Loading…' : 'e.g. SABSN_001'} value={slNo} onChange={e => setF(x => ({ ...x, slNo: e.target.value }))} />
                 </IconInput>
               </Field>
               <Field label="Date">

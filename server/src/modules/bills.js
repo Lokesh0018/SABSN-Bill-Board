@@ -54,7 +54,7 @@ export function billGst(amounts, mode, rate, inter) {
 /** The shop's own serial number (optional): up to 20 letters / numbers / - / . */
 export function vSlno(v) {
   v = vStr(v, 'Sl. No.', 20);
-  if (v !== '' && !/^[A-Za-z0-9][A-Za-z0-9/.\- ]*$/.test(v)) fail('Sl. No.: use only numbers, letters, - or /');
+  if (v !== '' && !/^[A-Za-z0-9][A-Za-z0-9_/.\- ]*$/.test(v)) fail('Sl. No.: use only numbers, letters, _, - or /');
   return v;
 }
 export async function billFull(id) {
@@ -304,6 +304,16 @@ export async function rBillsList() {
     bills: rows.map(r => ({ id: int(r.id), bill_no: int(r.bill_no), sl_no: str(r.sl_no), date: r.bill_date, time: str(r.bill_time).slice(0, 5),
       name: r.customer_name, phone: r.customer_phone, total: Number(r.total), pieces: int(r.items_count),
       paid_by: r.paid_by, kind: str(r.kind), advance: Number(r.advance), status: r.status, items: str(r.items), device: str(r.device_name) })) });
+}
+
+/** Suggested Sl. No. for the next bill: SABSN_001, SABSN_002 … (highest SABSN_n used so far + 1, cancelled bills count too). */
+export const SLNO_PREFIX = 'SABSN_';
+export async function rBillsNextSlno() {
+  await needAuth();
+  const max = (await q(`SELECT MAX(CAST(SUBSTRING(sl_no, ?) AS UNSIGNED)) FROM {bills} WHERE sl_no REGEXP ?`,
+    [SLNO_PREFIX.length + 1, '^' + SLNO_PREFIX + '[0-9]+$'])).col;
+  const n = int(max ?? 0) + 1;
+  out({ sl_no: SLNO_PREFIX + String(n).padStart(3, '0') });
 }
 
 export async function rBillsGet() {
