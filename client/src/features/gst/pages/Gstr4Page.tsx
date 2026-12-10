@@ -1,13 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { Printer } from 'lucide-react';
+import { IndianRupee, Printer, ReceiptText, TrendingUp, Wallet } from 'lucide-react';
 import { apiGet } from '@/api/client';
-import { Button, Card, ErrorState, PageLoader } from '@/components/ui';
+import { Button, Card, CardHeader, ErrorState, Kpi, KpiSkeleton, ListSkeleton } from '@/components/ui';
 import { openDialog } from '@/stores/dialogs';
 import { useSettings } from '@/stores/session';
 import { dmy, paise2, today } from '@/lib/format';
 import { useGst } from '../queries';
 import type { Gstr4, Invoice } from '../types';
-import { FormHead, StatusPill } from '../components/FormParts';
+import { FormHead, PayPanel, StatusPill, Steps } from '../components/FormParts';
 import { FileReturnDialog, undoFiled } from '../components/FileDialogs';
 import { printGstForm } from '../print';
 
@@ -89,27 +89,35 @@ export function Gstr4Page() {
   const { fy } = useGst();
   const settings = useSettings();
   const r = useQuery({ queryKey: ['gst', 'gstr4', fy], queryFn: () => apiGet<Gstr4>('gst/gstr4', { fy }) });
-  if (r.isPending) return <PageLoader />;
+  if (r.isPending) return <><KpiSkeleton /><ListSkeleton rows={6} /></>;
   if (r.isError) return <ErrorState message={r.error.message} onRetry={() => r.refetch()} />;
   const y = r.data, t8 = y.t8_total;
   return (
-    <Card className="space-y-4 p-5">
-      <Gstr4Form y={y} />
-      <div className="flex flex-wrap items-center gap-4 rounded-2xl bg-leaf-50 p-4">
-        <div className="min-w-[240px] flex-1">
-          <small className="text-[12px] font-semibold uppercase tracking-wide text-ink-3">Balance to pay for FY {y.fy}</small>
-          <b className="tnum block text-[24px] font-extrabold text-brand-700">{P2(t8.balance + t8.late_fee)}</b>
-          <span className="text-[12.5px] text-ink-2">Tax {P2(t8.payable)} − already paid {P2(t8.paid)}{t8.late_fee ? ' + late fee ' + P2(t8.late_fee) : ''} · sales {P2(y.turnover)} ({y.bills} bills) · purchases {P2(y.purchases.total)}</span>
-        </div>
-        {y.filing ? (
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-ok-soft px-3.5 py-2 text-[12.5px] font-semibold text-ok">✓ Filed on {dmy(y.filing.filed_on)}{y.filing.arn && <><br />ARN {y.filing.arn}</>}</div>
-            <Button size="sm" onClick={() => undoFiled('GSTR-4', y.fy)}>Undo filed</Button>
-          </div>
-        ) : <Button variant="primary" onClick={() => openDialog(<FileReturnDialog form="GSTR-4" period={y.fy} what={`GSTR-4 · FY ${y.fy}`} amountPaise={t8.balance + t8.late_fee} />)}>Mark as filed</Button>}
+    <>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi icon={<TrendingUp />} label={`Sales · FY ${y.fy}`} value={P2(y.turnover)} tone="brand" sub={`${y.bills} bills`} />
+        <Kpi icon={<ReceiptText />} label="Purchases" value={P2(y.purchases.total)} tone="soil" />
+        <Kpi icon={<Wallet />} label="Already paid (CMP-08)" value={P2(t8.paid)} tone="ok" />
+        <Kpi icon={<IndianRupee />} label="Balance to pay" value={P2(t8.balance + t8.late_fee)} tone="brand" strong sub={t8.late_fee ? `incl. late fee ${P2(t8.late_fee)}` : `due ${dmy(y.due)}`} />
       </div>
-      <p className="rounded-xl bg-soft p-3.5 text-[12.5px] leading-relaxed text-ink-2"><b>Where to enter this:</b> gst.gov.in → Services → Returns → <i>Annual return (GSTR-4)</i> → FY {y.fy}. Tables 3(a), 4A, 4B and 5 are mostly filled by the portal: compare them with the numbers here. Due {dmy(y.due)}.</p>
-      <Button icon={<Printer className="size-4" />} onClick={() => printGstForm(<><Gstr4Form y={y} printing /><p className="gpf">Prepared by {settings.shop_name} on {dmy(today())}. Check with your CA before filing.</p></>, `GSTR-4-FY${y.fy}`)}>Print / Save PDF</Button>
-    </Card>
+      <Card className="space-y-4 p-4 md:p-5">
+        <CardHeader title={<span className="flex flex-wrap items-center gap-2">GSTR-4 · <span className="font-semibold text-ink-2">FY {y.fy}</span><StatusPill status={y.status} year /></span>}
+          subtitle={`Yearly return for composition shops · due ${dmy(y.due)}`}
+          actions={<Button className="h-11 md:h-10" icon={<Printer className="size-4" />}
+            onClick={() => printGstForm(<><Gstr4Form y={y} printing /><p className="gpf">Prepared by {settings.shop_name} on {dmy(today())}. Check with your CA before filing.</p></>, `GSTR-4-FY${y.fy}`)}>
+            <span className="sr-only sm:not-sr-only">Print / Save PDF</span></Button>} />
+        <PayPanel label={`Balance to pay for FY ${y.fy}`} amount={P2(t8.balance + t8.late_fee)} filing={y.filing}
+          detail={<>Tax {P2(t8.payable)} − already paid {P2(t8.paid)}{t8.late_fee ? ' + late fee ' + P2(t8.late_fee) : ''} · sales {P2(y.turnover)} ({y.bills} bills) · purchases {P2(y.purchases.total)}</>}
+          onFile={() => openDialog(<FileReturnDialog form="GSTR-4" period={y.fy} what={`GSTR-4 · FY ${y.fy}`} amountPaise={t8.balance + t8.late_fee} />)}
+          onUndo={() => undoFiled('GSTR-4', y.fy)} />
+        <Gstr4Form y={y} />
+        <Steps title="Where to enter this" foot={<>Due {dmy(y.due)}.</>} steps={[
+          <>gst.gov.in → Services → Returns → <i>Annual return (GSTR-4)</i></>,
+          <>Choose FY <b>{y.fy}</b></>,
+          <>Tables 3(a), 4A, 4B and 5 are mostly filled by the portal: compare them with the numbers here</>,
+          <>Pay any balance, then file with OTP and tap <i>Mark as filed</i></>,
+        ]} />
+      </Card>
+    </>
   );
 }

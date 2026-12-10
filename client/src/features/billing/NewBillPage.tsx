@@ -1,10 +1,11 @@
 import { useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import { BadgePercent, Banknote, CalendarDays, ChevronDown, Clock4, Hash, Minus, PackagePlus, Plus, QrCode, ReceiptText, Trash2, UserRound, Wallet } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, apiPost } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
 import { Page } from '@/app/layout/AppLayout';
-import { Button, Field, FormError, PageHeader, PhoneInput, Segmented } from '@/components/ui';
+import { Button, ErrorState, Field, FormError, PageHeader, PageLoader, PhoneInput, Segmented } from '@/components/ui';
 import { phoneError, splitPhone } from '@/lib/phone';
 import { closeDialog, openDialog } from '@/stores/dialogs';
 import { useSession, useSettings } from '@/stores/session';
@@ -28,18 +29,48 @@ const PAY: { value: Pay; label: string; icon: React.ReactNode }[] = [
 ];
 const emptyRow = (): Row => ({ name: '', rate: '', qty: 1 });
 
-/** New Bill: products typed by hand + a date, paid by Cash / UPI, or Pay later (with an optional advance). */
+/**
+ * /bill = a new bill · /bill?edit=<id> = edit a saved bill (owner): the same form, filled from that bill.
+ * The key makes a fresh form whenever the mode / bill changes.
+ */
 export function NewBillPage() {
-  const max = today(), min = daysAgo(365);
+  const [params] = useSearchParams();
+  const editId = Number(params.get('edit')) || 0;
+  const q = useQuery({ queryKey: ['bills', 'get', editId], queryFn: () => apiGet<{ bill: Bill }>('bills/get', { id: editId }), enabled: !!editId, staleTime: 0 });
+  if (!editId) return <BillForm key="new" />;
+  if (q.isPending) return <PageLoader label="Opening the bill…" />;
+  if (q.isError) return <div className="p-6"><ErrorState message={q.error.message} onRetry={() => q.refetch()} /></div>;
+  if (q.data.bill.status !== 'ok') return <div className="p-6"><ErrorState message="A cancelled bill cannot be edited." /></div>;
+  return <BillForm key={editId} editing={q.data.bill} />;
+}
+
+/** The bill as the form's starting values (edit mode) */
+function fromBill(b: Bill) {
+  const adv = b.advance || 0;
+  return {
+    rows: b.items.map(l => ({ name: l.name, rate: String(l.rate), qty: l.qty })) as Row[],
+    f: { name: b.customer.name, slNo: b.sl_no || String(b.bill_no) as string | null, phone: b.customer.phone, date: b.date, advance: adv > 0 ? String(adv) : '' },
+    pay: b.paid_by as Pay,
+    by: (b.advance_by === 'UPI' ? 'UPI' : 'Cash') as 'Cash' | 'UPI',
+    gst: (b.gst && b.gst.mode !== 'none' ? 'on' : 'off') as 'on' | 'off',
+  };
+}
+
+/** New Bill: products typed by hand + a date, paid by Cash / UPI, or Pay later (with an optional advance). */
+function BillForm({ editing }: { editing?: Bill }) {
+  const navigate = useNavigate();
+  const start = editing ? fromBill(editing) : null;
+  const max = today();
+  const min = editing && editing.date < daysAgo(365) ? editing.date : daysAgo(365);   // an old bill keeps its own date
   // slNo null = not touched: the box shows the suggested next number (SABSN_001, SABSN_002 …)
   const blank = { name: '', slNo: null as string | null, phone: '', date: max, advance: '' };
-  const [rows, setRows] = useState<Row[]>([emptyRow()]);
-  const [f, setF] = useState(blank);
+  const [rows, setRows] = useState<Row[]>(start?.rows ?? [emptyRow()]);
+  const [f, setF] = useState(start?.f ?? blank);
   const [formKey, setFormKey] = useState(0);   // new bill → phone box back to India
-  const next = useQuery({ queryKey: ['bills', 'next-slno'], queryFn: () => apiGet<{ sl_no: string }>('bills/next-slno'), staleTime: 0 });
+  const next = useQuery({ queryKey: ['bills', 'next-slno'], queryFn: () => apiGet<{ sl_no: string }>('bills/next-slno'), staleTime: 0, enabled: !editing });
   const slNo = f.slNo ?? next.data?.sl_no ?? '';
-  const [pay, setPay] = useState<Pay>('Cash');
-  const [by, setBy] = useState<'Cash' | 'UPI'>('Cash');   // how the Pay later advance was paid
+  const [pay, setPay] = useState<Pay>(start?.pay ?? 'Cash');
+  const [by, setBy] = useState<'Cash' | 'UPI'>(start?.by ?? 'Cash');   // how the Pay later advance was paid
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const ref = useRef({ ref: newRef(), sig: '' });
@@ -48,7 +79,7 @@ export function NewBillPage() {
   const filled = rows.filter(r => r.name.trim());
   const settings = useSettings();
   const shopGstin = String(settings.gstin || '');
-  const [gst, setGst] = useState<'on' | 'off'>(shopGstin ? 'on' : 'off');
+  const [gst, setGst] = useState<'on' | 'off'>(start?.gst ?? (shopGstin ? 'on' : 'off'));
   // same maths as the server: GST is added only for a regular-scheme shop with a rate set
   const g = gstCalc({ ...settings, bill_gst_on: gst === 'on' && gstScheme(settings) === 'regular' },
     filled.map(r => toNum(r.rate) * r.qty));
@@ -120,7 +151,7 @@ export function NewBillPage() {
     if (f.name.trim().length < 2) return setErr('Type the customer name.');
     if (!slNo.trim()) return setErr('Type the Sl. No. (your bill book number).');
     { const { country, national } = splitPhone(phone); const pe = phoneError(country, national); if (pe) return setErr(pe); }
-    if (!f.date || f.date > max) return setErr('Pick the date (today or an earlier day).');
+    if (!f.date || f.date > max || f.date < min) return setErr('Pick the date (today or an earlier day, at most a year back).');
     if (!items.length) return setErr('Type at least one product name and its price.');
     const bad = items.find(r => !r.name.trim() || !(toNum(r.rate) > 0));
     if (bad) return setErr(bad.name.trim() ? `Type the price of "${bad.name.trim()}".` : 'Type the product name for every price.');
@@ -133,7 +164,7 @@ export function NewBillPage() {
     // the bill as it will print (same GST maths as the server)
     const now = new Date();
     const preview: Bill = {
-      id: 0, bill_no: '', sl_no: body.sl_no, date: f.date, time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
+      id: 0, bill_no: editing?.bill_no ?? '', sl_no: body.sl_no, date: f.date, time: `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
       customer: { name: body.name, phone, gstin: '' }, total, gst: g, items_count: pcs,
       paid_by: sendPaidBy, kind: 'custom', advance: sendAdv, advance_by: sendAdv > 0 ? sendAdvBy : '',
       balance: sendPaidBy === 'Later' ? Math.round((total - sendAdv) * 100) / 100 : 0, status: 'ok',
@@ -149,16 +180,22 @@ export function NewBillPage() {
     ref.current.sig = sig;
     setBusy(true);
     try {
-      const d = await apiPost<{ bill: Bill }>('bills/custom', { ref: ref.current.ref, ...body });
+      const d = editing
+        ? await apiPost<{ bill: Bill }>('bills/update', { id: editing.id, ...body })
+        : await apiPost<{ bill: Bill }>('bills/custom', { ref: ref.current.ref, ...body });
       const s = useSession.getState();
-      s.setSettings({ next_bill_no: Math.max(Number(s.settings.next_bill_no) || 0, Number(d.bill.bill_no) + 1) });
+      if (!editing) s.setSettings({ next_bill_no: Math.max(Number(s.settings.next_bill_no) || 0, Number(d.bill.bill_no) + 1) });
+      queryClient.invalidateQueries({ queryKey: ['gst'] });
       queryClient.invalidateQueries({ queryKey: ['bills'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
       queryClient.invalidateQueries({ queryKey: ['dues'] });
       closeDialog();
-      reset();
-      toast.success((d.bill.balance ?? 0) > 0
+      if (editing) {
+        toast.success(`Bill Sl. No. ${billNo(d.bill)} updated`);
+        navigate('/bills');
+      } else reset();
+      if (!editing) toast.success((d.bill.balance ?? 0) > 0
         ? `Bill Sl. No. ${billNo(d.bill)} saved · balance ${rs(d.bill.balance ?? 0)} added to Pay later`
         : `Bill Sl. No. ${billNo(d.bill)} saved`);
       if (print === 'rc') await printReceipt(d.bill, s.settings);
@@ -168,8 +205,13 @@ export function NewBillPage() {
 
   return (
     <Page>
-      <PageHeader title="New Bill" subtitle="Type the customer and products, then choose how the bill is paid."
-        actions={<Button onClick={reset} disabled={busy}>Clear</Button>} />
+      {editing ? (
+        <PageHeader title={`Edit bill · Sl. No. ${billNo(editing)}`} subtitle="Change anything, check the preview and save. The bill keeps its place in your records."
+          actions={<Button onClick={() => navigate('/bills')} disabled={busy}>Cancel edit</Button>} />
+      ) : (
+        <PageHeader title="New Bill" subtitle="Type the customer and products, then choose how the bill is paid."
+          actions={<Button onClick={reset} disabled={busy}>Clear</Button>} />
+      )}
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex min-w-0 flex-col gap-4">
@@ -178,7 +220,7 @@ export function NewBillPage() {
             <SectionTitle icon={<UserRound className="size-4" />} title="Customer" />
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Customer name *" className="sm:col-span-2">
-                <CustomerNameInput autoFocus value={f.name} onChange={v => setF(x => ({ ...x, name: v }))} onPick={c => setF(x => ({ ...x, name: c.name, phone: c.phone }))} />
+                <CustomerNameInput autoFocus={!editing} value={f.name} onChange={v => setF(x => ({ ...x, name: v }))} onPick={c => setF(x => ({ ...x, name: c.name, phone: c.phone }))} />
               </Field>
               <Field label="Phone no. *">
                 <PhoneInput key={formKey} value={f.phone} onChange={v => setF(x => ({ ...x, phone: v }))} />
@@ -292,7 +334,7 @@ export function NewBillPage() {
             {pay === 'Later' && adv > 0 && <Segmented size="sm" value={by} onChange={setBy} options={[{ value: 'Cash', label: 'Advance by Cash' }, { value: 'UPI', label: 'Advance by UPI' }]} />}
           </div>
           <FormError>{err}</FormError>
-          <Button variant="primary" size="lg" loading={busy} onClick={go} className="w-full">Generate Bill</Button>
+          <Button variant="primary" size="lg" loading={busy} onClick={go} className="w-full">{editing ? 'Review changes' : 'Generate Bill'}</Button>
         </aside>
       </div>
     </Page>

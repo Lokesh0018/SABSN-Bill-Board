@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Trash2 } from 'lucide-react';
+import { Camera, Eye, EyeOff, Info, Trash2, TrendingUp } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet, apiPost, apiUpload } from '@/api/client';
-import { Button, Field, FormError, Modal, Notice, Spacer } from '@/components/ui';
+import { Button, Field, FormError, IconBadge, Modal, Notice, Pill, Spacer } from '@/components/ui';
 import { closeDialog } from '@/stores/dialogs';
 import { shrinkPhoto } from '@/lib/image';
-import { dmy, rs } from '@/lib/format';
+import { dmy, plural, rs } from '@/lib/format';
 import { errorText, toast } from '@/lib/notify';
 import type { Product } from '@/types/api';
 import { dropProduct, putProduct, useProducts } from './queries';
@@ -75,45 +75,72 @@ export function ProductFormDialog({ product: p }: { product: Product | null }) {
     } catch (e) { setErr(errorText(e)); setBusy(''); }
   };
 
+  const stillHidden = p && !p.active;
   return (
-    <Modal title={p ? `Edit: ${p.name}` : 'Add product'} onClose={() => closeDialog()}
+    <Modal title={p ? p.name : 'Add product'} onClose={() => closeDialog()}
+      subtitle={p ? (stillHidden ? 'Hidden: not shown on New Bill' : 'Shown on New Bill') : 'It shows on New Bill as soon as you save'}
+      headerExtra={stillHidden ? <Pill>Hidden</Pill> : undefined}
       footer={<>
         {p && <>
           <Button variant="danger" icon={<Trash2 className="size-4" />} loading={busy === 'del'} onClick={remove}>{sureDelete ? 'Tap again to delete' : 'Delete'}</Button>
-          <Button loading={busy === 'hide'} onClick={toggleHide}>{p.active ? 'Hide' : 'Show again'}</Button>
+          <Button icon={p.active ? <EyeOff className="size-4" /> : <Eye className="size-4" />} loading={busy === 'hide'} onClick={toggleHide}>{p.active ? 'Hide' : 'Show again'}</Button>
         </>}
         <Spacer />
         <Button onClick={() => closeDialog()}>Close</Button>
         <Button variant="primary" loading={busy === 'save'} onClick={save}>Save</Button>
       </>}>
-      <div className="flex items-center gap-4">
-        <ProductThumb photo={p?.photo} src={preview || undefined} name={name || 'New'} className="size-20 rounded-2xl text-[20px]" />
-        <label className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-[13px] font-semibold hover:bg-soft">
-          <Camera className="size-4" />{p?.photo || file ? 'Change photo' : 'Add photo'}
-          <input type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={e => pick(e.target.files?.[0] || null)} />
-        </label>
+      {/* photo */}
+      <div className="flex items-center gap-4 rounded-2xl border border-line bg-soft/60 p-3">
+        <ProductThumb photo={p?.photo} src={preview || undefined} name={name || 'New'} className="size-20 rounded-2xl text-[20px] ring-1 ring-line" />
+        <div className="min-w-0 flex-1">
+          <b className="block text-[13.5px]">Photo</b>
+          <span className="block text-[12px] text-ink-3">{file ? file.name : p?.photo ? 'Shown on New Bill to find it fast' : 'Optional. Helps staff find it fast.'}</span>
+          <label className="mt-2 inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-line bg-surface px-3.5 text-[13px] font-semibold transition-colors hover:bg-soft focus-within:ring-2 focus-within:ring-brand-500">
+            <Camera className="size-4" aria-hidden />{p?.photo || file ? 'Change photo' : 'Add photo'}
+            <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={e => pick(e.target.files?.[0] || null)} />
+          </label>
+        </div>
       </div>
       <Field label="Product name">
-        <input className="input" data-autofocus maxLength={120} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Basmati Rice 5 kg" />
+        <input className="input" data-autofocus maxLength={120} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Rose plant (red)" />
       </Field>
-      <Field label="Category">
-        <input className="input" list="catlist" maxLength={60} value={category} onChange={e => setCategory(e.target.value)} placeholder="e.g. Groceries" />
+      <Field label="Category" hint="Pick one you already use, or type a new one.">
+        <input className="input" list="catlist" maxLength={60} value={category} onChange={e => setCategory(e.target.value)} placeholder="e.g. Flowering plants" />
         <datalist id="catlist">{(data?.categories || []).map(c => <option key={c} value={c} />)}</datalist>
       </Field>
-      <Notice tone="neutral">The price is typed on every bill, so no price is saved here.</Notice>
+      <Notice tone="neutral" icon={<Info className="size-4 text-ink-3" />}>The price is typed on every bill, so no price is saved here.</Notice>
       {p && (
-        <div className="rounded-xl border border-line p-3.5">
-          <div className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-ink-3">Sales of this product</div>
+        <section>
+          <div className="mb-2 flex items-center gap-2">
+            <IconBadge icon={<TrendingUp />} />
+            <b className="text-[13.5px]">Sales of this product</b>
+          </div>
           {sales.data ? (
-            <p className="text-[13px] leading-relaxed">
-              This month: <b>{sales.data.month.qty}</b> sold · <b>{rs(sales.data.month.amount)}</b><br />
-              All time: <b>{sales.data.all.qty}</b> sold in {sales.data.all.bills} bills · <b>{rs(sales.data.all.amount)}</b>
-              {sales.data.all.last ? ` · last sold ${dmy(sales.data.all.last)}` : ''}
-            </p>
-          ) : <p className="text-[13px] text-ink-3">Loading…</p>}
-        </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <SaleTile label="This month" amount={sales.data.month.amount} line={`${sales.data.month.qty} sold`} />
+              <SaleTile label="All time" amount={sales.data.all.amount} line={`${sales.data.all.qty} sold · ${plural(sales.data.all.bills, 'bill')}`} />
+              {sales.data.all.last && <p className="col-span-2 text-[12px] text-ink-3">Last sold on {dmy(sales.data.all.last)}</p>}
+            </div>
+          ) : sales.isError ? (
+            <p className="text-[13px] text-ink-3">Could not load sales.</p>
+          ) : (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="h-[68px] animate-pulse rounded-xl bg-line-soft" /><div className="h-[68px] animate-pulse rounded-xl bg-line-soft" />
+            </div>
+          )}
+        </section>
       )}
       <FormError>{err}</FormError>
     </Modal>
+  );
+}
+
+function SaleTile({ label, amount, line }: { label: string; amount: number; line: string }) {
+  return (
+    <div className="rounded-xl border border-line px-3 py-2.5">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-ink-3">{label}</div>
+      <b className="tnum block text-[17px] leading-tight">{rs(amount)}</b>
+      <span className="tnum block truncate text-[12px] text-ink-3">{line}</span>
+    </div>
   );
 }

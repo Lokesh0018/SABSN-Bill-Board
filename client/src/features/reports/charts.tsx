@@ -4,9 +4,10 @@
  *  - grid + axes are hairline, solid and recessive; text uses the text inks, never the series colour;
  *  - every mark answers hover AND keyboard focus with one HTML tooltip (value first, label second);
  *  - values are never only in a tooltip: a few direct labels + a table view carry them too.
- * Payment colours were checked with the colour-blind validator (all pairs, light surface): worst ΔE 11.9.
+ *  - charts measure their box and draw at its real width, so axis text stays 11px on phones and desktops alike.
+ * Payment colours are the theme tokens the Bills page uses (ok / info / soil-400), so Cash, UPI and Pay later read the same everywhere.
  */
-import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 import { rs, rsK } from '@/lib/format';
 
@@ -16,14 +17,28 @@ export const CHART = {
   accent: '#88BB55',      // "current period" accent (today, this month)
   muted: '#9DB3A6',       // de-emphasis (sparkline history)
   wash: '#187A53',        // area fill, used at 10%
-  grid: '#E8EEE6',        // hairline grid, one step off the surface
+  grid: '#EDF2EA',        // hairline grid (= line-soft)
   axis: '#C5D1C3',        // baseline
   surface: '#FFFFFF',
 };
 /** Payment methods: fixed order + validated colours (Cash, UPI, Pay later). Always shown with a name + value. */
-export const PAY_COLORS = { Cash: '#1F8A55', UPI: '#2563B8', 'Pay later': '#C99A1E' } as const;
+export const PAY_COLORS = { Cash: '#1E7F4F', UPI: '#2563B8', 'Pay later': '#8C6248' } as const;   // --color-ok, --color-info, --color-soil-400
 /** Text that sits INSIDE a coloured block: white or near-black by the fill's luminance. */
-const INK_ON: Record<string, string> = { '#1F8A55': '#FFFFFF', '#2563B8': '#FFFFFF', '#C99A1E': '#1B1A12' };
+const INK_ON: Record<string, string> = { '#1E7F4F': '#FFFFFF', '#2563B8': '#FFFFFF', '#8C6248': '#FFFFFF' };
+
+/** Width of the chart's box in CSS px (falls back to `fallback` until measured), so the SVG draws 1:1 and text keeps its size. */
+function useBoxWidth(fallback: number) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(fallback);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => { const cw = Math.round(e.contentRect.width); if (cw > 0) setW(cw); });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return [ref, w] as const;
+}
 
 export interface Point { k: string | number; t: number; n: number }
 
@@ -71,7 +86,7 @@ function columnPath(x: number, y: number, w: number, base: number, r = 4) {
  */
 export function ColumnChart({ points, label, tick, highlight, height = 240, width = 680, unit = 'bill', measure = 'money' }: {
   points: Point[]; label: (p: Point) => string; tick: (p: Point, i: number) => string; highlight?: string | number; height?: number;
-  /** drawing width: use about the card's real width so text stays ~11px (a narrow card → 340) */
+  /** drawing width before the box is measured (the chart then follows its box) */
   width?: number; unit?: string;
   /** 'money' plots p.t in rupees; 'count' plots p.n (bills) as plain numbers */
   measure?: 'money' | 'count';
@@ -79,7 +94,8 @@ export function ColumnChart({ points, label, tick, highlight, height = 240, widt
   const val = (p: Point) => (measure === 'count' ? p.n : p.t);
   const full = (v: number) => (measure === 'count' ? `${v} ${unit}${v === 1 ? '' : 's'}` : rs(v));
   const short = (v: number) => (measure === 'count' ? String(Math.round(v)) : rsK(v));
-  const W = width, H = height, L = measure === 'count' ? 28 : 46, R = 8, T = 26, B = 28, n = points.length;
+  const [box, W] = useBoxWidth(width);
+  const H = height, L = measure === 'count' ? 28 : 46, R = 8, T = 26, B = 28, n = points.length;
   const { step: rawStep, top: rawTop } = niceScale(Math.max(...points.map(val)));
   const step = measure === 'count' ? Math.max(1, Math.ceil(rawStep)) : rawStep, top = measure === 'count' ? step * 4 : rawTop;
   const slot = (W - L - R) / Math.max(1, n), bw = Math.min(24, slot * 0.6);
@@ -95,7 +111,7 @@ export function ColumnChart({ points, label, tick, highlight, height = 240, widt
   };
   const hide = () => { setHover(null); setTip(null); };
   return (
-    <div className="relative" onPointerLeave={hide}>
+    <div ref={box} className="relative" onPointerLeave={hide}>
       <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full overflow-visible" role="group" aria-label={`Column chart, ${n} periods, highest ${full(points[maxI] ? val(points[maxI]) : 0)}`}>
         {[0, 1, 2, 3, 4].map(i => (
           <g key={i}>
@@ -127,14 +143,15 @@ export function ColumnChart({ points, label, tick, highlight, height = 240, widt
 /* ---------------- trend (line + wash) with crosshair ---------------- */
 /** One series over time: 2px line, 10% wash, crosshair snapping to the nearest point (pointer + arrow keys), value label at the end. */
 export function TrendChart({ points, label, height = 230 }: { points: Point[]; label: (p: Point, full?: boolean) => string; height?: number }) {
-  const W = 680, H = height, L = 46, R = 14, T = 22, B = 28, n = points.length;
+  const [box, W] = useBoxWidth(680);
+  const H = height, L = 46, R = 14, T = 22, B = 28, n = points.length;
   const { step, top } = niceScale(Math.max(...points.map(p => p.t)));
   const x = (i: number) => L + (n === 1 ? (W - L - R) / 2 : (i * (W - L - R)) / (n - 1));
   const y = (v: number) => T + (H - T - B) * (1 - v / top);
   const pts = points.map((p, i) => [x(i), y(p.t)] as const);
   const line = pts.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(' ');
   const area = n ? `${line}L${pts[n - 1][0].toFixed(1)} ${y(0)}L${pts[0][0].toFixed(1)} ${y(0)}Z` : '';
-  const every = Math.max(1, Math.ceil(n / 8));
+  const every = Math.max(1, Math.ceil(n / Math.max(2, Math.min(8, Math.floor((W - L - R) / 56)))));   // ~56px per date label
   const [i, setI] = useState<number | null>(null);
   const gid = useId().replace(/:/g, '');
 
@@ -152,7 +169,7 @@ export function TrendChart({ points, label, height = 230 }: { points: Point[]; l
   const cur = i === null ? null : points[i];
   const last = points[n - 1];
   return (
-    <div className="relative" onPointerLeave={() => setI(null)}>
+    <div ref={box} className="relative" onPointerLeave={() => setI(null)}>
       <svg viewBox={`0 0 ${W} ${H}`} className="block h-auto w-full overflow-visible outline-none focus-visible:[&>rect:last-child]:stroke-brand-400"
         role="group" tabIndex={0} aria-label="Sales trend. Use the left and right arrow keys to read each point." onKeyDown={key} onFocus={() => setI(c => c ?? n - 1)} onBlur={() => setI(null)}>
         <defs>
@@ -237,6 +254,7 @@ export function SegmentedBar({ parts, total: totalIn, legend = true }: { parts: 
               <span className="font-semibold text-ink-2">{p.name}</span>
               {p.note && <span className="text-[12px] text-ink-3">{p.note}</span>}
               <b className="ml-auto tnum text-ink">{rs(p.value)}</b>
+              <span className="tnum w-10 shrink-0 text-right text-[12px] font-semibold text-ink-3">{pct(p.value)}%</span>
             </li>
           ))}
         </ul>

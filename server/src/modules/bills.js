@@ -170,15 +170,10 @@ export async function rBillsCreate() {
 }
 
 /**
- * Custom Bill: products typed by hand (not from Products), a date (today or earlier), an advance paid now.
- * Saved as a normal bill (same numbering, GST setting, reports) with kind = custom.
- * paid_by: Cash / UPI = paid in full now; Later (default) = the balance (total - advance) is owed like Pay later.
+ * The form of a Custom / New Bill (also used to edit one): customer, Sl. No., date, typed products, how it is paid, GST choice.
+ * keepDate: when editing, the bill's own date stays allowed even if it is now more than a year back.
  */
-export async function rBillsCustom() {
-  const u = await needAuth();
-  const b = body();
-  const ref = strOf(b.ref ?? '', 'Reference');
-  if (!/^[a-f0-9]{32}$/.test(ref)) fail('Bad request');
+async function customInput(b, keepDate = '') {
   const name = vStr(b.name ?? '', 'Customer name', 80);
   const phone = vCustPhone(b.phone ?? '');
   if (mbLen(name) < 2) fail('Type the customer name.');
@@ -187,7 +182,7 @@ export async function rBillsCustom() {
   const sl = vSlno(b.sl_no ?? '');
   if (sl === '') fail('Type the Sl. No. (your bill book number).');
   if (dt > date('Y-m-d')) fail('The date cannot be in the future.');
-  if (dt < date('Y-m-d', strtotime('-1 year'))) fail('The date can be at most 1 year back.');
+  if (dt < date('Y-m-d', strtotime('-1 year')) && dt !== keepDate) fail('The date can be at most 1 year back.');
   const why = await gstPeriodLocked(dt);
   if (why) fail(why, 409);
   const items = isArr(b.items) ? Object.values(b.items) : null;
@@ -217,20 +212,40 @@ export async function rBillsCustom() {
   const gstPick = b.gst ?? '';
   if (!['', 'on', 'off'].includes(gstPick)) fail('Choose GST or No GST.');
 
+  return { name, phone, dt, sl, asked, paidBy, adv, advBy, gstPick };
+}
+
+/** GST + totals for typed products, the same for a new bill and an edited one (inside the transaction). */
+async function customTotals(asked, gstPick, adv) {
+  const set = (await q('SELECT gstin, gst_scheme, bill_gst_on, bill_gst_rate, bill_gst_mode FROM {settings} WHERE id = 1')).row;
+  const grate = Number(set.bill_gst_rate);
+  const gmode = gstPick === 'off' ? 'none' : await gstModeOf(gstPick === 'on' ? { ...set, bill_gst_on: 1 } : set, grate);
+  const g = billGst(asked.map(x => x[2] * x[1]), gmode, grate, false);
+  if (g.total > 99_999_999_999) { await rollback(); fail('Bill total is too large.'); }
+  if (adv > g.total) { await rollback(); fail('The advance is more than the bill total (₹' + money(g.total) + ').'); }
+  return { g, gmode, grate };
+}
+
+/**
+ * Custom Bill: products typed by hand (not from Products), a date (today or earlier), an advance paid now.
+ * Saved as a normal bill (same numbering, GST setting, reports) with kind = custom.
+ * paid_by: Cash / UPI = paid in full now; Later (default) = the balance (total - advance) is owed like Pay later.
+ */
+export async function rBillsCustom() {
+  const u = await needAuth();
+  const b = body();
+  const ref = strOf(b.ref ?? '', 'Reference');
+  if (!/^[a-f0-9]{32}$/.test(ref)) fail('Bad request');
+  const { name, phone, dt, sl, asked, paidBy, adv, advBy, gstPick } = await customInput(b);
+
   let rid = (await q('SELECT id FROM {bills} WHERE client_ref = ?', [ref])).col;
   if (rid) out({ bill: await billFull(int(rid)), repeat: true });   // same tap sent twice
 
   let no, total, bid;
   await begin();
   try {
-    const set = (await q('SELECT gstin, gst_scheme, bill_gst_on, bill_gst_rate, bill_gst_mode FROM {settings} WHERE id = 1')).row;
-    const grate = Number(set.bill_gst_rate);
-    const gmode = gstPick === 'off' ? 'none' : await gstModeOf(gstPick === 'on' ? { ...set, bill_gst_on: 1 } : set, grate);
-    const amounts = asked.map(x => x[2] * x[1]);
-    const g = billGst(amounts, gmode, grate, false);
+    const { g, gmode, grate } = await customTotals(asked, gstPick, adv);
     total = g.total;
-    if (total > 99_999_999_999) { await rollback(); fail('Bill total is too large.'); }
-    if (adv > total) { await rollback(); fail('The advance is more than the bill total (₹' + money(total) + ').'); }
 
     no = int((await q('SELECT next_bill_no FROM {settings} WHERE id = 1 FOR UPDATE')).col);
     await q('UPDATE {settings} SET next_bill_no = ? WHERE id = 1', [no + 1]);
@@ -286,7 +301,7 @@ export async function rBillsList() {
   const [w, a, from, to, qv] = await billWhere();
   const page = vInt(qs('page') ?? '1', 'page', 1, 100000);
   const rows = (await q(`SELECT id, bill_no, sl_no, bill_date, bill_time, customer_name, customer_phone, total, items_count, paid_by, kind, advance, status, device_name,
-                 (SELECT GROUP_CONCAT(CONCAT(name, IF(qty > 1, CONCAT(' ×', qty), '')) ORDER BY sort SEPARATOR ', ') FROM {bill_items} WHERE bill_id = bills.id) items
+                 (SELECT GROUP_CONCAT(CONCAT(name, IF(qty > 1, CONCAT(' ×', qty), '')) ORDER BY sort SEPARATOR '\u001f') FROM {bill_items} WHERE bill_id = bills.id) items
                FROM {bills} bills WHERE ${w} ORDER BY bill_no DESC LIMIT 200 OFFSET ` + ((page - 1) * 200), a)).rows;
   const sum = (await q(`SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN status='ok' THEN total END),0) total,
                      COALESCE(SUM(CASE WHEN status='ok' AND paid_by='Cash' THEN total WHEN status='ok' AND advance_by='Cash' THEN advance END),0) cash,
@@ -342,6 +357,76 @@ export async function rBillsCancel() {
   const no = (await q('SELECT bill_no FROM {bills} WHERE id = ?', [id])).col;
   await audit(int(o.id), 'bill_cancel', `No.${str(no)}: ${reason}`);
   out({ bill: await billFull(id) });
+}
+
+/**
+ * Edit a bill (owner): the same form as New Bill. The bill keeps its id, running number, time and who made it;
+ * customer, Sl. No., date, products, GST and payment are replaced. Not for cancelled bills or a filed GST period
+ * (old or new date).
+ */
+export async function rBillsUpdate() {
+  const o = await needOwner();
+  const b = body();
+  const id = vInt(b.id ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
+  const old = (await q('SELECT id, bill_no, bill_date, status FROM {bills} WHERE id = ?', [id])).row;
+  if (!old) fail('Bill not found.', 404);
+  if (old.status !== 'ok') fail('A cancelled bill cannot be edited.', 409);
+  const was = str(old.bill_date).slice(0, 10);
+  const lockOld = await gstPeriodLocked(was);
+  if (lockOld) fail(lockOld, 409);
+  const { name, phone, dt, sl, asked, paidBy, adv, advBy, gstPick } = await customInput(b, was);
+  let total;
+  await begin();
+  try {
+    const { g, gmode, grate } = await customTotals(asked, gstPick, adv);
+    total = g.total;
+    await q(`INSERT INTO {customers} (name, phone, gstin, last_bill_at) VALUES (?, ?, "", NOW())
+           ON DUPLICATE KEY UPDATE name = VALUES(name)`, [name, phone]);
+    const cid = int((await q('SELECT id FROM {customers} WHERE phone = ?', [phone])).col);
+    const pieces = asked.reduce((t, x) => t + x[1], 0);
+    await q(`UPDATE {bills} SET sl_no = ?, bill_date = ?, customer_id = ?, customer_name = ?, customer_phone = ?, customer_gstin = "",
+             total = ?, gst_mode = ?, gst_rate = ?, taxable = ?, cgst = ?, sgst = ?, igst = ?, round_off = ?, items_count = ?,
+             paid_by = ?, kind = "custom", advance = ?, advance_by = ? WHERE id = ?`,
+      [sl, dt, cid, name, phone, money(total), gmode, gmode === 'none' ? '0.00' : numberFormat(grate, 2, '.', ''), money(g.taxable),
+        money(g.cgst), money(g.sgst), money(g.igst), money(g.round_off), pieces, paidBy, money(adv), advBy, id]);
+    await q('DELETE FROM {bill_items} WHERE bill_id = ?', [id]);
+    for (let k = 0; k < asked.length; k++) {
+      const [pn, qty, rate] = asked[k];
+      await q('INSERT INTO {bill_items} (bill_id, product_id, name, details, hsn, qty, rate, amount, taxable, tax, sort) VALUES (?, NULL, ?, "", "", ?, ?, ?, ?, ?, ?)',
+        [id, pn, qty, money(rate), money(rate * qty), money(g.lines[k][0]), money(g.lines[k][1]), k]);
+    }
+    await commit();
+  } catch (e) {
+    if (e instanceof Reply) throw e;
+    await rollback();
+    throw e;
+  }
+  await audit(int(o.id), 'bill_edit', `No.${str(old.bill_no)} Sl.${sl} ₹` + money(total) + ` ${paidBy}` + (dt !== was ? ` date ${was}→${dt}` : ''));
+  out({ bill: await billFull(id) });
+}
+
+/**
+ * Delete a bill for good (owner + password). Its products go with it; money already received on Pay later stays
+ * with the customer. Not for a filed GST period. Cancelling (which keeps the record) is the safer choice.
+ */
+export async function rBillsDelete() {
+  const o = await needOwner();
+  const b = body();
+  const id = vInt(b.id ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
+  const row = (await q('SELECT id, password_hash FROM {users} WHERE id = ?', [int(o.id)])).row ?? null;
+  if (typeof b.password !== 'string' || !(await passwordOk(row, b.password))) { await audit(int(o.id), 'delete_pass_fail', `#${id}`); await pinGuardFail('delete bill'); }
+  const bill = (await q('SELECT bill_no, sl_no, bill_date, customer_name, total FROM {bills} WHERE id = ?', [id])).row;
+  if (!bill) fail('Bill not found.', 404);
+  const why = await gstPeriodLocked(str(bill.bill_date).slice(0, 10));
+  if (why) fail(why, 409);
+  await begin();
+  try {
+    await q('DELETE FROM {bill_items} WHERE bill_id = ?', [id]);
+    await q('DELETE FROM {bills} WHERE id = ?', [id]);
+    await commit();
+  } catch (e) { await rollback(); throw e; }
+  await audit(int(o.id), 'bill_delete', `No.${str(bill.bill_no)} Sl.${str(bill.sl_no)} ${str(bill.customer_name)} ₹${money(Number(bill.total))} ${str(bill.bill_date).slice(0, 10)}`);
+  out({ ok: true });
 }
 
 export async function rBillsExport() {

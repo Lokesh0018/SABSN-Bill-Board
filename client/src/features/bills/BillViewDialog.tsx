@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Download, MessageCircle, Printer } from 'lucide-react';
+import { Ban, Download, MessageCircle, Pencil, Printer, Trash2 } from 'lucide-react';
+import { useNavigate } from 'react-router';
 import { Button, Modal, Notice, Pill, Segmented, Spacer } from '@/components/ui';
-import { closeDialog, openDialog } from '@/stores/dialogs';
+import { closeAllDialogs, closeDialog, openDialog } from '@/stores/dialogs';
 import { useIsOwner, useSettings } from '@/stores/session';
 import { billNo, payLabel } from '@/lib/bill';
 import { toast } from '@/lib/notify';
@@ -9,13 +10,19 @@ import type { Bill } from '@/types/api';
 import { printBill, printReceipt, shareOnWhatsApp } from '@/features/print/billActions';
 import { BillPreview } from './BillPreview';
 import { CancelBillDialog } from './CancelBillDialog';
+import { DeleteBillDialog } from './DeleteBillDialog';
 
-/** Open a bill: A4 / receipt preview, print, PDF, WhatsApp and (owner) cancel. */
+/** Open a bill: A4 / receipt preview, print, PDF, WhatsApp and (owner) edit, cancel, delete. */
 export function BillViewDialog({ bill: b, fresh = false }: { bill: Bill; fresh?: boolean }) {
   const settings = useSettings();
   const owner = useIsOwner();
   const [view, setView] = useState<'a4' | 'rc'>(settings.print_mode === 'rc' ? 'rc' : 'a4');
-  const canCancel = owner && !fresh && b.status === 'ok' && b.id !== 0;
+  const navigate = useNavigate();
+  const saved = owner && !fresh && b.id !== 0;
+  const canCancel = saved && b.status === 'ok';
+  const cancel = () => openDialog(<CancelBillDialog bill={b} />);
+  const edit = () => { closeAllDialogs(); navigate(`/bill?edit=${b.id}`); };
+  const del = () => openDialog(<DeleteBillDialog bill={{ ...b, name: b.customer.name }} onCancelInstead={canCancel ? () => { closeDialog(); cancel(); } : undefined} />);
   const pill = b.status === 'cancelled' ? <Pill tone="cancelled">Cancelled</Pill>
     : <Pill tone={b.paid_by === 'Cash' ? 'cash' : b.paid_by === 'Later' ? 'later' : 'upi'}>{payLabel(b.paid_by)}</Pill>;
   const title = b.id === 0 ? 'Test bill · not saved' : fresh ? `✓ Sl. No. ${billNo(b)} saved` : `Sl. No. ${billNo(b)}`;
@@ -33,7 +40,9 @@ export function BillViewDialog({ bill: b, fresh = false }: { bill: Bill; fresh?:
   return (
     <Modal title={title} headerExtra={pill} size="lg" onClose={() => closeDialog()}
       footer={<>
-        {canCancel && <Button variant="danger" onClick={() => openDialog(<CancelBillDialog bill={b} />)}>Cancel bill</Button>}
+        {canCancel && <Button icon={<Pencil className="size-4" />} onClick={edit}>Edit</Button>}
+        {canCancel && <Button icon={<Ban className="size-4" />} onClick={cancel} className="max-sm:px-3" title="Cancel bill (keeps a record)"><span className="max-sm:hidden">Cancel bill</span></Button>}
+        {saved && <Button variant="danger" icon={<Trash2 className="size-4" />} onClick={del} className="max-sm:px-3" aria-label="Delete bill"><span className="max-sm:hidden">Delete</span></Button>}
         <Spacer />
         <Button icon={<MessageCircle className="size-4" />} variant="whatsapp" onClick={() => shareOnWhatsApp(b, settings)} className="max-sm:hidden">WhatsApp</Button>
         <Button icon={<Download className="size-4" />} onClick={() => { toast('Choose "Save as PDF" in the print window'); printBill(b, settings, view); }}>PDF</Button>

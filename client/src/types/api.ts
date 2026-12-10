@@ -108,6 +108,7 @@ export interface BillRow {
   kind: string;
   advance: number;
   status: 'ok' | 'cancelled';
+  /** product lines ("Rose ×2"), separated by U+001F (names can contain commas) */
   items: string;
   device: string;
 }

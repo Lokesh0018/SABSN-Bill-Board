@@ -58,6 +58,8 @@ const ROUTES = {
   'GET bills/get': bills.rBillsGet,
   'GET bills/next-slno': bills.rBillsNextSlno,
   'POST bills/cancel': bills.rBillsCancel,
+  'POST bills/update': bills.rBillsUpdate,
+  'POST bills/delete': bills.rBillsDelete,
   'GET bills/export': bills.rBillsExport,
   'GET reports': settings.rReports,
   'GET backup': settings.rBackup,

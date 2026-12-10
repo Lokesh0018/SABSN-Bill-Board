@@ -1,9 +1,9 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { BarChart3, ChevronRight, Clock4, Download, LogOut, Package, ReceiptText, Settings, Smartphone, FileText } from 'lucide-react';
+import { BarChart3, ChevronRight, Clock4, Download, FileText, LogOut, Package, ReceiptText, Settings, Smartphone } from 'lucide-react';
 import { Page } from '@/app/layout/AppLayout';
 import { useBadges } from '@/app/useBadges';
-import { PageHeader } from '@/components/ui';
+import { Avatar, IconBadge, PageHeader, type KpiTone } from '@/components/ui';
 import { openDialog } from '@/stores/dialogs';
 import { useIsOwner, useSession } from '@/stores/session';
 import { download } from '@/api/client';
@@ -12,17 +12,33 @@ import { toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
 import { GstBillDialog } from '@/features/gst/components/GstBillDialog';
 import { activeProducts, useProducts } from '@/features/products/queries';
-import { useEffect } from 'react';
 
-function Row({ icon, label, right, onClick, danger, badge }: { icon: ReactNode; label: ReactNode; right?: ReactNode; onClick: () => void; danger?: boolean; badge?: number }) {
+function Row({ icon, tone = 'brand', label, hint, right, onClick, badge }: {
+  icon: ReactNode; tone?: KpiTone; label: ReactNode; hint?: ReactNode; right?: ReactNode; onClick: () => void; badge?: number;
+}) {
   return (
-    <button onClick={onClick} className={cn('flex w-full items-center gap-3.5 px-4 py-3.5 text-left hover:bg-soft', danger && 'text-danger')}>
-      <span className={cn('grid size-9 place-items-center rounded-xl', danger ? 'bg-danger-soft' : 'bg-brand-50 text-brand-700')}>{icon}</span>
-      <span className="flex-1 text-[14px] font-semibold">{label}</span>
-      {!!badge && <b className="grid h-5 min-w-5 place-items-center rounded-full bg-leaf-500 px-1.5 text-[10.5px] text-brand-900">{badge}</b>}
-      {right && <span className="text-[12.5px] text-ink-3">{right}</span>}
-      {!danger && <ChevronRight className="size-4 text-ink-3" />}
-    </button>
+    <li>
+      <button onClick={onClick}
+        className="flex min-h-[60px] w-full cursor-pointer items-center gap-3.5 px-4 py-2.5 text-left transition-colors duration-150 hover:bg-soft active:bg-soft focus-visible:bg-soft">
+        <IconBadge icon={icon} tone={tone} className="size-10 rounded-xl [&>svg]:size-5" />
+        <span className="min-w-0 flex-1">
+          <b className="block truncate text-[14px]">{label}</b>
+          {hint && <span className="block truncate text-[12px] text-ink-3">{hint}</span>}
+        </span>
+        {!!badge && <b className="tnum grid h-6 min-w-6 shrink-0 place-items-center rounded-full bg-leaf-500 px-2 text-[11.5px] text-brand-900">{badge}</b>}
+        {right != null && right !== '' && <span className="tnum max-w-[40%] shrink-0 truncate text-[12.5px] font-semibold text-ink-3">{right}</span>}
+        <ChevronRight className="size-4 shrink-0 text-ink-3" aria-hidden />
+      </button>
+    </li>
+  );
+}
+
+function Group({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section>
+      <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wide text-ink-3">{title}</h2>
+      <ul className="card divide-y divide-line-soft overflow-hidden">{children}</ul>
+    </section>
   );
 }
 
@@ -36,21 +52,39 @@ export function MorePage() {
   // on a computer the sidebar has everything: no "More" page there
   useEffect(() => { if (matchMedia('(min-width: 768px)').matches) navigate('/', { replace: true }); }, [navigate]);
   if (!owner) return null;
+  const gst = gstStateText(settings);
 
   return (
     <Page>
-      <PageHeader title="More" subtitle={`Logged in as ${user?.name}`} />
-      <div className="card divide-y divide-line-soft overflow-hidden">
-        <Row icon={<BarChart3 className="size-4.5" />} label="Sales reports" onClick={() => navigate('/reports')} />
-        <Row icon={<Clock4 className="size-4.5" />} label="Pay later (dues)" badge={badges?.dues} onClick={() => navigate('/dues')} />
-        <Row icon={<Package className="size-4.5" />} label="Products" right={products.length} onClick={() => navigate('/products')} />
-        <Row icon={<ReceiptText className="size-4.5" />} label="Purchases" onClick={() => navigate('/gst/purchases')} />
-        <Row icon={<FileText className="size-4.5" />} label="GST on bills" right={gstStateText(settings).text} onClick={() => openDialog(<GstBillDialog />)} />
-        <Row icon={<Settings className="size-4.5" />} label="Shop details, printers & login" onClick={() => navigate('/settings')} />
-        <Row icon={<Smartphone className="size-4.5" />} label="Devices" right={badges?.phones} onClick={() => navigate('/settings')} />
-        <Row icon={<Download className="size-4.5" />} label="Backup" onClick={() => { download('backup'); toast('Backup downloading…'); }} />
-        <Row icon={<LogOut className="size-4.5" />} label="Log out" danger onClick={logout} />
+      <PageHeader title="More" />
+
+      <div className="card flex items-center gap-3 px-4 py-3">
+        <Avatar name={user?.name || ''} className="size-11 text-[14px]" />
+        <span className="min-w-0 flex-1">
+          <b className="block truncate text-[15px]">{user?.name}</b>
+          <span className="block text-[12px] text-ink-3">Logged in · Owner</span>
+        </span>
       </div>
+
+      <Group title="Money">
+        <Row icon={<BarChart3 />} label="Sales reports" hint="Day, month and product sales" onClick={() => navigate('/reports')} />
+        <Row icon={<Clock4 />} tone="soil" label="Pay later (dues)" hint="Customers who still have to pay" badge={badges?.dues} onClick={() => navigate('/dues')} />
+        <Row icon={<ReceiptText />} tone="info" label="Purchases" hint="Bills from your suppliers" onClick={() => navigate('/gst/purchases')} />
+        <Row icon={<FileText />} tone={gst.on ? 'ok' : 'brand'} label="GST on bills" hint={gst.text} onClick={() => openDialog(<GstBillDialog />)} />
+      </Group>
+
+      <Group title="Shop">
+        <Row icon={<Package />} label="Products" hint="Add, edit, photos, import" right={products.length || undefined} onClick={() => navigate('/products')} />
+        <Row icon={<Settings />} label="Shop details, printers & login" onClick={() => navigate('/settings')} />
+        <Row icon={<Smartphone />} label="Devices" hint="Phones and computers that can log in" right={badges?.phones || undefined} onClick={() => navigate('/settings')} />
+        <Row icon={<Download />} label="Backup" hint="Download all your data" onClick={() => { download('backup'); toast('Backup downloading…'); }} />
+      </Group>
+
+      <button onClick={logout}
+        className={cn('card flex min-h-[52px] w-full cursor-pointer items-center justify-center gap-2 text-[14px] font-semibold text-danger',
+          'transition-colors duration-150 hover:bg-danger-soft active:bg-danger-soft')}>
+        <LogOut className="size-4.5" aria-hidden />Log out
+      </button>
     </Page>
   );
 }

@@ -9,3 +9,4 @@ export * from './Switch';
 export * from './SearchInput';
 export * from './PhoneInput';
 export * from './ConfirmDialog';
+export * from './Display';

@@ -51,7 +51,7 @@ export function Modal({ title, subtitle, headerExtra, onClose, footer, size = 'm
             </div>
             {headerExtra}
             {!locked && (
-              <button onClick={onClose} aria-label="Close" className="grid size-8 place-items-center rounded-lg text-ink-3 hover:bg-line-soft hover:text-ink">
+              <button onClick={onClose} aria-label="Close" className="grid size-11 md:size-8 place-items-center rounded-lg text-ink-3 hover:bg-line-soft hover:text-ink">
                 <X className="size-4.5" />
               </button>
             )}

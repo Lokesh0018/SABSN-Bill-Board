@@ -37,7 +37,7 @@ export function GstBillDialog() {
 
   return (
     <Modal title="GST on bills" size="lg" onClose={() => closeDialog()}
-      footer={<><Button onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" loading={busy} onClick={save}>Save</Button></>}>
+      footer={<><Button className="h-11 md:h-10" onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" className="h-11 md:h-10" loading={busy} onClick={save}>Save</Button></>}>
       <Switch checked={on} onChange={v => { setOn(v); if (v && !rate) setRate(18); }} label="Add GST to bills"
         hint={on ? `GST ${pct(rate)}% will be added to bills` : 'Bills have no GST (Bill of Supply)'} />
       <div className={cn('space-y-3', !on && 'pointer-events-none opacity-45')}>
@@ -53,9 +53,9 @@ export function GstBillDialog() {
         {!on || !rate ? <><b>No GST on bills.</b> The bill says <b>BILL OF SUPPLY</b> and the customer pays the price shown.</> : (
           <>
             <b className="text-ink">Example: you type ₹1,000 on the bill</b>
-            <div className="mt-2 grid grid-cols-3 gap-2">
+            <div className="mt-2 grid grid-cols-1 gap-2 min-[400px]:grid-cols-3">
               {[['Customer pays', ex.pay], ['GST to government', ex.tax], ["Owner's money", ex.own]].map(([k, v]) => (
-                <span key={k as string} className="rounded-xl border border-line bg-white p-2 text-[11.5px] text-ink-3">{k}<b className="tnum block text-[15px] text-ink">{rs(v as number)}</b></span>
+                <span key={k as string} className="rounded-xl border border-line bg-surface p-2 text-[11.5px] text-ink-3">{k}<b className="tnum block text-[15px] text-ink">{rs(v as number)}</b></span>
               ))}
             </div>
             <small className="mt-2 block text-ink-3">Bill title becomes <b>TAX INVOICE</b> with CGST {pct(rate / 2)}% + SGST {pct(rate / 2)}% (IGST {pct(rate)}% for customers from another state).</small>

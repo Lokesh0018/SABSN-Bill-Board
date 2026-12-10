@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { CalendarCheck2, Check, Percent } from 'lucide-react';
 import { apiPost } from '@/api/client';
 import { Button, Field, FormError, Modal, Notice, Spacer, confirmAction } from '@/components/ui';
 import { closeDialog } from '@/stores/dialogs';
@@ -21,13 +22,13 @@ export function FileReturnDialog({ form, period, what, amountPaise }: { form: st
   };
   return (
     <Modal title="Mark as filed" size="sm" onClose={() => closeDialog()}
-      footer={<><Button onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" loading={busy} onClick={save}>Save</Button></>}>
-      <Notice><b className="block">{what}</b>Fill this after you file on gst.gov.in.</Notice>
-      <div className="grid grid-cols-2 gap-3">
+      footer={<><Button className="h-11 md:h-10" onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" className="h-11 md:h-10" icon={<Check className="size-4" />} loading={busy} onClick={save}>Save</Button></>}>
+      <Notice tone="info" icon={<CalendarCheck2 className="size-4" />}><b className="block">{what}</b>Fill this after you file on gst.gov.in.</Notice>
+      <div className="grid gap-3 min-[360px]:grid-cols-2">
         <Field label="Filed on"><input className="input" type="date" value={f.filed_on} max={today()} onChange={e => setF(x => ({ ...x, filed_on: e.target.value }))} /></Field>
         <Field label="Tax paid ₹"><input className="input tnum" inputMode="decimal" value={f.amount} onChange={e => setF(x => ({ ...x, amount: e.target.value }))} /></Field>
       </div>
-      <Field label="ARN (acknowledgement number, optional)">
+      <Field label="ARN (acknowledgement number, optional)" hint="Shown on gst.gov.in after you file">
         <input className="input uppercase placeholder:normal-case" maxLength={20} placeholder="e.g. AA371026123456X" value={f.arn} onChange={e => setF(x => ({ ...x, arn: e.target.value.toUpperCase() }))} />
       </Field>
       <FormError>{err}</FormError>
@@ -52,13 +53,12 @@ export function RateDialog({ current }: { current: number | string }) {
     catch (e) { setErr(errorText(e)); setBusy(false); }
   };
   return (
-    <Modal title="Composition tax rate" onClose={() => closeDialog()}
-      footer={<><Button onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" loading={busy} onClick={save}>Save</Button></>}>
-      <p className="text-[13px] text-ink-3">The rate you pay on your sales. Shops that sell goods (traders) pay 1%.</p>
-      <div className="space-y-2">
+    <Modal title="Composition tax rate" subtitle="The rate you pay on your sales. Shops that sell goods (traders) pay 1%." onClose={() => closeDialog()}
+      footer={<><Button className="h-11 md:h-10" onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" className="h-11 md:h-10" icon={<Percent className="size-4" />} loading={busy} onClick={save}>Save</Button></>}>
+      <div className="space-y-2" role="radiogroup" aria-label="Composition tax rate">
         {RATES.map(([v, l]) => (
-          <label key={v} className={cn('flex cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 text-[13.5px]', rate === v ? 'border-brand-700 bg-brand-50' : 'border-line')}>
-            <input type="radio" name="comp-rate" className="accent-brand-700" checked={rate === v} onChange={() => setRate(v)} />{l}
+          <label key={v} className={cn('flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border-2 px-4 py-3 text-[13.5px] transition-colors focus-within:ring-4 focus-within:ring-leaf-500/25', rate === v ? 'border-brand-700 bg-brand-50' : 'border-line hover:bg-soft')}>
+            <input type="radio" name="comp-rate" className="size-4 accent-brand-700" checked={rate === v} onChange={() => setRate(v)} />{l}
           </label>
         ))}
       </div>

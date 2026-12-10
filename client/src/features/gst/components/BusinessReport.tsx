@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { FileText } from 'lucide-react';
+import { FileText, Info } from 'lucide-react';
 import { apiGet } from '@/api/client';
-import { Button, Chips, FormError, Modal, Spacer } from '@/components/ui';
+import { Button, Chips, FormError, Modal, Notice, Spacer } from '@/components/ui';
 import { closeDialog } from '@/stores/dialogs';
 import { dmy, monthName, paise0, today } from '@/lib/format';
 import { errorText, toast } from '@/lib/notify';
@@ -169,11 +169,10 @@ export function BusinessReportDialog({ fy, runningQuarter }: { fy: string; runni
     } catch (e) { setErr(errorText(e)); setBusy(false); }
   };
   return (
-    <Modal title="Business report (PDF)" onClose={() => closeDialog()}
-      footer={<><Button onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" icon={<FileText className="size-4" />} loading={busy} onClick={go}>Create PDF</Button></>}>
-      <p className="text-[13px] text-ink-3">A simple report anyone can read: what you sold, what you bought, profit or loss, and your GST.</p>
-      <Chips options={PERIODS} value={period} onChange={setPeriod} />
-      <p className="text-[12.5px] text-ink-3">{runningQuarter ? `Tip: Q${runningQuarter} is the quarter running now. ` : ''}In the print window choose <b>Save as PDF</b>.</p>
+    <Modal title="Business report (PDF)" subtitle="A simple report anyone can read: what you sold, what you bought, profit or loss, and your GST." onClose={() => closeDialog()}
+      footer={<><Button className="h-11 md:h-10" onClick={() => closeDialog()}>Close</Button><Spacer /><Button variant="primary" className="h-11 md:h-10" icon={<FileText className="size-4" />} loading={busy} onClick={go}>Create PDF</Button></>}>
+      <div role="group" aria-labelledby="br-period"><span id="br-period" className="label">Period</span><Chips options={PERIODS} value={period} onChange={setPeriod} /></div>
+      <Notice tone="info" icon={<Info className="size-4" />}>{runningQuarter ? `Tip: Q${runningQuarter} is the quarter running now. ` : ''}In the print window choose <b>Save as PDF</b>.</Notice>
       <FormError>{err}</FormError>
     </Modal>
   );
