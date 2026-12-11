@@ -26,7 +26,8 @@ const BASE_PLANS = [
  * "Test price". Leave it out on the live server.
  */
 export function plansNow() {
-  const t = cfg().plan_test_prices && typeof cfg().plan_test_prices === 'object' ? cfg().plan_test_prices : {};
+  // test prices only on a local / test server: a live server (https_only) always uses the real prices
+  const t = !cfg().https_only && cfg().plan_test_prices && typeof cfg().plan_test_prices === 'object' ? cfg().plan_test_prices : {};
   return BASE_PLANS.map(p => {
     const v = Number(t[p.id]);
     return Number.isInteger(v) && v >= 1 && v < p.price ? { ...p, price: v, test: true } : p;
@@ -87,8 +88,27 @@ async function razorpay(method, path, data) {
   return j;
 }
 
-/** Marks an order paid and extends the plan — exactly once per order (row locked, status checked). */
+/**
+ * Asks Razorpay for the payment itself (a checkout signature or a webhook is not enough on its own) and returns it only when it
+ * belongs to this order / subscription, is in INR for exactly the expected amount and is CAPTURED. An only-authorized payment
+ * is captured here first: otherwise Razorpay would refund it after a few days while the plan stayed on.
+ */
+async function confirmedPayment(paymentId, { orderId = null, subId = null, amountPaise }) {
+  if (!/^pay_[A-Za-z0-9]{6,40}$/.test(String(paymentId))) return null;
+  let pay = await razorpay('GET', `payments/${encodeURIComponent(paymentId)}`);
+  if (orderId && pay.order_id !== orderId) return null;
+  if (subId && pay.subscription_id && pay.subscription_id !== subId) return null;
+  if (pay.currency !== 'INR' || Number(pay.amount) !== Number(amountPaise)) { logError(`plan payment ${paymentId}: amount ${pay.amount} ${pay.currency}, expected ${amountPaise} INR`); return null; }
+  if (pay.status === 'authorized') pay = await razorpay('POST', `payments/${encodeURIComponent(paymentId)}/capture`, { amount: Number(amountPaise), currency: 'INR' });
+  return pay.status === 'captured' ? pay : null;
+}
+
+/** Marks an order paid and extends the plan — only for a payment Razorpay confirms, exactly once per order. */
 async function activate(orderId, paymentId, via) {
+  const pre = (await q('SELECT plan, amount, status, period_to FROM {plan_payments} WHERE order_id = ?', [orderId])).row;
+  if (!pre) return null;
+  if (pre.status === 'paid') return pre.period_to;
+  if (!(await confirmedPayment(paymentId, { orderId, amountPaise: Math.round(Number(pre.amount) * 100) }))) return null;   // before any row lock
   await begin();
   try {
     const p = (await q('SELECT id, plan, amount, status FROM {plan_payments} WHERE order_id = ? FOR UPDATE', [orderId])).row;
@@ -106,23 +126,27 @@ async function activate(orderId, paymentId, via) {
 }
 
 /** Orders opened in the last 2 days and not marked paid: ask Razorpay (covers a closed browser without a webhook). */
+let lastCheck = 0;   // Razorpay is asked at most once every 30 s from the plan screen (checkout / webhook are never throttled)
 async function reconcile() {
   const k = keys(); if (!k.id || !k.secret) return;
+  if (Date.now() - lastCheck < 30_000) return;
+  lastCheck = Date.now();
   const open = (await q("SELECT order_id FROM {plan_payments} WHERE status = 'created' AND created_at > NOW() - INTERVAL 2 DAY ORDER BY id DESC LIMIT 3")).cols;
   for (const oid of open) {
     try {
       const r = await razorpay('GET', `orders/${encodeURIComponent(oid)}/payments`);
       const paid = (r.items || []).find(x => x.status === 'captured' || x.status === 'authorized');
-      if (paid) await activate(oid, String(paid.id), 'status check');
+      if (paid) await activate(oid, String(paid.id), 'status check');   // activate() confirms + captures it
     } catch { /* next time */ }
   }
 }
 
 export async function rSubscription() {
   await needOwner();
+  const due = Date.now() - lastCheck >= 30_000;
   await reconcile();
   const ap = await currentAutopay();
-  if (ap && ['authenticated', 'active', 'pending'].includes(ap.status)) await syncAutopay(ap.subscription_id).catch(() => {});
+  if (due && ap && ['authenticated', 'active', 'pending'].includes(ap.status)) await syncAutopay(ap.subscription_id).catch(() => {});
   const auto = await currentAutopay();
   const last = (await q("SELECT plan, amount, payment_id, paid_at, period_to FROM {plan_payments} WHERE status = 'paid' ORDER BY id DESC LIMIT 1")).row;
   out({
@@ -163,11 +187,26 @@ export async function rSubscriptionVerify() {
   const k = keys();
   if (!k.secret || !same(hmac(k.secret, `${orderId}|${paymentId}`), sig)) { await audit(Number(o.id), 'plan_sig_fail', orderId); fail('The payment could not be verified. If money was taken, it will be checked automatically.', 400); }
   const until = await activate(orderId, paymentId, 'checkout');
-  if (!until) fail('Payment not found.', 404);
+  if (!until) fail('The payment is not confirmed by Razorpay yet. It is checked again automatically: open this page in a minute.', 409);
   out({ ...(await subscriptionState()) });
 }
 
 /** Razorpay webhook (payment.captured / order.paid), signed with the webhook secret. No login, no CSRF. */
+/** A plan payment refunded in full: the plan time it bought is taken back (part refunds are only logged). */
+async function refunded(paymentId, amount, refundedAmt) {
+  await begin();
+  try {
+    const p = (await q("SELECT id, plan, amount FROM {plan_payments} WHERE payment_id = ? AND status = 'paid' FOR UPDATE", [paymentId])).row;
+    if (!p) { await rollback(); return; }
+    if (!(refundedAmt >= amount && amount > 0)) { await commit(); await audit(null, 'plan_part_refund', `${paymentId} ${refundedAmt}/${amount}`); return; }
+    const plan = planOf(p.plan);
+    await q("UPDATE {plan_payments} SET status = 'refunded', note = CONCAT(note, ' · refunded') WHERE id = ?", [p.id]);
+    await q('UPDATE {settings} SET plan_until = DATE_SUB(plan_until, INTERVAL ? MONTH) WHERE id = 1 AND plan_until IS NOT NULL', [plan.months]);
+    await commit();
+    await audit(null, 'plan_refunded', `${plan.label} ${paymentId}: ${plan.months} month(s) taken back`);
+  } catch (e) { await rollback(); throw e; }
+}
+
 export async function rSubscriptionWebhook() {
   const c = ctx();
   const k = keys();
@@ -176,6 +215,7 @@ export async function rSubscriptionWebhook() {
   const ev = c.json || {};
   const pay = ev.payload?.payment?.entity;
   if ((ev.event === 'payment.captured' || ev.event === 'order.paid') && pay?.order_id) await activate(String(pay.order_id), String(pay.id), 'webhook');
+  if ((ev.event === 'refund.processed' || ev.event === 'payment.refunded') && pay?.id) await refunded(String(pay.id), Number(pay.amount), Number(pay.amount_refunded));
   const subId = ev.payload?.subscription?.entity?.id;
   if (String(ev.event || '').startsWith('subscription.') && subId) await syncAutopay(String(subId));   // charged / halted / cancelled …
   out({ ok: true });
@@ -209,8 +249,10 @@ async function syncAutopay(subId, firstPaymentId = null) {
   // so the checkout's own payment counts as charge 1 once Razorpay reports it captured / authorized for the full price
   let firstOk = false;
   if (firstPaymentId && Number(r.paid_count || 0) === 0) {
-    const pay = await razorpay('GET', `payments/${encodeURIComponent(firstPaymentId)}`);
-    firstOk = ['captured', 'authorized'].includes(pay.status) && String(pay.subscription_id || subId) === subId ? Number(pay.amount) : 0;
+    const row = (await q('SELECT plan FROM {plan_autopay} WHERE subscription_id = ?', [subId])).row;
+    const pl = row && planOf(row.plan);
+    const pay = pl ? await confirmedPayment(firstPaymentId, { subId, amountPaise: pl.price * 100 }) : null;   // captured, exact amount
+    firstOk = pay ? Number(pay.amount) : 0;
   }
   await begin();
   try {
@@ -242,6 +284,7 @@ export async function rSubscriptionAutopay() {
   if (!plan) fail('Choose a plan.');
   const cur = await currentAutopay();
   if (cur && ['authenticated', 'active', 'pending'].includes(cur.status)) fail('AutoPay is already on. Turn it off first to change the plan.', 409);
+  if (Number((await q('SELECT COUNT(*) FROM {plan_autopay} WHERE created_at > NOW() - INTERVAL 1 HOUR')).col) >= 5) fail('Too many attempts. Please wait a little and try again.', 429);
   const st = await subscriptionState();
   // no running plan (first payment / expired): the first charge is taken now, in the same checkout, and the app opens.
   // a plan is running: the first automatic charge waits for its end date, so no day is paid twice.
@@ -289,4 +332,22 @@ export async function rSubscriptionAutopayCancel() {
   }
   await audit(Number(o.id), 'autopay_off', cur.subscription_id);
   out({ ok: true });
+}
+
+/**
+ * Checked once at start-up (messages go to the console and the error log, never to a browser; the secret is never printed):
+ * both keys or none, a well-formed key id, and a loud warning when LIVE keys run on a local (non-https) server,
+ * where every test payment would be real money.
+ */
+export function checkRazorpayConfig() {
+  const k = keys(), notes = [];
+  if (!k.id && !k.secret) return notes;   // payments simply off
+  if (!k.id || !k.secret) notes.push('Razorpay: razorpay_key_id and razorpay_key_secret must both be set; online payment is off until then.');
+  if (k.id && !/^rzp_(live|test)_[A-Za-z0-9]{10,}$/.test(k.id)) notes.push('Razorpay: razorpay_key_id does not look like a Razorpay key id (rzp_live_… / rzp_test_…).');
+  if (k.secret && (k.secret.length < 16 || /\s/.test(k.secret))) notes.push('Razorpay: razorpay_key_secret looks wrong (too short or has spaces).');
+  if (k.id.startsWith('rzp_live_') && !cfg().https_only) notes.push('Razorpay: LIVE keys on a local (non-https) server: every payment here is REAL money. Use rzp_test_ keys for testing.');
+  if (k.id.startsWith('rzp_test_') && cfg().https_only) notes.push('Razorpay: TEST keys on the live server: customers cannot pay real money. Put the Live keys in the server settings.');
+  if (cfg().https_only && !k.hook) notes.push('Razorpay: no razorpay_webhook_secret on the live server: AutoPay renewals and refunds are only picked up when the owner opens the plan screen.');
+  for (const n of notes) logError(n);
+  return notes;
 }

@@ -14,3 +14,7 @@ shm-data/
 shm-logs/
 shots/
 tests/shots/
+.env
+.env.local
+.env.*.local
+!.env.example

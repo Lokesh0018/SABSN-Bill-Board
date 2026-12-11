@@ -10,6 +10,11 @@ const FEATURES: [typeof ReceiptText, string][] = [
   [BadgeCheck, 'Your GST number printed on every bill'],
 ];
 
+/** Public pages served by the server (server/src/pages.js): full page loads, not app screens */
+const PUBLIC_LINKS: [string, string][] = [
+  ['/pricing', 'Pricing'], ['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/refund', 'Refunds'], ['/shipping', 'Delivery'], ['/contact', 'Contact'],
+];
+
 /** Decorative mini dashboard on the green panel (shapes only, no real numbers) */
 function Preview() {
   const bars = [46, 70, 58, 92, 40, 64, 80];
@@ -83,7 +88,12 @@ export function AuthLayout({ children, wide, size }: { children: ReactNode; wide
           <div className="text-[12.5px] text-ink-3">{BRAND.lines[0]}</div>
         </div>
         <div className={cn('w-full rounded-[28px] bg-white p-6 shadow-[0_1px_2px_rgba(16,40,28,.04),0_20px_50px_rgba(16,40,28,.08)] sm:p-9', CARD[card])}>{children}</div>
-        <p className="hidden text-[12px] text-ink-3 lg:block">© {new Date().getFullYear()} {BRAND.name}</p>
+        <footer className="text-center text-[12px] text-ink-3">
+          <nav className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+            {PUBLIC_LINKS.map(([href, t]) => <a key={href} href={href} className="underline-offset-2 hover:text-ink hover:underline">{t}</a>)}
+          </nav>
+          <p className="mt-1.5">© {new Date().getFullYear()} {BRAND.name} · SABSN Billing by SHM Technologies</p>
+        </footer>
       </section>
     </div>
   );

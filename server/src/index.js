@@ -2,6 +2,7 @@
  * SABSN Billing — the Node.js server (replaces api/index.php, .htaccess and dev/router.php).
  *   /api/<route>  (also the old /api/index.php?r=<route>)   JSON API
  *   /uploads/products/…                                       product photos
+ *   /pricing /terms /privacy /refund /shipping /contact      public pages (src/pages.js)
  *   everything else                                           the React web app (client/dist), every screen URL → index.html
  * Start: npm start   (PORT / SHM_PORT, default 8090)
  */
@@ -21,6 +22,7 @@ import * as products from './modules/products.js';
 import * as bills from './modules/bills.js';
 import * as gstnumbers from './modules/gstnumbers.js';
 import * as subscription from './modules/subscription.js';
+import { publicPage } from './pages.js';
 
 /* ---------------- API routes ---------------- */
 const ROUTES = {
@@ -148,6 +150,8 @@ function serveStatic(req, res, p) {
     return f ? sendFile(req, res, f) : plain(res, 404, 'Not found');
   }
   if (p === '/robots.txt') return sendFile(req, res, path.join(SERVER_DIR, 'robots.txt'));
+  const page = publicPage(p);   // pricing, terms, privacy, refund, shipping, contact: open to everyone
+  if (page) return send(res, 200, { ...SITE_HEADERS, 'Content-Type': TYPES.html, 'Cache-Control': 'no-cache' }, req.method === 'HEAD' ? undefined : page);
   if (p !== '/') { const f = inside(WEB, p); if (f) return sendFile(req, res, f); }
   if (/^\/(api|uploads)\//.test(p) || /\.[a-z0-9]{2,5}$/i.test(p)) return plain(res, 404, 'Not found');
   const index = path.join(WEB, 'index.html');
@@ -299,7 +303,10 @@ function start() {
   if (!server.listening) {
     const port = Number(process.env.PORT || process.env.SHM_PORT || c?.port || 8090);
     const hostName = process.env.HOST || (c?.https_only ? '0.0.0.0' : '127.0.0.1');
-    server.listen(port, hostName, () => console.log(`SABSN Billing on http://${hostName}:${port}`));
+    server.listen(port, hostName, () => {
+      console.log(`SABSN Billing on http://${hostName}:${port}`);
+      if (!notReady) for (const n of subscription.checkRazorpayConfig()) console.warn('\n  ⚠ ' + n + '\n');   // payment keys: format + live/test sanity
+    });
     if (notReady) console.log(`
   SABSN Billing is not set up on this computer yet.
   ${notReady}

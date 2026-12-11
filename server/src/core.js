@@ -31,6 +31,23 @@ export const UPLOADS_DIR = path.join(SERVER_DIR, 'uploads');
    folder (gitignored). Every value can also come from an environment variable: SHM_DB_PASS, SHM_RZP_KEY_ID, … */
 let CFG = null;
 /** Where shm-config.json may be (first found wins). The last one is the project folder. */
+/**
+ * A .env file in the project folder (see .env.example) is read once at start. Only SHM_… , PORT and HOST lines are used,
+ * and a variable that is already set (e.g. in the hosting panel) always wins over the file.
+ */
+(function loadDotEnv() {
+  const f = path.join(ROOT, '.env');
+  if (!fs.existsSync(f)) return;
+  for (const line of fs.readFileSync(f, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*(SHM_[A-Z0-9_]+|PORT|HOST)\s*=\s*(.*?)\s*$/);
+    if (!m || process.env[m[1]] !== undefined) continue;
+    let v = m[2];
+    if (/^(['"]).*\1$/.test(v)) v = v.slice(1, -1);       // "quoted" or 'quoted'
+    else v = v.replace(/\s+#.*$/, '');                 // value  # comment
+    process.env[m[1]] = v;
+  }
+})();
+
 export const CONFIG_PLACES = () => [process.env.SHM_CONFIG, path.join(ROOT, '..', 'shm-config.json'), path.join(ROOT, '..', '..', 'shm-config.json'), path.join(ROOT, 'shm-config.json')].filter(Boolean);
 export class ConfigError extends Error {}
 export function cfg() {

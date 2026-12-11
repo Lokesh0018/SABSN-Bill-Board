@@ -232,7 +232,7 @@ CREATE TABLE IF NOT EXISTS plan_payments (
   amount      DECIMAL(10,2) NOT NULL,
   order_id    VARCHAR(40)  NULL,                    -- Razorpay order (order_…)
   payment_id  VARCHAR(40)  NULL,                    -- Razorpay payment (pay_…), set when paid
-  status      ENUM('created','paid') NOT NULL DEFAULT 'created',
+  status      ENUM('created','paid','refunded') NOT NULL DEFAULT 'created',
   period_to   DATE         NULL,                    -- the plan's new end date, set when paid
   note        VARCHAR(160) NOT NULL DEFAULT '',     -- how it was confirmed: checkout / webhook / status check
   created_by  INT UNSIGNED NULL,
