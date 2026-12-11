@@ -13,7 +13,7 @@ import zlib from 'node:zlib';
 import Busboy from 'busboy';
 import {
   CONFIG_PLACES, ConfigError, MAX_JSON, ROOT, SERVER_DIR, UPLOADS_DIR, Reply, apiHeaders, cfg, csrfCheck, ctx, fail, isHttps, logError, newContext,
-  saveSession, startSession, withContext,
+  saveSession, setPlanGate, startSession, withContext,
 } from './core.js';
 import * as auth from './modules/auth.js';
 import * as settings from './modules/settings.js';
@@ -58,20 +58,27 @@ const ROUTES = {
   'GET reports': settings.rReports,
   'GET backup': settings.rBackup,
   'GET subscription': subscription.rSubscription,
-  'POST subscription/paid': subscription.rSubscriptionPaid,
+  'POST subscription/order': subscription.rSubscriptionOrder,
+  'POST subscription/verify': subscription.rSubscriptionVerify,
+  'POST subscription/webhook': subscription.rSubscriptionWebhook,
+  'POST subscription/autopay': subscription.rSubscriptionAutopay,
+  'POST subscription/autopay/verify': subscription.rSubscriptionAutopayVerify,
+  'POST subscription/autopay/cancel': subscription.rSubscriptionAutopayCancel,
   'GET gstins': gstnumbers.rGstinsList,
   'POST gstins/save': gstnumbers.rGstinsSave,
   'POST gstins/delete': gstnumbers.rGstinsDelete,
   'GET products/sales': products.rProductsSales,
 };
 for (const [k, fn] of Object.entries(ROUTES)) if (typeof fn !== 'function') throw new Error(`Route ${k}: handler missing`);
+// no active plan = only login / logout, the plan itself and the data backup work (everything else answers 402)
+setPlanGate(async () => subscription.LOCK_FREE.has(ctx().routeKey) || await subscription.planActive());
 
 /* ---------------- web server rules (were .htaccess) ---------------- */
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const CSP = "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.razorpay.com; font-src 'self'; connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 const SITE_HEADERS = {
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
-  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(self), serial=(self), bluetooth=(self)',
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(self "https://api.razorpay.com"), usb=(), serial=(), bluetooth=()',
   'Content-Security-Policy': CSP, 'X-Robots-Tag': 'noindex, nofollow, noarchive',
 };
 const DENY = [/(^|\/)\./, /^\/(sql|tests|src|scripts|node_modules|api\/lib)(\/|$)/i, /\.(sql|md|log|ini|bak|sh|py|php|dist|lock|env|yml|yaml|zip|tar|gz|7z|rar|json)$/i];
@@ -225,8 +232,9 @@ async function handleApi(req, res, url, routeKey) {
       if (!ROUTES[routeKey]) fail('Not found', 404);
       // session + CSRF come from cookies and headers only: check them BEFORE reading any body, so nobody can make
       // the server buffer a large upload without a valid session token
-      await startSession();
-      csrfCheck();
+      c.routeKey = routeKey;
+      // Razorpay's server calls the webhook: no browser session / CSRF token; it is checked by its own signature instead
+      if (routeKey !== 'POST subscription/webhook') { await startSession(); csrfCheck(); }
       await readBody(req, c, routeKey);
       parseJson(c);
       await ROUTES[routeKey]();

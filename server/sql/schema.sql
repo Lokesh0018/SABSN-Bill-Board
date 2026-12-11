@@ -225,20 +225,38 @@ CREATE TABLE IF NOT EXISTS gst_numbers (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Who did what (logins, bills cancelled, settings changed …).
--- Subscription payments sent from Settings (UPI reference); the provider confirms them (npm run subscription)
+-- Subscription payments made with Razorpay (Settings → Subscription / the plan screen)
 CREATE TABLE IF NOT EXISTS plan_payments (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   plan        ENUM('monthly','quarterly','yearly') NOT NULL,
   amount      DECIMAL(10,2) NOT NULL,
-  utr         VARCHAR(30)  NOT NULL,                -- UPI reference typed by the shop
-  status      ENUM('pending','confirmed','rejected') NOT NULL DEFAULT 'pending',
-  period_to   DATE         NULL,                    -- the new end date, set on confirm
-  note        VARCHAR(160) NOT NULL DEFAULT '',
+  order_id    VARCHAR(40)  NULL,                    -- Razorpay order (order_…)
+  payment_id  VARCHAR(40)  NULL,                    -- Razorpay payment (pay_…), set when paid
+  status      ENUM('created','paid') NOT NULL DEFAULT 'created',
+  period_to   DATE         NULL,                    -- the plan's new end date, set when paid
+  note        VARCHAR(160) NOT NULL DEFAULT '',     -- how it was confirmed: checkout / webhook / status check
   created_by  INT UNSIGNED NULL,
   created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  decided_at  DATETIME     NULL,
-  UNIQUE KEY uq_utr (utr),
-  KEY idx_status (status, id)
+  paid_at     DATETIME     NULL,
+  UNIQUE KEY uq_order (order_id),
+  UNIQUE KEY uq_payment (payment_id),
+  KEY idx_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- AutoPay: a Razorpay subscription (UPI AutoPay / card / netbanking mandate) that renews the plan automatically
+CREATE TABLE IF NOT EXISTS plan_autopay (
+  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  plan            ENUM('monthly','quarterly','yearly') NOT NULL,
+  subscription_id VARCHAR(40)  NOT NULL,              -- Razorpay subscription (sub_…)
+  status          VARCHAR(20)  NOT NULL DEFAULT 'created',   -- Razorpay's status: created / authenticated / active / halted / cancelled / completed
+  paid_applied    INT UNSIGNED NOT NULL DEFAULT 0,    -- charges already turned into plan time (Razorpay paid_count)
+  first_now       TINYINT(1)   NOT NULL DEFAULT 0,    -- 1 = the first charge was taken at checkout (no running plan then)
+  next_at         DATE         NULL,                  -- next automatic charge
+  method          VARCHAR(20)  NULL,                  -- upi / card / emandate
+  created_by      INT UNSIGNED NULL,
+  created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_sub (subscription_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS audit_log (

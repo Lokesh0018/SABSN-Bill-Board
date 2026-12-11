@@ -11,6 +11,7 @@ export function wireApiEvents() {
     const s = useSession.getState();
     if (s.phase === 'app') { closeAllDialogs(); queryClient.clear(); s.showLogin(msg || 'Please log in again.'); }
   };
+  apiEvents.onPlanRequired = () => { queryClient.invalidateQueries({ queryKey: ['subscription'] }); };   // the plan ended: App shows the plan screen
   apiEvents.onMutated = () => {
     clearTimeout(badgeTimer);
     badgeTimer = window.setTimeout(() => queryClient.invalidateQueries({ queryKey: ['badges'] }), 1200);

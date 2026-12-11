@@ -12,6 +12,8 @@ export interface ApiEvents {
   onUnauthorized?: (message: string) => void;
   /** any successful write (used to refresh menu badges) */
   onMutated?: (route: string) => void;
+  /** 402 plan_required: no active subscription (the app switches to the plan screen) */
+  onPlanRequired?: () => void;
 }
 export const apiEvents: ApiEvents = {};
 
@@ -82,6 +84,7 @@ export async function api<T = Record<string, unknown>>(route: string, opts: Opti
     throw new ApiError(msg, 401, 'auth', true);
   }
 
+  if (res.status === 402 && data.code === 'plan_required') apiEvents.onPlanRequired?.();
   if (!res.ok) throw new ApiError(data.error || 'Something went wrong. Please try again.', res.status, data.code);
   if (data.csrf) csrfToken = data.csrf;
   if (method !== 'GET' && route !== 'badges') apiEvents.onMutated?.(route);

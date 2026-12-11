@@ -185,7 +185,7 @@ async function releaseConn(c) {
 
 /* One shop (SABSN), one set of tables. Queries may still name tables as {bills}: q() checks the name is a known table,
    which catches typos early. shopId() is always 1 (used in folder names such as uploads/products/s1/). */
-const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'categories', 'products', 'customers', 'bills', 'bill_items', 'gst_numbers', 'dues_payments', 'plan_payments', 'audit_log'];
+const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'categories', 'products', 'customers', 'bills', 'bill_items', 'gst_numbers', 'dues_payments', 'plan_payments', 'plan_autopay', 'audit_log'];
 const SHOP_ID = 1;
 export const shopId = () => SHOP_ID;
 function shopSql(sql) {
@@ -356,7 +356,14 @@ export async function pinGuardFail(why) {
   }
   s.pin_fails = f; await sleep(400); fail('Wrong password.', 403);
 }
-export async function needAuth() { const u = await me(); if (!u) fail('Please log in again.', 401); return u; }
+/** Subscription lock: set by index.js (true = this request may go on). Kept as a hook so core.js does not import the module. */
+let planGate = null;
+export const setPlanGate = fn => { planGate = fn; };
+export async function needAuth() {
+  const u = await me(); if (!u) fail('Please log in again.', 401);
+  if (planGate && !(await planGate())) fail('Your SABSN Billing plan is not active. Choose a plan to continue.', 402, { code: 'plan_required' });
+  return u;
+}
 export async function needOwner() { const u = await needAuth(); if (u.role !== 'owner') fail('Only the owner can do this.', 403); return u; }
 
 export function csrfCheck() {

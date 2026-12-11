@@ -250,6 +250,32 @@ async function duesColumn() {
 
 /** Subscription: settings.plan + settings.plan_until (the plan_payments table comes from schema.sql). */
 async function subscriptionColumns() {
+  // the first version of plan_payments (manual UPI reference) → the Razorpay layout, only while it is still empty
+  if (await hasCol('plan_payments', 'utr')) {
+    const n = Number((await q('SELECT COUNT(*) FROM plan_payments')).col);
+    if (n) console.log(`kept plan_payments (manual UPI layout): it has ${n} rows`);
+    else if (DRY) console.log('would rebuild plan_payments for Razorpay');
+    else { await q('DROP TABLE plan_payments'); await q(`CREATE TABLE IF NOT EXISTS plan_payments (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  plan        ENUM('monthly','quarterly','yearly') NOT NULL,
+  amount      DECIMAL(10,2) NOT NULL,
+  order_id    VARCHAR(40)  NULL,                    -- Razorpay order (order_…)
+  payment_id  VARCHAR(40)  NULL,                    -- Razorpay payment (pay_…), set when paid
+  status      ENUM('created','paid') NOT NULL DEFAULT 'created',
+  period_to   DATE         NULL,                    -- the plan's new end date, set when paid
+  note        VARCHAR(160) NOT NULL DEFAULT '',     -- how it was confirmed: checkout / webhook / status check
+  created_by  INT UNSIGNED NULL,
+  created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  paid_at     DATETIME     NULL,
+  UNIQUE KEY uq_order (order_id),
+  UNIQUE KEY uq_payment (payment_id),
+  KEY idx_status (status, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`); console.log('plan_payments rebuilt for Razorpay'); }
+  }
+  if ((await tablesOf()).has('plan_autopay') && !(await hasCol('plan_autopay', 'first_now'))) {
+    if (DRY) console.log('would add plan_autopay.first_now');
+    else { await q('ALTER TABLE `plan_autopay` ADD COLUMN `first_now` TINYINT(1) NOT NULL DEFAULT 0 AFTER `paid_applied`'); console.log('added plan_autopay.first_now'); }
+  }
   if (await hasCol('settings', 'plan_until')) return;
   if (DRY) return console.log('would add settings.plan, settings.plan_until (subscription)');
   await q("ALTER TABLE `settings` ADD COLUMN `plan` ENUM('monthly','quarterly','yearly') NULL AFTER `bill_gst_mode`, ADD COLUMN `plan_until` DATE NULL AFTER `plan`");
