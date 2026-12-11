@@ -264,7 +264,7 @@ const PAY_TAG: Record<string, string> = {
 export function DashboardPage() {
   const navigate = useNavigate();
   const user = useSession(s => s.user);
-  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => apiGet<Dashboard>('dashboard'), refetchOnWindowFocus: true, refetchInterval: 120_000 });
+  const q = useQuery({ queryKey: ['dashboard'], queryFn: () => apiGet<Dashboard>('dashboard'), refetchOnWindowFocus: true, refetchInterval: 5 * 60_000 });   // saves refresh it at once; the timer only covers other devices
   const d = q.data;
   const now = useClock();
   const week = useMemo(() => (d ? d.trend.slice(-7) : []), [d]);

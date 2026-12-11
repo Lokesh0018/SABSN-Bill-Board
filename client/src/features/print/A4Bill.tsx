@@ -1,3 +1,4 @@
+import '@/styles/documents.css';   // bill / receipt styles ship with the print code (not in the first CSS file)
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { MessageCircle, ShieldCheck } from 'lucide-react';
 import qrcode from 'qrcode-generator';

@@ -22,6 +22,7 @@ export function CancelBillDialog({ bill }: { bill: Bill }) {
       queryClient.invalidateQueries({ queryKey: ['bills'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
+      queryClient.invalidateQueries({ queryKey: ['dues'] });   // a cancelled Pay later bill changes what the customer owes
       closeDialog();                                  // this dialog
       if (useDialogs.getState().stack.length) replaceDialog(<BillViewDialog bill={d.bill} />);   // the bill under it, now cancelled
     } catch (e) { setErr(errorText(e)); setBusy(false); }

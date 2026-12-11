@@ -226,6 +226,28 @@ async function dropOldGst() {
   console.log(`dropped settings.${cols.join(', settings.')} (GST % now comes from each GST number)`);
 }
 
+/** Running Pay later balance per customer (customers.due_paise) + a leaner bills index. */
+async function duesColumn() {
+  if (!(await hasCol('customers', 'due_paise'))) {
+    if (DRY) console.log('would add customers.due_paise (+ index) and fill it from the bills');
+    else {
+      await q('ALTER TABLE `customers` ADD COLUMN `due_paise` BIGINT NOT NULL DEFAULT 0 AFTER `last_bill_at`, ADD INDEX `idx_due` (`due_paise`)');
+      console.log('added customers.due_paise (running Pay later balance)');
+    }
+  }
+  if (!DRY) {   // (re)fill from the bills: safe to run any time, also repairs a balance that drifted
+    await q(`UPDATE customers c SET c.due_paise = ROUND(100 * (
+               COALESCE((SELECT SUM(b.total - b.advance) FROM bills b WHERE b.customer_id = c.id AND b.paid_by = 'Later' AND b.status = 'ok'), 0)
+             - COALESCE((SELECT SUM(p.amount) FROM dues_payments p WHERE p.customer_id = c.id), 0)))`);
+  }
+  const cols = (await q(`SELECT GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) FROM information_schema.STATISTICS
+                          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bills' AND INDEX_NAME = 'idx_status_date'`)).col;
+  if (cols && cols !== 'status,bill_date') {
+    if (DRY) console.log('would slim bills.idx_status_date to (status, bill_date)');
+    else { await q('ALTER TABLE `bills` DROP INDEX `idx_status_date`, ADD INDEX `idx_status_date` (`status`, `bill_date`)'); console.log('bills.idx_status_date slimmed to (status, bill_date)'); }
+  }
+}
+
 try {
   await withContext(newContext(), async () => {
     console.log(`Database: ${cfg().db_name}`);
@@ -237,6 +259,7 @@ try {
     await perfIndexes();
     await normalizeCategories();
     await dropOldGst();
+    await duesColumn();
     const owner = (await q("SELECT email FROM users WHERE role = 'owner' AND active = 1 LIMIT 1")).row;
     console.log(owner ? `owner login: ${owner.email || '(no email yet: npm run set-login -- --email=...)'}` : 'no owner login yet: open the app to set it up (or npm run seed:demo)');
   });

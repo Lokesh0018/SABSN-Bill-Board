@@ -51,6 +51,7 @@ export function DueCustomerDialog({ id, shop }: { id: number; shop?: string }) {
       const r = await apiPost<{ due: number }>('dues/pay', { customer_id: c.id, amount: amount ?? String(c.due), method });
       queryClient.invalidateQueries({ queryKey: ['dues'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       closeDialog();
       toast.success(r.due > 0 ? `Saved · still owes ${rs(r.due)}` : `Saved · ${c.name} has paid everything`);
     } catch (e) { setErr(errorText(e)); setBusy(false); }

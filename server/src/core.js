@@ -307,14 +307,19 @@ export async function me() {
     if (!s.uid) await rememberLogin();   // app / phone restarted: this phone's login token logs it back in
     const ss = session();
     if (!ss.uid) return null;
-    const dev = await currentDevice();
-    if (Number(ss.dev || 0) !== Number(dev ? dev.id : -1)) {   // a login belongs to one device
-      sessionSet({ csrf: ss.csrf || randomHex(32) }); return null;
-    }
-    const row = (await q('SELECT id, name, role, login_ver FROM {users} WHERE id = ? AND active = 1 AND role = "owner"', [Number(ss.uid)])).row;
-    if (!row || Number(row.login_ver) !== Number(ss.ver ?? -1)) { sessionSet({ csrf: ss.csrf || randomHex(32) }); return null; }   // password changed / login reset
-    delete row.login_ver;
-    return row;
+    const out_ = () => { sessionSet({ csrf: ss.csrf || randomHex(32) }); return null; };
+    // device + user in ONE query (was two): the device cookie must still be a live device, the user active, the login version current
+    const t = String(getCookie(DEVICE_COOKIE) || '');
+    if (!/^[a-f0-9]{64}$/.test(t)) return out_();
+    const row = (await q(`SELECT u.id, u.name, u.role, u.login_ver, d.id dev, d.last_used
+                            FROM {users} u JOIN {devices} d ON d.token_hash = ? AND d.revoked = 0
+                           WHERE u.id = ? AND u.active = 1 AND u.role = 'owner'`, [sha256(t), Number(ss.uid)])).row;
+    if (!row || Number(row.dev) !== Number(ss.dev || 0)) return out_();          // a login belongs to one device
+    if (Number(row.login_ver) !== Number(ss.ver ?? -1)) return out_();          // password changed / login reset
+    ctx().cache.set('device', { id: Number(row.dev), last_used: row.last_used }); // currentDevice() needs no query now
+    const last = row.last_used ? Number(strtotime(String(row.last_used))) || 0 : 0;
+    if (last < now() - 3600) await q('UPDATE devices SET last_used = NOW() WHERE id = ?', [Number(row.dev)]);   // at most one write an hour
+    return { id: Number(row.id), name: row.name, role: row.role };
   });
 }
 const loginCookie = () => (isHttps() ? '__Host-shm_login' : 'shm_login');

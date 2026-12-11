@@ -10,7 +10,7 @@ export function useBadges() {
     queryKey: ['badges'],
     queryFn: () => apiGet<Badges>('badges'),
     enabled: owner,
-    refetchInterval: 180_000,
+    refetchInterval: 5 * 60_000,   // saves refresh it at once (wireApiEvents); the timer covers other devices
     refetchOnWindowFocus: true,
     staleTime: 20_000,
   }).data;

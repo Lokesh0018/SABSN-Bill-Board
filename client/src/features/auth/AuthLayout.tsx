@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { ArrowUpRight, BadgeCheck, Flower2, ReceiptText, Sprout } from 'lucide-react';
 import { cn } from '@/lib/cn';
-import { BRAND, LOGO, LOGO_ALT } from '@/lib/logo';
+import { BRAND, LOGO_ALT, LOGO_IMG } from '@/lib/logo';
 
 const FEATURES: [typeof ReceiptText, string][] = [
   [ReceiptText, 'Bills on your own letterhead, PDF and WhatsApp'],
@@ -54,7 +54,7 @@ export function AuthLayout({ children, wide, size }: { children: ReactNode; wide
           {Array.from({ length: 12 }, (_, i) => <path key={i} d={`M -40 ${520 + i * 18} C 160 ${420 + i * 20}, 340 ${760 - i * 10}, 640 ${440 + i * 22}`} />)}
         </svg>
         <div className="relative flex items-center gap-3">
-          <img src={LOGO.md} alt="" className="size-11 rounded-full bg-white object-contain" />
+          <img src={LOGO_IMG.src} srcSet={LOGO_IMG.srcSet} sizes="44px" alt="" className="size-11 rounded-full bg-white object-contain" />
           <div className="leading-tight">
             <div className="text-[16px] font-bold">{BRAND.short}</div>
             <div className="text-[12px] text-white/60">Billing</div>
@@ -78,7 +78,7 @@ export function AuthLayout({ children, wide, size }: { children: ReactNode; wide
       {/* form panel */}
       <section className="flex min-h-dvh flex-col items-center justify-center gap-6 p-4 py-8 lg:min-h-0 lg:rounded-[28px] lg:bg-panel">
         <div className="flex flex-col items-center text-center lg:hidden">
-          <img src={LOGO.md} alt={LOGO_ALT} width={72} height={72} className="size-[72px] rounded-full bg-white object-contain shadow-[0_10px_30px_rgba(11,63,43,.2)]" />
+          <img src={LOGO_IMG.src} srcSet={LOGO_IMG.srcSet} sizes="72px" alt={LOGO_ALT} width={72} height={72} className="size-[72px] rounded-full bg-white object-contain shadow-[0_10px_30px_rgba(11,63,43,.2)]" />
           <div className="mt-3 text-[20px] font-bold leading-tight tracking-tight text-ink">{BRAND.name}</div>
           <div className="text-[12.5px] text-ink-3">{BRAND.lines[0]}</div>
         </div>

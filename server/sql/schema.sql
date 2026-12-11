@@ -120,7 +120,9 @@ CREATE TABLE IF NOT EXISTS customers (
   gstin        VARCHAR(15)  NOT NULL DEFAULT '',
   created_at   TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_bill_at DATETIME     NULL,
+  due_paise    BIGINT       NOT NULL DEFAULT 0,       -- Pay later still owed (paise), kept by syncDues on every bill / payment change
   UNIQUE KEY uq_phone (phone),
+  KEY idx_due (due_paise),
   KEY idx_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -159,7 +161,7 @@ CREATE TABLE IF NOT EXISTS bills (
   UNIQUE KEY uq_bill_no (bill_no),
   UNIQUE KEY uq_client_ref (client_ref),
   KEY idx_date (bill_date),
-  KEY idx_status_date (status, bill_date, paid_by, total, customer_id, items_count),   -- reports, dashboard + GST from the index
+  KEY idx_status_date (status, bill_date),                                              -- reports + dashboard (date ranges of valid bills)
   KEY idx_dues (paid_by, status, customer_id),                                         -- Pay later totals
   KEY idx_phone (customer_phone),
   KEY idx_customer (customer_id),

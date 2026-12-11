@@ -1,3 +1,4 @@
+import '@/styles/documents.css';   // bill / receipt styles ship with the print code (not in the first CSS file)
 import { useMemo } from 'react';
 import qrcode from 'qrcode-generator';
 import type { Bill, Settings } from '@/types/api';

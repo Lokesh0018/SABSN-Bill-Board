@@ -76,7 +76,6 @@ const ALLOW_JSON = /^\/(manifest\.webmanifest)$/;
 const TYPES = { html: 'text/html; charset=utf-8', css: 'text/css; charset=utf-8', js: 'text/javascript; charset=utf-8', json: 'application/json', webmanifest: 'application/manifest+json',
   jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', svg: 'image/svg+xml', woff2: 'font/woff2', ico: 'image/x-icon', txt: 'text/plain; charset=utf-8', pdf: 'application/pdf' };
 const WEB = path.join(ROOT, 'client', 'dist');
-const gzCache = new Map();
 
 function send(res, status, headers, bodyBuf) {
   res.writeHead(status, headers);
@@ -86,17 +85,46 @@ function inside(base, p) {
   const f = path.resolve(base, '.' + p);
   return f.startsWith(base + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile() ? f : null;
 }
+/**
+ * Static files from memory: each file is read once (again only when it changes on disk), compressed once
+ * (Brotli and gzip), and answered with an ETag so a browser that already has it gets a 304 with no body.
+ */
+const fileCache = new Map();   // path → { mtimeMs, size, data, etag, br?, gz? }
+const FILE_CACHE_MAX = 400, FILE_CACHE_BYTES = 4 * 1024 * 1024;   // up to 400 entries; files over 4 MB are not kept
+const COMPRESSIBLE = /^(html|css|js|json|webmanifest|svg|txt)$/;
+function cachedFile(file) {
+  const st = fs.statSync(file);
+  let e = fileCache.get(file);
+  if (!e || e.mtimeMs !== st.mtimeMs || e.size !== st.size) {
+    e = { mtimeMs: st.mtimeMs, size: st.size, data: fs.readFileSync(file), etag: `"${st.size.toString(36)}-${Math.trunc(st.mtimeMs).toString(36)}"` };
+    if (st.size <= FILE_CACHE_BYTES) {
+      if (fileCache.size >= FILE_CACHE_MAX) fileCache.delete(fileCache.keys().next().value);   // oldest out (old builds after a deploy)
+      fileCache.set(file, e);
+    }
+  }
+  return e;
+}
 function sendFile(req, res, file, extra = {}) {
   const ext = path.extname(file).slice(1).toLowerCase();
   const rel = path.relative(WEB, file).replace(/\\/g, '/');
   const cache = ext === 'html' || ext === 'webmanifest' ? 'no-cache'
     : rel.startsWith('assets/') || file.startsWith(UPLOADS_DIR) ? 'public, max-age=31536000, immutable' : 'public, max-age=86400';
-  const h = { ...SITE_HEADERS, 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': cache, ...extra };
-  let data = fs.readFileSync(file);
-  if (/^(html|css|js|json|webmanifest|svg|txt)$/.test(ext) && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
-    const st = fs.statSync(file), key = file + ':' + st.mtimeMs;
-    if (!gzCache.has(key)) gzCache.set(key, zlib.gzipSync(data));
-    data = gzCache.get(key); h['Content-Encoding'] = 'gzip'; h.Vary = 'Accept-Encoding';
+  const f = cachedFile(file);
+  const h = { ...SITE_HEADERS, 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': cache, ETag: f.etag, ...extra };
+  const zip = COMPRESSIBLE.test(ext);
+  if (zip) h.Vary = 'Accept-Encoding';
+  // the browser already has this exact version: 304, no body
+  if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).includes(f.etag)) return send(res, 304, h, undefined);
+  let data = f.data;
+  if (zip && f.size > 512) {
+    const ae = String(req.headers['accept-encoding'] || '');
+    if (/\bbr\b/.test(ae)) {
+      f.br ??= zlib.brotliCompressSync(f.data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 11, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: f.size } });
+      data = f.br; h['Content-Encoding'] = 'br';
+    } else if (/\bgzip\b/.test(ae)) {
+      f.gz ??= zlib.gzipSync(f.data, { level: 9 });
+      data = f.gz; h['Content-Encoding'] = 'gzip';
+    }
   }
   send(res, 200, h, req.method === 'HEAD' ? undefined : data);
 }
@@ -121,7 +149,9 @@ function serveStatic(req, res, p) {
 /** Routes that take file uploads (multipart); every other route takes JSON only. */
 const UPLOAD_ROUTES = new Set(['POST products/photo', 'POST products/photos', 'POST products/import']);
 const MAX_UPLOAD = 64 * 1024 * 1024;
-const FIELD_RE = /^[A-Za-z0-9_]{1,40}(\[\])?$/;   // plain field names only (no __proto__ / constructor tricks)
+const FIELD_NAME = /^[A-Za-z0-9_]{1,40}(\[\])?$/;   // plain field names only
+const RESERVED = new Set(['__proto__', 'constructor', 'prototype']);
+const FIELD_RE = { test: n => FIELD_NAME.test(n) && !RESERVED.has(n.replace(/\[\]$/, '')) };   // …and never __proto__ / constructor
 const tooLarge = () => new Reply(413, JSON.stringify({ error: 'Request too large' }), { 'Content-Type': 'application/json; charset=utf-8' });
 
 function readBody(req, c, routeKey) {

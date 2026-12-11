@@ -22,7 +22,7 @@ export function DeleteBillDialog({ bill, onCancelInstead }: { bill: Target; onCa
     try {
       await apiPost('bills/delete', { id: bill.id, password });
       toast.success(`Sl. No. ${billNo(bill)} deleted`);
-      for (const k of ['bills', 'dashboard', 'reports', 'dues', 'gst']) queryClient.invalidateQueries({ queryKey: [k] });
+      for (const k of ['bills', 'dashboard', 'reports', 'dues', 'gstins']) queryClient.invalidateQueries({ queryKey: [k] });
       closeAllDialogs();   // this dialog and the bill under it (it no longer exists)
     } catch (e) { setErr(errorText(e)); setBusy(false); }
   };

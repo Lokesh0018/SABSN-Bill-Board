@@ -48,7 +48,11 @@ export function ReportsPage() {
   const [from, setFrom] = useState(daysAgo(30));
   const [to, setTo] = useState(today());
   const params = { f, ...(f === 'range' ? { from, to } : {}) };
-  const q = useQuery({ queryKey: ['reports', params], queryFn: () => apiGet<Report>('reports', params).then(withDefaults), placeholderData: p => p });
+  // a period that has ended (last month, or picked dates before today) cannot change by itself: keep it 10 min
+  // (saving / cancelling a bill invalidates every report anyway)
+  const closed = f === 'last' || (f === 'range' && to < today());
+  const q = useQuery({ queryKey: ['reports', params], queryFn: () => apiGet<Report>('reports', params).then(withDefaults), placeholderData: p => p,
+    staleTime: closed ? 10 * 60_000 : undefined });
   const d = q.data;
 
   const sub = d ? (d.from === d.to ? dmy(d.from) : f === 'all' ? `All time · since ${dmy(d.from)}` : `${dmy(d.from)} to ${dmy(d.to)}`) : 'How the nursery is selling';

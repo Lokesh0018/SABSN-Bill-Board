@@ -46,7 +46,7 @@ function SettingsForm() {
     try {
       const d = await apiPost<{ settings: Settings }>('settings', { ...f, gst_scheme: scheme });
       useSession.getState().setSettings(d.settings);
-      queryClient.invalidateQueries({ queryKey: ['gst'] });
+      queryClient.invalidateQueries({ queryKey: ['gstins'] });
       toast.success('Saved. Bills use the new details from now on.');
     } catch (e) { setErr(errorText(e)); }
     setBusy(false);

@@ -74,7 +74,9 @@ function BillForm({ editing }: { editing?: Bill }) {
     const { country, national } = splitPhone(f.phone);
     if (editing || !f.phone || phoneError(country, national) || f.name.trim()) return;
     let alive = true;
-    apiGet<{ customer: { name: string } | null }>('customers/lookup', { phone: f.phone })
+    // cached per number for 10 min: retyping the same number does not ask the server again
+    queryClient.fetchQuery({ queryKey: ['customer-lookup', f.phone], staleTime: 10 * 60_000,
+      queryFn: () => apiGet<{ customer: { name: string } | null }>('customers/lookup', { phone: f.phone }) })
       .then(d => { if (alive && d.customer?.name) { setF(x => (x.name.trim() ? x : { ...x, name: d.customer!.name })); setKnown(true); } })
       .catch(() => { /* lookup is only a help */ });
     return () => { alive = false; };
@@ -198,7 +200,7 @@ function BillForm({ editing }: { editing?: Bill }) {
         : await apiPost<{ bill: Bill }>('bills/custom', { ref: ref.current.ref, ...body });
       const s = useSession.getState();
       if (!editing) s.setSettings({ next_bill_no: Math.max(Number(s.settings.next_bill_no) || 0, Number(d.bill.bill_no) + 1) });
-      queryClient.invalidateQueries({ queryKey: ['gst'] });
+      queryClient.invalidateQueries({ queryKey: ['gstins'] });
       queryClient.invalidateQueries({ queryKey: ['bills'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['reports'] });

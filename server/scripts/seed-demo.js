@@ -15,6 +15,7 @@ import { parseArgs } from 'node:util';
 import { cfg, q, newContext, withContext, closePool, passwordHash, begin, commit, rollback,
   today, addDays, date, now, strtotime, randomHex, money, EMAIL_RE } from '../src/core.js';
 import { categoryId } from '../src/modules/products.js';
+import { syncDues } from '../src/modules/bills.js';
 
 const DEFAULT_PASSWORD = 'sabsn@123';
 const DEFAULT_EMAIL = 'sabsnnursery@gmail.com';   // the nursery owner login
@@ -208,6 +209,9 @@ async function run() {
     await q('INSERT INTO {dues_payments} (customer_id, amount, method, note, paid_at, created_by) VALUES (?, ?, ?, ?, ?, ?)',
       [lb.cid, money(part), 'UPI', 'Part payment', date('Y-m-d H:i:s', paidAt), ownerId]);
   }
+
+  // running Pay later balance of every customer (customers.due_paise)
+  await syncDues(...(await q('SELECT id FROM {customers}')).cols);
 
   /* summary */
   const td = today();

@@ -1,7 +1,3 @@
 /* Self-hosted fonts (no third-party requests: the CSP only allows 'self'). */
 @font-face{font-family:Inter;font-style:normal;font-weight:400 800;font-display:swap;src:url(../assets/fonts/Inter-latin.woff2) format('woff2')}   /* one variable font file for every weight (prints) */
-@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-weight:400;font-display:swap;src:url(../assets/fonts/PlusJakartaSans-400-latin.woff2) format('woff2')}
-@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-weight:500;font-display:swap;src:url(../assets/fonts/PlusJakartaSans-500-latin.woff2) format('woff2')}
-@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-weight:600;font-display:swap;src:url(../assets/fonts/PlusJakartaSans-600-latin.woff2) format('woff2')}
-@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-weight:700;font-display:swap;src:url(../assets/fonts/PlusJakartaSans-700-latin.woff2) format('woff2')}
-@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-weight:800;font-display:swap;src:url(../assets/fonts/PlusJakartaSans-800-latin.woff2) format('woff2')}
+@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-weight:400 800;font-display:swap;src:url(../assets/fonts/PlusJakartaSans-latin.woff2) format('woff2')}   /* one variable font file for every UI weight */

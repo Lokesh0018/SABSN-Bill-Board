@@ -167,6 +167,7 @@ export async function rBillsCustom() {
       await q('INSERT INTO {bill_items} (bill_id, product_id, name, details, hsn, qty, rate, amount, taxable, tax, sort) VALUES (?, NULL, ?, "", "", ?, ?, ?, ?, ?, ?)',
         [bid, pn, qty, money(rate), money(rate * qty), money(g.lines[k][0]), money(g.lines[k][1]), k]);
     }
+    await syncDues(cid);   // the customer's running Pay later balance
     await commit();
   } catch (e) {
     if (e instanceof Reply) throw e;
@@ -260,7 +261,9 @@ export async function rBillsCancel() {
   if (typeof b.password !== 'string' || !(await passwordOk(row, b.password))) { await audit(int(o.id), 'cancel_pass_fail', `#${id}`); await pinGuardFail('cancel bill'); }
   const n = (await q("UPDATE {bills} SET status = 'cancelled', cancel_reason = ?, cancelled_by = ?, cancelled_at = NOW() WHERE id = ? AND status = 'ok'", [reason, int(o.id), id])).affected;
   if (!n) fail('Bill not found or already cancelled.', 409);
-  const no = (await q('SELECT bill_no FROM {bills} WHERE id = ?', [id])).col;
+  const cb = (await q('SELECT bill_no, customer_id FROM {bills} WHERE id = ?', [id])).row;
+  const no = cb.bill_no;
+  await syncDues(cb.customer_id);
   await audit(int(o.id), 'bill_cancel', `No.${str(no)}: ${reason}`);
   out({ bill: await billFull(id) });
 }
@@ -273,7 +276,7 @@ export async function rBillsUpdate() {
   const o = await needOwner();
   const b = body();
   const id = vInt(b.id ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
-  const old = (await q('SELECT id, bill_no, bill_date, status FROM {bills} WHERE id = ?', [id])).row;
+  const old = (await q('SELECT id, bill_no, bill_date, status, customer_id FROM {bills} WHERE id = ?', [id])).row;
   if (!old) fail('Bill not found.', 404);
   if (old.status !== 'ok') fail('A cancelled bill cannot be edited.', 409);
   const was = str(old.bill_date).slice(0, 10);
@@ -298,6 +301,7 @@ export async function rBillsUpdate() {
       await q('INSERT INTO {bill_items} (bill_id, product_id, name, details, hsn, qty, rate, amount, taxable, tax, sort) VALUES (?, NULL, ?, "", "", ?, ?, ?, ?, ?, ?)',
         [id, pn, qty, money(rate), money(rate * qty), money(g.lines[k][0]), money(g.lines[k][1]), k]);
     }
+    await syncDues(old.customer_id, cid);   // old and new customer (the bill may have moved)
     await commit();
   } catch (e) {
     if (e instanceof Reply) throw e;
@@ -318,12 +322,13 @@ export async function rBillsDelete() {
   const id = vInt(b.id ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
   const row = (await q('SELECT id, password_hash FROM {users} WHERE id = ?', [int(o.id)])).row ?? null;
   if (typeof b.password !== 'string' || !(await passwordOk(row, b.password))) { await audit(int(o.id), 'delete_pass_fail', `#${id}`); await pinGuardFail('delete bill'); }
-  const bill = (await q('SELECT bill_no, sl_no, bill_date, customer_name, total FROM {bills} WHERE id = ?', [id])).row;
+  const bill = (await q('SELECT bill_no, sl_no, bill_date, customer_name, total, customer_id FROM {bills} WHERE id = ?', [id])).row;
   if (!bill) fail('Bill not found.', 404);
   await begin();
   try {
     await q('DELETE FROM {bill_items} WHERE bill_id = ?', [id]);
     await q('DELETE FROM {bills} WHERE id = ?', [id]);
+    await syncDues(bill.customer_id);
     await commit();
   } catch (e) { await rollback(); throw e; }
   await audit(int(o.id), 'bill_delete', `No.${str(bill.bill_no)} Sl.${str(bill.sl_no)} ${str(bill.customer_name)} ₹${money(Number(bill.total))} ${str(bill.bill_date).slice(0, 10)}`);
@@ -392,7 +397,30 @@ export async function rCustomersLookup() {
  * paise each customer still owes: Pay later bills (not cancelled) minus money received.
  * ids = null → every customer. Returns a plain object { customerId: paise } (the PHP id-keyed array).
  */
+/**
+ * Pay later owed per customer, in paise, read from customers.due_paise (kept by syncDues on every bill / payment change).
+ * Cost: one indexed read, however many bills the shop has made.
+ */
 export async function duesByCustomer(ids = null) {
+  if (Array.isArray(ids) && ids.length === 0) return {};
+  const inq = ids === null ? '' : ' AND id IN (' + ids.map(int).join(',') + ')';
+  const res = {};
+  for (const r of (await qr(`SELECT id, due_paise FROM {customers} WHERE due_paise <> 0${inq}`)).rows) res[int(r.id)] = Number(r.due_paise);
+  return res;
+}
+
+/** Recompute the running Pay later balance of these customers from their bills and payments (inside the caller's transaction). */
+export async function syncDues(...ids) {
+  const list = [...new Set(ids.filter(x => x !== null && x !== undefined).map(int).filter(x => x > 0))];
+  if (!list.length) return;
+  await q(`UPDATE {customers} c SET c.due_paise = ROUND(100 * (
+             COALESCE((SELECT SUM(b.total - b.advance) FROM {bills} b WHERE b.customer_id = c.id AND b.paid_by = 'Later' AND b.status = 'ok'), 0)
+           - COALESCE((SELECT SUM(p.amount) FROM {dues_payments} p WHERE p.customer_id = c.id), 0)))
+           WHERE c.id IN (${list.map(() => '?').join(',')})`, list);
+}
+
+/** Pay later owed per customer worked out from every bill and payment (exact; used where money is taken). */
+export async function duesFromBills(ids = null) {
   if (Array.isArray(ids) && ids.length === 0) return {};
   const inq = ids === null ? '' : ' AND customer_id IN (' + ids.map(int).join(',') + ')';
   const res = {};
@@ -428,7 +456,7 @@ export async function rDuesCustomer() {
   if (!c) fail('Customer not found.', 404);
   const bills = (await q("SELECT id, bill_no, sl_no, bill_date, total, advance, kind, status, items_count FROM {bills} WHERE customer_id = ? AND paid_by = 'Later' ORDER BY bill_date DESC, bill_no DESC LIMIT 200", [id])).rows;
   const pays = (await q('SELECT amount, method, paid_at, note FROM {dues_payments} WHERE customer_id = ? ORDER BY paid_at DESC, id DESC LIMIT 200', [id])).rows;
-  out({ customer: { id: int(c.id), name: c.name, phone: str(c.phone), due: ((await duesByCustomer([id]))[id] ?? 0) / 100 },
+  out({ customer: { id: int(c.id), name: c.name, phone: str(c.phone), due: ((await duesFromBills([id]))[id] ?? 0) / 100 },
     bills: bills.map(x => ({ id: int(x.id), bill_no: int(x.bill_no), sl_no: str(x.sl_no), date: x.bill_date, total: Number(x.total), advance: Number(x.advance), kind: str(x.kind), status: x.status, pieces: int(x.items_count) })),
     payments: pays.map(p => ({ amount: Number(p.amount), method: p.method, at: str(p.paid_at), note: str(p.note) })) });
 }
@@ -445,9 +473,10 @@ export async function rDuesPay() {
   await begin();
   const c = (await q('SELECT id, name FROM {customers} WHERE id = ? FOR UPDATE', [id])).row;
   if (!c) { await rollback(); fail('Customer not found.', 404); }
-  const due = (await duesByCustomer([id]))[id] ?? 0;
+  const due = (await duesFromBills([id]))[id] ?? 0;   // exact, from the bills (the customer row is locked)
   if (amt > due) { await rollback(); fail('This is more than the customer owes (₹' + numberFormat(due / 100, 2) + ').', 409); }
   await q('INSERT INTO {dues_payments} (customer_id, amount, method, note, paid_at, created_by) VALUES (?, ?, ?, ?, NOW(), ?)', [id, money(amt), method, note, int(o.id)]);
+  await syncDues(id);
   await commit();
   await audit(int(o.id), 'due_received', c.name + ' ₹' + money(amt) + ` ${method}`);
   out({ ok: true, due: (due - amt) / 100 });
