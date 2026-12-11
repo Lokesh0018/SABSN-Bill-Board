@@ -245,6 +245,8 @@ export async function rBillsGet() {
   const id = vInt(qs('id') ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
   const b = await billFull(id);
   if (!b) fail('Bill not found.', 404);
+  // staff see the last 7 days only (same rule as the bills list): no opening older bills by id
+  if (((await me())?.role ?? '') !== 'owner' && b.date < date('Y-m-d', strtotime('-6 days'))) fail('Bill not found.', 404);
   out({ bill: b });
 }
 

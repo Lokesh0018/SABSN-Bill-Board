@@ -1,24 +1,26 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 import { AppLayout } from './layout/AppLayout';
 import { OwnerOnly } from './guards';
-import { Home } from '@/features/dashboard/DashboardPage';
-import { NewBillPage } from '@/features/billing/NewBillPage';
-import { BillsPage } from '@/features/bills/BillsPage';
 import { PageLoader } from '@/components/ui';
 
-/**
- * Dashboard, New Bill and Bills are in the main bundle (the everyday screens).
- * Owner sections load on first visit.
- */
+/** Every page is its own file, loaded on first visit; the everyday screens are fetched ahead while the app is idle. */
+const dashboard = () => import('@/features/dashboard/DashboardPage');
+const newBill = () => import('@/features/billing/NewBillPage');
+const bills = () => import('@/features/bills/BillsPage');
+export function preloadEverydayPages() {
+  const go = () => { dashboard(); newBill(); bills(); };
+  if ('requestIdleCallback' in window) window.requestIdleCallback(go, { timeout: 3000 }); else setTimeout(go, 1500);
+}
+
 export const router = createBrowserRouter([
   {
     path: '/',
     element: <AppLayout />,
     HydrateFallback: PageLoader,
     children: [
-      { index: true, element: <Home /> },
-      { path: 'bill', element: <NewBillPage /> },
-      { path: 'bills', element: <BillsPage /> },
+      { index: true, lazy: async () => ({ Component: (await dashboard()).Home }) },
+      { path: 'bill', lazy: async () => ({ Component: (await newBill()).NewBillPage }) },
+      { path: 'bills', lazy: async () => ({ Component: (await bills()).BillsPage }) },
       { path: 'more', lazy: async () => ({ Component: (await import('@/features/more/MorePage')).MorePage }) },
       {
         element: <OwnerOnly />,

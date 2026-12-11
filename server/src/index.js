@@ -118,26 +118,37 @@ function serveStatic(req, res, p) {
 }
 
 /* ---------------- request body ---------------- */
-function readBody(req, c) {
+/** Routes that take file uploads (multipart); every other route takes JSON only. */
+const UPLOAD_ROUTES = new Set(['POST products/photo', 'POST products/photos', 'POST products/import']);
+const MAX_UPLOAD = 64 * 1024 * 1024;
+const FIELD_RE = /^[A-Za-z0-9_]{1,40}(\[\])?$/;   // plain field names only (no __proto__ / constructor tricks)
+const tooLarge = () => new Reply(413, JSON.stringify({ error: 'Request too large' }), { 'Content-Type': 'application/json; charset=utf-8' });
+
+function readBody(req, c, routeKey) {
   const type = String(req.headers['content-type'] || '');
   if (req.method !== 'POST') return Promise.resolve();
   if (type.startsWith('multipart/form-data')) {
+    if (!UPLOAD_ROUTES.has(routeKey)) return Promise.reject(new Reply(415, JSON.stringify({ error: 'Unsupported request' }), { 'Content-Type': 'application/json; charset=utf-8' }));
+    if (!c.session?.uid) return Promise.reject(new Reply(401, JSON.stringify({ error: 'Please log in again.' }), { 'Content-Type': 'application/json; charset=utf-8' }));
+    if (Number(req.headers['content-length'] || 0) > MAX_UPLOAD) return Promise.reject(tooLarge());
     return new Promise((resolve, reject) => {
       let bb;
       try { bb = Busboy({ headers: req.headers, limits: { fileSize: 8 * 1024 * 1024, files: 61, fields: 50, fieldSize: 100_000 }   /* 61: one more than allowed, so "up to 60 photos" can be told */ }); }
       catch { return reject(new Reply(400, JSON.stringify({ error: 'Bad request' }), { 'Content-Type': 'application/json; charset=utf-8' })); }
-      let total = 0;
+      let total = 0, over = false;
+      const stop = () => { if (over) return; over = true; req.unpipe(bb); req.resume(); reject(tooLarge()); };   // stop buffering at once
       bb.on('file', (name, stream, info) => {
+        if (!FIELD_RE.test(name)) { stream.resume(); return; }
         const chunks = []; let size = 0, truncated = false;
-        stream.on('data', d => { size += d.length; total += d.length; chunks.push(d); });
+        stream.on('data', d => { size += d.length; total += d.length; if (total > MAX_UPLOAD) return stop(); chunks.push(d); });
         stream.on('limit', () => { truncated = true; });
         stream.on('end', () => {
           const field = name.replace(/\[\]$/, '');
           (c.files[field] ||= []).push({ name: info.filename, type: info.mimeType, data: Buffer.concat(chunks), size, error: truncated ? 'too_big' : null });
         });
       });
-      bb.on('field', (name, val) => { c.form[name.replace(/\[\]$/, '')] = val; });
-      bb.on('close', () => (total > 64 * 1024 * 1024 ? reject(new Reply(413, JSON.stringify({ error: 'Request too large' }), { 'Content-Type': 'application/json; charset=utf-8' })) : resolve()));
+      bb.on('field', (name, val) => { if (FIELD_RE.test(name)) c.form[name.replace(/\[\]$/, '')] = val; });
+      bb.on('close', () => (over ? undefined : resolve()));
       bb.on('error', reject);
       req.pipe(bb);
     });
@@ -177,12 +188,14 @@ async function handleApi(req, res, url, routeKey) {
   await withContext(c, async () => {
     let reply;
     try {
-      await readBody(req, c);
       if (cfg().https_only && !isHttps()) fail('Please open the app with https://', 403);
       if (!ROUTES[routeKey]) fail('Not found', 404);
-      parseJson(c);
+      // session + CSRF come from cookies and headers only: check them BEFORE reading any body, so nobody can make
+      // the server buffer a large upload without a valid session token
       await startSession();
       csrfCheck();
+      await readBody(req, c, routeKey);
+      parseJson(c);
       await ROUTES[routeKey]();
       reply = new Reply(200, JSON.stringify({ ok: true }), { 'Content-Type': 'application/json; charset=utf-8' });
     } catch (e) {
@@ -214,7 +227,11 @@ const server = http.createServer(async (req, res) => {
     const host = String(req.headers.host || '');
     const https = !!req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
     if (cfg().https_only && !https && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) && !p.startsWith('/api/')) {   // always use https (except local testing)
-      res.writeHead(301, { Location: `https://${host}${req.url}` }); return res.end();
+      // Host header attacks: redirect only to the configured address (public_host), else to a well-formed host name;
+      // never cached, so a forged Host cannot poison a shared cache
+      const target = String(cfg().public_host || '').trim() || host;
+      if (!/^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/.test(target)) return plain(res, 400, 'Bad request');
+      res.writeHead(301, { Location: `https://${target}${req.url}`, 'Cache-Control': 'no-store' }); return res.end();
     }
     if (p === '/api' || p === '/api/' || p === '/api/index.php') return await handleApi(req, res, url, `${req.method} ${url.searchParams.get('r') || ''}`);
     if (p.startsWith('/api/')) return await handleApi(req, res, url, `${req.method} ${p.slice(5).replace(/\/+$/, '')}`);

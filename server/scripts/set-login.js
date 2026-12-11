@@ -23,7 +23,7 @@ try {
     }
     if (opt.password) {
       const p = String(opt.password);
-      if ([...p].length < 6 || [...p].length > 64) throw new Error('The password needs 6 to 64 letters or numbers');
+      if ([...p].length < 8 || [...p].length > 64 || !/[A-Za-z]/.test(p) || !/\d/.test(p)) throw new Error('The password needs 8 to 64 characters, with letters and numbers');
       await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [passwordHash(p), owner.id]);   // every device logs in again
       await q("INSERT INTO {audit_log} (user_id, action, detail, ip, at) VALUES (?, 'password_change', 'set from the command line', 'cli', NOW())", [owner.id]);
       console.log('✓ new password set (every device logs in again)');

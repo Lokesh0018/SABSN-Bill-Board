@@ -96,7 +96,7 @@ export function ctx() {
 }
 export function newContext(extra = {}) {
   return { method: 'GET', query: {}, reqHeaders: {}, ip: '127.0.0.1', cookies: {}, setCookies: [], headers: {},
-    json: {}, form: {}, files: {}, raw: Buffer.alloc(0), session: null, sid: null, sidNew: false, sessionStart: '',
+    json: {}, form: Object.create(null), files: Object.create(null), raw: Buffer.alloc(0), session: null, sid: null, sidNew: false, sessionStart: '',
     conn: null, inTx: false, cache: new Map(), after: [], ...extra };
 }
 /** Runs fn inside a context with its own database connection (used by index.js, cron, migrations, scripts). */

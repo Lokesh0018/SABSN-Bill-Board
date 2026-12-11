@@ -34,7 +34,8 @@ export function deviceName() {
 
 function vPassword(v, field = 'Password') {
   if (typeof v !== 'string') fail(`${field}: please type a password`);
-  if ([...v].length < 6) fail(`${field} must have at least 6 letters or numbers.`);
+  // new passwords: 8+ characters with a letter and a number (older, shorter passwords still log in)
+  if ([...v].length < 8 || !/\p{L}/u.test(v) || !/\d/.test(v)) fail(`${field} needs at least 8 characters, with letters and numbers.`);
   if ([...v].length > 64) fail(`${field} is too long (max 64).`);
   return v;
 }

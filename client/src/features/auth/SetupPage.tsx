@@ -46,7 +46,7 @@ export function SetupPage() {
     if (shop_name.length < 2) return setErr('Type the shop name.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setErr('Type the email address you will log in with.');
     if (phone.length !== 10) return setErr('Type your 10-digit mobile number.');
-    if (f.password.length < 6) return setErr('The password needs at least 6 letters or numbers.');
+    if (f.password.length < 8 || !/\p{L}/u.test(f.password) || !/\d/.test(f.password)) return setErr('The password needs at least 8 characters, with letters and numbers.');
     if (f.password !== f.password2) return setErr('The two passwords are different.');
     if (f.address.trim().length < 5) return setErr('Please type the shop address.');
     setBusy(true); setErr('');

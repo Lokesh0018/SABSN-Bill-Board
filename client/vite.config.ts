@@ -19,6 +19,19 @@ export default defineConfig(({ mode }) => {
         '/uploads': { target, changeOrigin: false },
       },
     },
-    build: { outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 900 },
+    build: {
+      outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 900,
+      rollupOptions: {
+        output: {
+          // libraries change rarely: their own files stay cached in the browser across app updates
+          manualChunks(id: string) {
+            if (/node_modules[\/](react|react-dom|scheduler|react-router)[\/]/.test(id)) return 'react';
+            if (/node_modules[\/](@tanstack|zustand|sonner)[\/]/.test(id)) return 'data';
+            if (/node_modules[\/]lucide-react[\/]/.test(id)) return 'icons';
+            return undefined;
+          },
+        },
+      },
+    },
   };
 });

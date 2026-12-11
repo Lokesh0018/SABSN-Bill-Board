@@ -32,7 +32,7 @@ if (opt.help) {
 }
 const PASSWORD = opt.password ?? DEFAULT_PASSWORD;
 const EMAIL = String(opt.email ?? DEFAULT_EMAIL).trim().toLowerCase();
-if (PASSWORD.length < 6) { console.error('--password: at least 6 letters'); process.exit(1); }
+if (PASSWORD.length < 8 || !/[A-Za-z]/.test(PASSWORD) || !/\d/.test(PASSWORD)) { console.error('--password: at least 8 characters, with letters and numbers'); process.exit(1); }
 if (EMAIL.length > 120 || !EMAIL_RE.test(EMAIL)) { console.error(`Not a valid email: ${EMAIL}`); process.exit(1); }
 
 const SETTINGS = {

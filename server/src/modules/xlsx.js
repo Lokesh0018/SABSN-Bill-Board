@@ -37,7 +37,12 @@ export function sendXlsx(filename, sheets) {
         if (v instanceof XFloat) { txt = String(v.v); cells += '<c r="' + ref + '" s="2"><v>' + txt + '</v></c>'; }
         else if (typeof v === 'number') { txt = String(v); cells += '<c r="' + ref + '"><v>' + txt + '</v></c>'; }
         else { txt = v === null || v === undefined ? '' : String(v); cells += '<c r="' + ref + '" t="inlineStr"' + (bold ? ' s="1"' : '') + '><is><t xml:space="preserve">' + x(txt) + '</t></is></c>'; }
-        w[ci] = Math.max(w[ci] ?? 8, Math.min(60, mbLen(txt) + 2));
+        // width from what Excel SHOWS: numbers get thousands separators (Indian grouping adds the most) and 2 decimals,
+        // so size them on that text, plus room for bold totals; a too-narrow number column shows ######
+        const shown = v instanceof XFloat ? Number(v.v).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+          : typeof v === 'number' ? Number(v).toLocaleString('en-IN') : txt;
+        const pad = typeof v === 'number' || v instanceof XFloat ? 4 : 2;
+        w[ci] = Math.max(w[ci] ?? 8, Math.min(60, mbLen(shown) + pad));
       });
       rows += '<row r="' + (ri + 1) + '">' + cells + '</row>';
     });
