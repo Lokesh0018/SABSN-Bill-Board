@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { toast } from '@/lib/notify';
 import { Outlet, ScrollRestoration, useLocation } from 'react-router';
 import { cn } from '@/lib/cn';
+import { PlanBanner } from '@/features/subscription/SubscriptionSection';
 import { WifiOff } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
@@ -36,6 +37,7 @@ export function AppLayout() {
         )}
         <main id="main" className={cn('relative min-h-0 flex-1 overflow-y-auto pb-[calc(64px+env(safe-area-inset-bottom))] md:rounded-[28px] md:bg-panel md:pb-0',
           'no-scrollbar', pathname === '/bill' && 'lg:overflow-hidden')}>   {/* every page scrolls without a visible bar; New Bill fits the screen on desktop */}
+          <PlanBanner />
           <Outlet />
         </main>
         <BottomNav />

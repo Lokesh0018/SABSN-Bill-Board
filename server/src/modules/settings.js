@@ -138,7 +138,7 @@ export async function rReports() {
 export async function rBackup() {
   const o = await needOwner();
   await audit(Number(o.id), 'backup');
-  const tables = ['settings', 'users', 'categories', 'products', 'customers', 'bills', 'bill_items', 'dues_payments', 'gst_numbers'];
+  const tables = ['settings', 'users', 'categories', 'products', 'customers', 'bills', 'bill_items', 'dues_payments', 'gst_numbers', 'plan_payments'];
   const parts = [`-- SABSN Billing backup ${date('c')}\n-- Restore: mysql <database> < this file (or phpMyAdmin → Import), then: npm run set-login\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n`];
   for (const t of tables) {
     parts.push(`\nDELETE FROM \`${t}\`;\n`);

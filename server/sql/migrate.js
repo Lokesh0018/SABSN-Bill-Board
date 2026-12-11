@@ -248,6 +248,14 @@ async function duesColumn() {
   }
 }
 
+/** Subscription: settings.plan + settings.plan_until (the plan_payments table comes from schema.sql). */
+async function subscriptionColumns() {
+  if (await hasCol('settings', 'plan_until')) return;
+  if (DRY) return console.log('would add settings.plan, settings.plan_until (subscription)');
+  await q("ALTER TABLE `settings` ADD COLUMN `plan` ENUM('monthly','quarterly','yearly') NULL AFTER `bill_gst_mode`, ADD COLUMN `plan_until` DATE NULL AFTER `plan`");
+  console.log('added settings.plan, settings.plan_until (subscription)');
+}
+
 try {
   await withContext(newContext(), async () => {
     console.log(`Database: ${cfg().db_name}`);
@@ -260,6 +268,7 @@ try {
     await normalizeCategories();
     await dropOldGst();
     await duesColumn();
+    await subscriptionColumns();
     const owner = (await q("SELECT email FROM users WHERE role = 'owner' AND active = 1 LIMIT 1")).row;
     console.log(owner ? `owner login: ${owner.email || '(no email yet: npm run set-login -- --email=...)'}` : 'no owner login yet: open the app to set it up (or npm run seed:demo)');
   });

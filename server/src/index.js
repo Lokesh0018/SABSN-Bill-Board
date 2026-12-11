@@ -20,6 +20,7 @@ import * as settings from './modules/settings.js';
 import * as products from './modules/products.js';
 import * as bills from './modules/bills.js';
 import * as gstnumbers from './modules/gstnumbers.js';
+import * as subscription from './modules/subscription.js';
 
 /* ---------------- API routes ---------------- */
 const ROUTES = {
@@ -56,6 +57,8 @@ const ROUTES = {
   'GET bills/export': bills.rBillsExport,
   'GET reports': settings.rReports,
   'GET backup': settings.rBackup,
+  'GET subscription': subscription.rSubscription,
+  'POST subscription/paid': subscription.rSubscriptionPaid,
   'GET gstins': gstnumbers.rGstinsList,
   'POST gstins/save': gstnumbers.rGstinsSave,
   'POST gstins/delete': gstnumbers.rGstinsDelete,

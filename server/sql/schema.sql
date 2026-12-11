@@ -18,6 +18,8 @@ CREATE TABLE IF NOT EXISTS settings (
   next_bill_no  INT UNSIGNED NOT NULL DEFAULT 1,
   gst_scheme    ENUM('none','composition','regular') NOT NULL DEFAULT 'none',   -- none = no GSTIN (plain BILL)
   bill_gst_mode ENUM('add','incl') NOT NULL DEFAULT 'add',   -- GST added on top of the price, or inside it (the % comes from each GST number)
+  plan          ENUM('monthly','quarterly','yearly') NULL,   -- app subscription (Settings → Subscription)
+  plan_until    DATE         NULL,                        -- last day the plan covers
   updated_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT chk_settings_one CHECK (id = 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -223,6 +225,22 @@ CREATE TABLE IF NOT EXISTS gst_numbers (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Who did what (logins, bills cancelled, settings changed …).
+-- Subscription payments sent from Settings (UPI reference); the provider confirms them (npm run subscription)
+CREATE TABLE IF NOT EXISTS plan_payments (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  plan        ENUM('monthly','quarterly','yearly') NOT NULL,
+  amount      DECIMAL(10,2) NOT NULL,
+  utr         VARCHAR(30)  NOT NULL,                -- UPI reference typed by the shop
+  status      ENUM('pending','confirmed','rejected') NOT NULL DEFAULT 'pending',
+  period_to   DATE         NULL,                    -- the new end date, set on confirm
+  note        VARCHAR(160) NOT NULL DEFAULT '',
+  created_by  INT UNSIGNED NULL,
+  created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  decided_at  DATETIME     NULL,
+  UNIQUE KEY uq_utr (utr),
+  KEY idx_status (status, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS audit_log (
   id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id     INT UNSIGNED NULL,

@@ -1,5 +1,5 @@
 {
-  "_readme": "SABSN Billing server config. Save as shm-config.json in the folder ABOVE the app (or in the app folder; it is gitignored) and fill in every PUT-\u2026 value. Instead of this file you can set environment variables with the same names in upper case and SHM_ in front: SHM_DB_HOST, SHM_DB_NAME, SHM_DB_USER, SHM_DB_PASS \u2026 A value that still says PUT- counts as empty. On this computer `npm run setup` writes it for you (https_only false). public_host: the site address without https:// (e.g. billing.example.com); http:// requests are sent there.",
+  "_readme": "SABSN Billing server config. Save as shm-config.json in the folder ABOVE the app (or in the app folder; it is gitignored) and fill in every PUT-\u2026 value. Instead of this file you can set environment variables with the same names in upper case and SHM_ in front: SHM_DB_HOST, SHM_DB_NAME, SHM_DB_USER, SHM_DB_PASS \u2026 A value that still says PUT- counts as empty. On this computer `npm run setup` writes it for you (https_only false). public_host: the site address without https:// (e.g. billing.example.com); http:// requests are sent there. subscription_upi / subscription_payee: the UPI ID and name the shop pays the subscription to (Settings \u2192 Subscription); confirm payments with npm run subscription.",
   "db_host": "localhost",
   "db_port": 3306,
   "db_name": "sabsn_billing",
@@ -9,5 +9,7 @@
   "public_host": "",
   "trust_proxy_header": "",
   "log_dir": "shm-logs",
-  "data_dir": "shm-data"
+  "data_dir": "shm-data",
+  "subscription_upi": "PUT-YOUR-UPI-ID",
+  "subscription_payee": "SABSN Billing"
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { DatabaseBackup, Download, FileText, KeyRound, Loader2, Mail, Printer, Save, ShieldCheck, Smartphone, Store } from 'lucide-react';
+import { Crown, DatabaseBackup, Download, FileText, KeyRound, Loader2, Mail, Printer, Save, ShieldCheck, Smartphone, Store } from 'lucide-react';
+import { useLocation } from 'react-router';
 import { apiGet, apiPost, download } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
 import { Page } from '@/app/layout/AppLayout';
@@ -17,6 +18,7 @@ import { ChangeEmailDialog, ChangePasswordDialog, ChangePhoneDialog } from './co
 import { SettingsSection } from './components/SettingsSection';
 import { ShopMark } from '@/features/print/ShopMark';
 import { makeTestBill } from './testBill';
+import { SubscriptionBody } from '@/features/subscription/SubscriptionSection';
 
 const TEXT_FIELDS = ['shop_name', 'tagline', 'bill_header', 'address', 'phone1', 'phone2', 'gstin', 'terms', 'jurisdiction', 'next_bill_no'] as const;
 type TextField = typeof TEXT_FIELDS[number];
@@ -57,6 +59,9 @@ function SettingsForm() {
   const active = useActiveSection(SECTIONS.map(x => x.id));
   const go = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' });
   const terms = f.terms.split('\n').filter(t => t.trim()).length;
+  // opened from the plan reminder (/settings#plan): go straight to that section
+  const { hash } = useLocation();
+  useEffect(() => { if (hash) setTimeout(() => go(hash.slice(1)), 50); }, [hash]);
 
   const I = 'input h-11 rounded-xl';
   return (
@@ -117,6 +122,10 @@ function SettingsForm() {
 
         {/* right: the sections */}
         <div className="flex min-w-0 flex-col gap-5">
+          <SettingsSection id="plan" icon={<Crown />} tone="ok" title="Subscription" subtitle="Your SABSN Billing plan. Pay by UPI; the plan is extended once the payment is confirmed.">
+            <SubscriptionBody />
+          </SettingsSection>
+
           <SettingsSection id="shop" icon={<Store />} title="Shop details" subtitle="Printed at the top of every bill, receipt and PDF.">
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Shop name" className="sm:col-span-2"><input className={I} maxLength={120} value={f.shop_name} onChange={set('shop_name')} /></Field>
@@ -177,6 +186,7 @@ function SettingsForm() {
 }
 
 const SECTIONS = [
+  { id: 'plan', label: 'Subscription', icon: Crown, fields: [] },
   { id: 'shop', label: 'Shop details', icon: Store, fields: ['shop_name', 'tagline', 'bill_header', 'address', 'phone1', 'phone2'] },
   { id: 'bill', label: 'Bill details', icon: FileText, fields: ['terms', 'jurisdiction'] },
   { id: 'login', label: 'Login', icon: KeyRound, fields: [] },
