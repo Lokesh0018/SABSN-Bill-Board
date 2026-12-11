@@ -5,7 +5,7 @@ import {
   RefreshCw, Sprout, Tags, Trophy, UsersRound, Wallet, XCircle,
 } from 'lucide-react';
 import { apiGet, download } from '@/api/client';
-import { Avatar, Card, DateRange, Empty, ErrorState, IconBadge, type KpiTone } from '@/components/ui';
+import { Avatar, Card, DateRange, Empty, ErrorState, IconBadge, Kpi, type KpiTone, PageHeader } from '@/components/ui';
 import { WEEKDAYS, daysAgo, dmy, hourName, plural, prettyPhone, rs, today } from '@/lib/format';
 import { toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
@@ -54,26 +54,22 @@ export function ReportsPage() {
   const sub = d ? (d.from === d.to ? dmy(d.from) : f === 'all' ? `All time · since ${dmy(d.from)}` : `${dmy(d.from)} to ${dmy(d.to)}`) : 'How the nursery is selling';
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 px-4 py-5 md:px-7 md:py-7">
-      {/* header (dashboard style) */}
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[30px] font-bold leading-tight tracking-tight text-ink md:text-[38px]">Reports</h1>
-          <p className="mt-1 text-[14px] text-ink-3">{sub}</p>
-        </div>
-        <div className="flex items-center gap-2.5">
-          <button type="button" onClick={() => q.refetch()} aria-label="Refresh" title="Refresh"
-            className="grid size-12 cursor-pointer place-items-center rounded-full border border-line bg-white text-ink-2 transition-colors duration-150 hover:text-ink">
-            <RefreshCw className={cn('size-[18px]', q.isFetching && 'animate-spin motion-reduce:animate-none')} aria-hidden />
-          </button>
-          <button type="button" onClick={() => { download('bills/export', params); toast('Excel file downloading…'); }}
-            className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] px-6 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_rgba(11,63,43,.25)] transition-[filter] duration-150 hover:brightness-110">
-            <Download className="size-4" aria-hidden /> Download Excel
-          </button>
-        </div>
-      </div>
+      <PageHeader title="Reports" subtitle={sub}
+        actions={<>
+          <div className="flex items-center gap-2.5">
+            <button type="button" onClick={() => q.refetch()} aria-label="Refresh" title="Refresh"
+              className="grid size-12 cursor-pointer place-items-center rounded-full border border-line bg-white text-ink-2 transition-colors duration-150 hover:text-ink">
+              <RefreshCw className={cn('size-[18px]', q.isFetching && 'animate-spin motion-reduce:animate-none')} aria-hidden />
+            </button>
+            <button type="button" onClick={() => { download('bills/export', params); toast('Excel file downloading…'); }}
+              className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-cta px-6 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_rgba(11,63,43,.25)] transition-[filter] duration-150 hover:brightness-110">
+              <Download className="size-4" aria-hidden /> Download Excel
+            </button>
+          </div>
+        </>} />
 
       {/* period: pill switch in one fixed-height row, so "Pick dates" never resizes it */}
-      <div className="flex flex-col gap-3 rounded-[24px] bg-white p-2 shadow-[0_1px_2px_rgba(16,40,28,.04)] md:h-16 md:flex-row md:items-center md:rounded-full md:pr-3">
+      <div className="card flex flex-col gap-3 p-2 md:h-16 md:flex-row md:items-center md:rounded-full md:pr-3">
         <div role="radiogroup" aria-label="Period" className="no-scrollbar flex min-w-0 gap-1 overflow-x-auto md:flex-1">
           {FILTERS.map(o => {
             const on = f === o.value;
@@ -139,16 +135,16 @@ function ReportBody({ d }: { d: Report }) {
     <>
       {/* headline numbers */}
       <div className="grid grid-cols-2 gap-3 md:gap-5 lg:grid-cols-4">
-        <Tile hero icon={<IndianRupee />} label="Total sales" value={rs(s.total)} sub={<Delta onDark now={s.total} before={p?.total} prev={p} />} />
-        <Tile icon={<Receipt />} label="Bills" value={String(s.bills)}
+        <Kpi strong icon={<IndianRupee />} label="Total sales" value={rs(s.total)} sub={<Delta onDark now={s.total} before={p?.total} prev={p} />} />
+        <Kpi icon={<Receipt />} label="Bills" value={String(s.bills)}
           sub={p ? <Delta now={s.bills} before={p.bills} prev={p} /> : s.pcs ? `${s.pcs} pieces sold` : undefined} />
-        <Tile icon={<ReceiptText />} label="Average bill" value={rs(avg)} sub={<Delta now={avg} before={pavg} prev={p} />} />
-        <Tile icon={<UsersRound />} label="Customers" value={String(d.customers.unique)}
+        <Kpi icon={<ReceiptText />} label="Average bill" value={rs(avg)} sub={<Delta now={avg} before={pavg} prev={p} />} />
+        <Kpi icon={<UsersRound />} label="Customers" value={String(d.customers.unique)}
           sub={`${d.customers.new} new · ${d.customers.returning} returning${d.customers.walkin ? ` · ${d.customers.walkin} walk-in` : ''}`} />
       </div>
 
       {!s.bills ? (
-        <Card className="rounded-[24px] border-0 shadow-[0_1px_2px_rgba(16,40,28,.04)]">
+        <Card>
           <Empty icon={<BarChart3 className="size-6" />} title="No sales in this period">
             {d.cancelled.n ? `${plural(d.cancelled.n, 'bill')} cancelled (${rs(d.cancelled.t)}), nothing else. ` : ''}
             Pick a longer period such as "This month" or "All" to see charts and top sellers.
@@ -157,7 +153,7 @@ function ReportBody({ d }: { d: Report }) {
       ) : (
         <>
           {/* quick facts */}
-          <section aria-label="Quick facts" className="grid grid-cols-2 gap-px overflow-hidden rounded-[24px] bg-line-soft shadow-[0_1px_2px_rgba(16,40,28,.04)] sm:grid-cols-3 lg:grid-cols-5">
+          <section aria-label="Quick facts" className="grid grid-cols-2 gap-px overflow-hidden rounded-[24px] bg-line-soft shadow-card sm:grid-cols-3 lg:grid-cols-5">
             <Fact icon={<CalendarCheck />} tone="brand" label="Best day"
               value={d.best_day ? `${WEEKDAYS[new Date(d.best_day.d + 'T00:00').getDay()]} ${dmy(d.best_day.d)}` : '—'} sub={d.best_day ? rs(d.best_day.t) : 'No sales yet'} />
             <Fact icon={<Clock4 />} tone="info" label="Busiest time"
@@ -297,7 +293,7 @@ function Panel({ icon, tone = 'brand', title, subtitle, actions, flush, classNam
   icon: ReactNode; tone?: KpiTone; title: ReactNode; subtitle: ReactNode; actions?: ReactNode; flush?: boolean; className?: string; children: ReactNode;
 }) {
   return (
-    <section className={cn('flex min-w-0 flex-col overflow-hidden rounded-[24px] bg-white shadow-[0_1px_2px_rgba(16,40,28,.04)]', className)}>
+    <section className={cn('card flex min-w-0 flex-col overflow-hidden', className)}>
       <header className="flex items-start gap-3.5 px-5 pb-4 pt-5 md:px-6 md:pt-6">
         <IconBadge icon={icon} tone={tone} className="size-11 rounded-full [&>svg]:size-5" />
         <div className="min-w-0 flex-1">
@@ -311,20 +307,6 @@ function Panel({ icon, tone = 'brand', title, subtitle, actions, flush, classNam
   );
 }
 
-/** Headline number tile (dashboard KPI look); `hero` = dark green */
-function Tile({ icon, label, value, sub, hero }: { icon: ReactNode; label: string; value: string; sub?: ReactNode; hero?: boolean }) {
-  return (
-    <div className={cn('flex min-w-0 flex-col rounded-[24px] p-4 md:p-6',
-      hero ? 'bg-[radial-gradient(120%_90%_at_100%_0%,#1F7A4D_0%,#0B3F2B_60%,#06281B_100%)] text-white shadow-[0_14px_30px_rgba(11,63,43,.25)]' : 'bg-white shadow-[0_1px_2px_rgba(16,40,28,.04)]')}>
-      <div className="flex items-center gap-2">
-        <span className={cn('flex-1 text-[13px] font-semibold md:text-[14px]', hero ? 'text-white/85' : 'text-ink')}>{label}</span>
-        <span aria-hidden className={cn('grid size-9 place-items-center rounded-full [&>svg]:size-4', hero ? 'bg-white/15 text-white' : 'border border-line text-ink-2')}>{icon}</span>
-      </div>
-      <b className={cn('tnum mt-3 truncate text-[24px] font-bold leading-tight tracking-tight md:text-[32px]', hero ? 'text-white' : 'text-ink')}>{value}</b>
-      {sub && <span className={cn('mt-1.5 text-[11.5px] md:text-[12px]', hero ? 'text-white/75' : 'text-ink-3')}>{sub}</span>}
-    </div>
-  );
-}
 
 /** One quick fact in the facts strip */
 function Fact({ icon, tone, label, value, sub, className }: { icon: ReactNode; tone: KpiTone; label: string; value: string; sub: string; className?: string }) {
@@ -346,7 +328,7 @@ function DataTable({ cols, children }: { cols: [string, string, string, string, 
     <div className="border-t border-line-soft">
       <table className="w-full table-fixed text-[13px]">
         <colgroup><col className="w-14 sm:w-16" /><col /><col className="w-14" /><col className="w-28 sm:w-36" /><col className="w-24 sm:w-28" /></colgroup>
-        <thead className="bg-[#F5F7F3] text-[11px] font-semibold uppercase tracking-[.1em] text-ink-3">
+        <thead className="bg-panel text-[11px] font-semibold uppercase tracking-[.1em] text-ink-3">
           <tr>
             <th className="py-2.5 pl-5 pr-2 text-left md:pl-6"><span className="sr-only">Rank</span>{cols[0]}</th>
             <th className="px-2 py-2 text-left">{cols[1]}</th>
@@ -376,7 +358,7 @@ function Share({ value, max, total }: { value: number; max: number; total: numbe
 function Rank({ n }: { n: number }) {
   return (
     <span
-      className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[11.5px] font-bold', n === 1 ? 'bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] text-white shadow-[0_4px_10px_rgba(11,63,43,.3)]' : n <= 3 ? 'bg-brand-700 text-white' : 'bg-soft text-ink-2')}>
+      className={cn('grid size-7 shrink-0 place-items-center rounded-full text-[11.5px] font-bold', n === 1 ? 'bg-cta text-white shadow-[0_4px_10px_rgba(11,63,43,.3)]' : n <= 3 ? 'bg-brand-700 text-white' : 'bg-soft text-ink-2')}>
       {n}
     </span>
   );

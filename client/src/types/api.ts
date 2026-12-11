@@ -23,10 +23,7 @@ export interface Settings {
   terms: string;
   jurisdiction: string;
   next_bill_no: number | string;
-  bill_gst_on: boolean | number;
-  bill_gst_rate: number | string;
   bill_gst_mode: 'add' | 'incl';
-  comp_rate?: number | string;
   [key: string]: unknown;
 }
 
@@ -119,26 +116,10 @@ export interface BillsResponse {
   customer?: { name: string; phone: string; bills: number; since: string; total: number } | null;
 }
 
-export interface CustomerHit {
-  id: number;
-  name: string;
-  phone: string;
-  gstin?: string;
-  due: number;
-}
-
 export interface Badges {
   dues: number;
-  gst: number;
-  phones: number;
 }
 
-export interface Device {
-  id: number;
-  name: string;
-  last_used: string;
-  current: boolean;
-}
 
 export interface DuesResponse {
   total: number;

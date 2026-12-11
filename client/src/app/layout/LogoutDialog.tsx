@@ -22,7 +22,7 @@ function LogoutDialog() {
   return (
     <Modal size="sm" onClose={() => { if (!busy) closeDialog(); }} locked={busy} bodyClassName="!p-0 !space-y-0">
       {/* green header with the person logging out */}
-      <div className="relative overflow-hidden bg-[radial-gradient(120%_90%_at_100%_0%,#1F7A4D_0%,#0B3F2B_60%,#06281B_100%)] px-6 pb-14 pt-6 text-white">
+      <div className="relative overflow-hidden bg-hero px-6 pb-14 pt-6 text-white">
         <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-20" viewBox="0 0 400 160" preserveAspectRatio="none" fill="none" stroke="#8FD3A8" strokeWidth=".8">
           {Array.from({ length: 7 }, (_, i) => <path key={i} d={`M -20 ${90 + i * 10} C 120 ${50 + i * 12}, 240 ${150 - i * 6}, 420 ${60 + i * 12}`} />)}
         </svg>
@@ -49,7 +49,7 @@ function LogoutDialog() {
           </span>
         </div>
 
-        <p className="mt-4 flex items-start gap-2.5 rounded-2xl bg-[#F5F7F3] px-3.5 py-3 text-[12.5px] text-ink-2">
+        <p className="mt-4 flex items-start gap-2.5 rounded-2xl bg-panel px-3.5 py-3 text-[12.5px] text-ink-2">
           <ShieldCheck className="mt-px size-4 shrink-0 text-brand-700" aria-hidden />
           <span>Saved bills, products and customers stay safe. Log in again with your email and password.</span>
         </p>

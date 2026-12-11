@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { BadgeCheck, FileText, Pencil, Percent, Plus, Receipt, Trash2 } from 'lucide-react';
 import { apiPost } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
-import { Button, ErrorState, Field, FormError, Modal, Notice, Spacer } from '@/components/ui';
+import { Button, ErrorState, Field, FormError, Kpi, Modal, Notice, Spacer, PageHeader } from '@/components/ui';
 import { closeDialog, openDialog } from '@/stores/dialogs';
 import { plural } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -33,17 +33,13 @@ export function GstNumbersPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 px-4 py-5 md:px-7 md:py-7">
-      {/* header (dashboard style) */}
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[30px] font-bold leading-tight tracking-tight text-ink md:text-[38px]">GST numbers</h1>
-          <p className="mt-1 max-w-[640px] text-[14px] text-ink-3">Save your GST numbers with their GST %. On New Bill you pick one, or No GST.</p>
-        </div>
-        <button type="button" onClick={add}
-          className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] px-6 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_rgba(11,63,43,.25)] transition-[filter] duration-150 hover:brightness-110">
-          <Plus className="size-4" aria-hidden /> Add GST number
-        </button>
-      </div>
+      <PageHeader title="GST numbers" subtitle="Save your GST numbers with their GST %. On New Bill you pick one, or No GST."
+        actions={<>
+          <button type="button" onClick={add}
+            className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-cta px-6 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_rgba(11,63,43,.25)] transition-[filter] duration-150 hover:brightness-110">
+            <Plus className="size-4" aria-hidden /> Add GST number
+          </button>
+        </>} />
 
       {q.isPending ? (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map(i => <div key={i} className="h-[200px] animate-pulse rounded-[24px] bg-white motion-reduce:animate-none" />)}</div>
@@ -51,9 +47,9 @@ export function GstNumbersPage() {
         <>
           {/* summary */}
           <div className="grid gap-5 sm:grid-cols-3">
-            <Tile hero label="Saved GST numbers" value={String(list.length)} foot={list.length ? 'Offered in the GST box on New Bill' : 'Add one to print it on bills'} />
-            <Tile label="New Bill picks first" value={list[0] ? list[0].gstin : '—'} mono foot={list[0] ? `${list[0].rate > 0 ? `GST ${list[0].rate}%` : 'No GST % added'}${list[0].name ? ` · ${list[0].name}` : ''}` : 'Nothing saved yet'} />
-            <Tile label="Bills with a GST number" value={String(bills)} foot={bills ? 'Each keeps the number printed on it' : 'No bills use one yet'} />
+            <Kpi strong icon={<BadgeCheck />} label="Saved GST numbers" value={String(list.length)} sub={list.length ? 'Offered in the GST box on New Bill' : 'Add one to print it on bills'} />
+            <Kpi icon={<FileText />} label="New Bill picks first" value={list[0] ? list[0].gstin : '—'} mono sub={list[0] ? `${list[0].rate > 0 ? `GST ${list[0].rate}%` : 'No GST % added'}${list[0].name ? ` · ${list[0].name}` : ''}` : 'Nothing saved yet'} />
+            <Kpi icon={<Receipt />} tone="info" label="Bills with a GST number" value={String(bills)} sub={bills ? 'Each keeps the number printed on it' : 'No bills use one yet'} />
           </div>
 
           {/* the numbers */}
@@ -68,7 +64,7 @@ export function GstNumbersPage() {
           </section>
 
           {/* how it works */}
-          <section aria-label="How GST numbers work" className="grid gap-4 rounded-[24px] bg-white p-5 shadow-[0_1px_2px_rgba(16,40,28,.04)] md:grid-cols-3 md:p-6">
+          <section aria-label="How GST numbers work" className="card grid gap-4 p-5 md:grid-cols-3 md:p-6">
             {[
               [BadgeCheck, 'Save a number', 'Add each GSTIN you bill under, with its GST %.'],
               [Percent, 'Pick it on New Bill', 'Its GST % is added after the amount. 0 % only prints the number.'],
@@ -91,22 +87,12 @@ export function GstNumbersPage() {
   );
 }
 
-/** Summary tile (dashboard KPI look); `hero` = dark green */
-function Tile({ label, value, foot, hero, mono }: { label: string; value: string; foot: string; hero?: boolean; mono?: boolean }) {
-  return (
-    <div className={cn('flex min-w-0 flex-col rounded-[24px] p-5 md:p-6', hero ? 'bg-[radial-gradient(120%_90%_at_100%_0%,#1F7A4D_0%,#0B3F2B_60%,#06281B_100%)] text-white shadow-[0_14px_30px_rgba(11,63,43,.25)]' : 'bg-white shadow-[0_1px_2px_rgba(16,40,28,.04)]')}>
-      <span className={cn('text-[14px] font-semibold', hero ? 'text-white/85' : 'text-ink')}>{label}</span>
-      <b className={cn('mt-3 truncate font-bold leading-tight tracking-tight', mono ? 'font-mono text-[22px] tracking-wide' : 'tnum text-[34px]', hero ? 'text-white' : 'text-ink')}>{value}</b>
-      <span className={cn('mt-1.5 truncate text-[12px]', hero ? 'text-white/70' : 'text-ink-3')}>{foot}</span>
-    </div>
-  );
-}
 
 /** One GST number as a card: number, name, state, GST %, bills, edit / delete */
 function GstCard({ g, first }: { g: GstNumber; first: boolean }) {
   const state = stateOf(g.gstin);
   return (
-    <article className="group relative flex min-h-[220px] flex-col rounded-[24px] bg-white p-5 shadow-[0_1px_2px_rgba(16,40,28,.04)] transition-shadow duration-200 hover:shadow-[0_14px_34px_rgba(16,40,28,.10)] md:p-6">
+    <article className="card group relative flex min-h-[220px] flex-col p-5 transition-shadow duration-200 hover:shadow-[0_14px_34px_rgba(16,40,28,.10)] md:p-6">
       <div className="flex items-start gap-3">
         <span className="grid size-11 shrink-0 place-items-center rounded-full bg-brand-700/10 text-brand-700" aria-hidden><BadgeCheck className="size-5" /></span>
         <div className="min-w-0 flex-1">

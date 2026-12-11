@@ -87,7 +87,7 @@
   }
   textarea.input { @apply h-auto min-h-[84px] py-2 leading-relaxed; }
   .label { @apply mb-1 block text-[12px] font-semibold text-ink-2; }
-  .card { @apply rounded-[24px] border border-transparent bg-surface shadow-[0_1px_2px_rgba(16,40,28,.04)]; }
+  .card { @apply rounded-[24px] border border-transparent bg-surface shadow-card; }
   .scroll-thin { scrollbar-width: thin; }
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -105,6 +105,13 @@
   /* keep every tint, strip and badge of the bill (browsers drop backgrounds by default) */
   #print-root .a4, #print-root .a4 *, #print-root .rcpt, #print-root .rcpt * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* theme surfaces used across pages (one definition each) */
+@utility bg-hero { background-image: radial-gradient(120% 90% at 100% 0%, #1F7A4D 0%, #0B3F2B 60%, #06281B 100%); }
+@utility bg-hero-deep { background-image: radial-gradient(120% 90% at 100% 100%, #2E8A5B 0%, #0F4A32 45%, #06281B 100%); }
+@utility bg-cta { background-image: linear-gradient(135deg, #1F7A4D, #0B3F2B); }
+@utility shadow-hero { box-shadow: 0 14px 30px rgba(11, 63, 43, .25); }
+@utility shadow-card { box-shadow: 0 1px 2px rgba(16, 40, 28, .04); }
 
 @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
 /* chart tooltips: fade + rise in (uses `translate`, so it never fights the transform that positions the tip) */

@@ -49,7 +49,7 @@ export function AuthLayout({ children, wide, size }: { children: ReactNode; wide
     <div className={cn('min-h-dvh bg-panel lg:grid lg:gap-3 lg:bg-frame lg:p-3',
       card === 'sm' ? 'lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]' : 'lg:grid-cols-[minmax(0,.75fr)_minmax(0,1.25fr)]')}>
       {/* brand panel (desktop) */}
-      <section className="relative hidden flex-col overflow-hidden rounded-[28px] bg-[radial-gradient(120%_90%_at_100%_100%,#2E8A5B_0%,#0F4A32_45%,#06281B_100%)] p-10 text-white lg:flex xl:p-14">
+      <section className="relative hidden flex-col overflow-hidden rounded-[28px] bg-hero-deep p-10 text-white lg:flex xl:p-14">
         <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-20" viewBox="0 0 600 800" preserveAspectRatio="none" fill="none" stroke="#8FD3A8" strokeWidth="1">
           {Array.from({ length: 12 }, (_, i) => <path key={i} d={`M -40 ${520 + i * 18} C 160 ${420 + i * 20}, 340 ${760 - i * 10}, 640 ${440 + i * 22}`} />)}
         </svg>
@@ -93,7 +93,7 @@ export function AuthHeader({ icon, title, subtitle, plain }: { icon: ReactNode; 
   return (
     <div className="mb-6 text-center">
       {plain ? <div className="mx-auto mb-3 flex justify-center">{icon}</div>
-        : <div className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] text-[24px] text-white shadow-[0_10px_24px_rgba(11,63,43,.25)]">{icon}</div>}
+        : <div className="mx-auto mb-3 grid size-14 place-items-center rounded-2xl bg-cta text-[24px] text-white shadow-[0_10px_24px_rgba(11,63,43,.25)]">{icon}</div>}
       <h1 className="text-[26px] font-bold leading-tight tracking-tight text-ink">{title}</h1>
       {subtitle && <p className="mt-1.5 text-[14px] text-ink-3">{subtitle}</p>}
     </div>

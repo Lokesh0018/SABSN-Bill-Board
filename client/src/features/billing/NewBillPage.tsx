@@ -95,8 +95,7 @@ function BillForm({ editing }: { editing?: Bill }) {
   // same maths as the server: the picked GST number's own GST % is added (0 % = number printed, no GST)
   const picked = gstins.find(x => x.gstin === gstin);
   const rate = gstin ? (picked ? picked.rate : Number(editing?.gst?.rate) || 0) : 0;
-  const g = gstCalc({ ...settings, bill_gst_on: rate > 0, bill_gst_rate: rate },
-    filled.map(r => toNum(r.rate) * r.qty));
+  const g = gstCalc(settings, filled.map(r => toNum(r.rate) * r.qty), rate);
   const total = g.total;
   const pcs = filled.reduce((s, r) => s + r.qty, 0);
   const adv = toNum(f.advance);
@@ -321,7 +320,7 @@ function BillForm({ editing }: { editing?: Bill }) {
         {/* Summary */}
         <aside className="card flex flex-col gap-4 p-4 no-scrollbar md:p-5 lg:min-h-0 lg:overflow-y-auto">
           <SectionTitle icon={<Wallet className="size-4" />} title="Payment" />
-          <div className="relative overflow-hidden rounded-[20px] bg-[radial-gradient(120%_90%_at_100%_0%,#1F7A4D_0%,#0B3F2B_60%,#06281B_100%)] px-5 py-4 text-white shadow-[0_14px_30px_rgba(11,63,43,.22)]">
+          <div className="relative overflow-hidden rounded-[20px] bg-hero px-5 py-4 text-white shadow-[0_14px_30px_rgba(11,63,43,.22)]">
             <span className="text-[12px] font-medium text-white/70">Bill total</span>
             <b className="tnum block text-[28px] leading-tight">{rs(total)}</b>
             <span className="text-[12px] text-white/70">{filled.length ? `${plural(filled.length, 'product')} · ${plural(pcs, 'piece')}` : 'Add products to see the total'}</span>
@@ -345,7 +344,7 @@ function BillForm({ editing }: { editing?: Bill }) {
               ))}
             </div>
           </div>
-          <div className="space-y-2 rounded-2xl bg-[#F5F7F3] p-3.5">
+          <div className="space-y-2 rounded-2xl bg-panel p-3.5">
             <Field label="Advance paid now (optional)"
               hint={partial ? `Paid by ${pay} now · ${rs(total - adv)} goes to Pay later` : undefined}>
               <span className="relative block">

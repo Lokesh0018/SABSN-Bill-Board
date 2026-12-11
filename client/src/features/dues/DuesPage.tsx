@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, CalendarClock, ChevronRight, Clock4, HandCoins, MessageCircle, RefreshCw, Search, SearchX, TrendingUp } from 'lucide-react';
 import { apiGet } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
-import { Avatar, Empty, ErrorState } from '@/components/ui';
+import { Avatar, Empty, ErrorState, PageHeader } from '@/components/ui';
 import { openDialog } from '@/stores/dialogs';
 import { useSettings } from '@/stores/session';
 import { dmy, plural, prettyPhone, rs } from '@/lib/format';
@@ -90,17 +90,13 @@ export function DuesPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 px-4 py-5 md:px-7 md:py-7">
-      {/* header (dashboard style) */}
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[30px] font-bold leading-tight tracking-tight text-ink md:text-[38px]">Pay later</h1>
-          <p className="mt-1 text-[14px] text-ink-3">Who owes you money. Collect a payment or send a WhatsApp reminder from any row.</p>
-        </div>
-        <button type="button" onClick={() => q.refetch()} aria-label="Refresh" title="Refresh"
-          className="grid size-12 cursor-pointer place-items-center rounded-full border border-line bg-white text-ink-2 transition-colors duration-150 hover:text-ink">
-          <RefreshCw className={cn('size-[18px]', q.isFetching && 'animate-spin motion-reduce:animate-none')} aria-hidden />
-        </button>
-      </div>
+      <PageHeader title="Pay later" subtitle="Who owes you money. Collect a payment or send a WhatsApp reminder from any row."
+        actions={<>
+          <button type="button" onClick={() => q.refetch()} aria-label="Refresh" title="Refresh"
+            className="grid size-12 cursor-pointer place-items-center rounded-full border border-line bg-white text-ink-2 transition-colors duration-150 hover:text-ink">
+            <RefreshCw className={cn('size-[18px]', q.isFetching && 'animate-spin motion-reduce:animate-none')} aria-hidden />
+          </button>
+        </>} />
 
       {q.isPending ? (
         <>
@@ -111,7 +107,7 @@ export function DuesPage() {
         <>
           {/* summary */}
           <div className="grid gap-5 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)]">
-            <section aria-label="Total to collect" className="relative overflow-hidden rounded-[24px] bg-[radial-gradient(120%_90%_at_100%_0%,#1F7A4D_0%,#0B3F2B_60%,#06281B_100%)] p-5 text-white shadow-[0_14px_30px_rgba(11,63,43,.25)] md:p-6">
+            <section aria-label="Total to collect" className="relative overflow-hidden rounded-[24px] bg-hero p-5 text-white shadow-hero md:p-6">
               <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-20" viewBox="0 0 400 200" preserveAspectRatio="none" fill="none" stroke="#8FD3A8" strokeWidth=".8">
                 {Array.from({ length: 8 }, (_, i) => <path key={i} d={`M -20 ${120 + i * 10} C 120 ${70 + i * 12}, 240 ${190 - i * 6}, 420 ${80 + i * 12}`} />)}
               </svg>
@@ -149,10 +145,10 @@ export function DuesPage() {
 
           {/* search + filters */}
           {customers.length > 0 && (
-            <div className="flex flex-col gap-3 rounded-[24px] bg-white shadow-[0_1px_2px_rgba(16,40,28,.04)] p-2 lg:flex-row lg:items-center lg:rounded-full lg:pr-2">
+            <div className="card flex flex-col gap-3 p-2 lg:flex-row lg:items-center lg:rounded-full lg:pr-2">
               <label className="relative block lg:w-[300px] lg:shrink-0">
                 <Search className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-ink-3" aria-hidden />
-                <input type="search" className="h-12 w-full rounded-full bg-[#F5F7F3] pl-11 pr-4 text-[14px] text-ink outline-none ring-brand-700/40 placeholder:text-ink-3/80 focus:ring-2"
+                <input type="search" className="h-12 w-full rounded-full bg-panel pl-11 pr-4 text-[14px] text-ink outline-none ring-brand-700/40 placeholder:text-ink-3/80 focus:ring-2"
                   placeholder="Search name or mobile…" maxLength={40} aria-label="Search customers" value={search} onChange={e => setSearch(e.target.value)} />
               </label>
               <Pills label="Waiting" options={AGES} value={age} onChange={setAge} className="min-w-0 flex-1" />
@@ -164,12 +160,12 @@ export function DuesPage() {
           )}
 
           {/* the customers */}
-          <section aria-label="Customers who owe" className="overflow-hidden rounded-[24px] bg-white shadow-[0_1px_2px_rgba(16,40,28,.04)]">
+          <section aria-label="Customers who owe" className="card overflow-hidden">
             {list.length ? (
               <>
                 {/* desktop */}
                 <table className="hidden w-full text-[13px] md:table">
-                  <thead className="bg-[#F5F7F3] text-left text-[11px] font-semibold uppercase tracking-[.1em] text-ink-3">
+                  <thead className="bg-panel text-left text-[11px] font-semibold uppercase tracking-[.1em] text-ink-3">
                     <tr>
                       <th className="py-3 pl-6 pr-3">Customer</th>
                       <th className="px-3 py-2.5">Unpaid bills</th>
@@ -196,7 +192,7 @@ export function DuesPage() {
                             </span>
                           </td>
                           <td className="px-3 py-3">
-                            <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-[#F5F7F3] px-2.5 text-[12.5px] font-bold text-ink-2">{c.bills}</span>
+                            <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-full bg-panel px-2.5 text-[12.5px] font-bold text-ink-2">{c.bills}</span>
                           </td>
                           <td className="px-3 py-3">
                             <span className="flex items-center gap-2">
@@ -219,7 +215,7 @@ export function DuesPage() {
                                 </button>
                               )}
                               <button type="button" onClick={() => open(c)}
-                                className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] px-4 text-[13px] font-semibold text-white shadow-[0_6px_14px_rgba(11,63,43,.2)] transition-[filter] duration-150 hover:brightness-110">
+                                className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-full bg-cta px-4 text-[13px] font-semibold text-white shadow-[0_6px_14px_rgba(11,63,43,.2)] transition-[filter] duration-150 hover:brightness-110">
                                 <HandCoins className="size-4" aria-hidden />Collect
                               </button>
                               <ChevronRight className="size-4 text-ink-3 transition-colors group-hover:text-ink" aria-hidden />
@@ -230,7 +226,7 @@ export function DuesPage() {
                     })}
                   </tbody>
                   <tfoot>
-                    <tr className="border-t border-line-soft bg-[#F5F7F3]">
+                    <tr className="border-t border-line-soft bg-panel">
                       <td className="py-3.5 pl-6 pr-3 text-[12px] font-semibold text-ink-3" colSpan={3}>
                         {list.length === customers.length ? `All ${plural(list.length, 'customer')}` : `${plural(list.length, 'customer')} shown of ${customers.length}`}
                       </td>
@@ -268,14 +264,14 @@ export function DuesPage() {
                             </button>
                           )}
                           <button type="button" onClick={() => open(c)}
-                            className="inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] text-[13px] font-semibold text-white active:brightness-110">
+                            className="inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-cta text-[13px] font-semibold text-white active:brightness-110">
                             <HandCoins className="size-4" aria-hidden />Collect
                           </button>
                         </div>
                       </li>
                     );
                   })}
-                  <li className="flex items-center justify-between bg-[#F5F7F3] px-4 py-3.5 text-[12.5px]">
+                  <li className="flex items-center justify-between bg-panel px-4 py-3.5 text-[12.5px]">
                     <span className="font-semibold text-ink-3">{plural(list.length, 'customer')}</span>
                     <b className="tnum text-[15px] text-soil-600">{rs(shownTotal)}</b>
                   </li>
@@ -309,7 +305,7 @@ function Spotlight({ icon, tone, label, value, line, c, onOpen }: {
 }) {
   return (
     <button type="button" disabled={!c} onClick={() => c && onOpen(c)}
-      className="group flex min-w-0 cursor-pointer flex-col rounded-[24px] bg-white p-5 text-left shadow-[0_1px_2px_rgba(16,40,28,.04)] transition-shadow duration-200 hover:shadow-[0_14px_34px_rgba(16,40,28,.10)] disabled:cursor-default disabled:hover:shadow-none md:p-6">
+      className="card group flex min-w-0 cursor-pointer flex-col p-5 text-left transition-shadow duration-200 hover:shadow-[0_14px_34px_rgba(16,40,28,.10)] disabled:cursor-default disabled:hover:shadow-none md:p-6">
       <span className="flex w-full items-center gap-2">
         <span className="flex-1 text-[14px] font-semibold text-ink">{label}</span>
         <span className={cn('grid size-10 shrink-0 place-items-center rounded-full [&>svg]:size-[18px]', tone)} aria-hidden>{icon}</span>
@@ -328,7 +324,7 @@ function Pills<T extends string>({ label, options, value, onChange, soft, classN
   label: string; options: { value: T; label: string }[]; value: T; onChange: (v: T) => void; soft?: boolean; className?: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn('no-scrollbar flex gap-1 overflow-x-auto', soft && 'rounded-full bg-[#F5F7F3] p-1', className)}>
+    <div role="radiogroup" aria-label={label} className={cn('no-scrollbar flex gap-1 overflow-x-auto', soft && 'rounded-full bg-panel p-1', className)}>
       {options.map(o => {
         const on = o.value === value;
         return (

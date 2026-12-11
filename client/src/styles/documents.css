@@ -1,53 +1,6 @@
-/* Printed documents: A4 bill, 3-inch receipt, GST forms, business report.
+/* Printed documents: A4 bill and 3-inch receipt.
    Ported unchanged from the approved bill design (docs/reference/bill-design) so paper output stays identical.
    These classes are also used for on-screen previews. */
-:root{
-  --line:#E9E4DE; --line2:#F1EDE8; --soft:#FAF8F6; --ink3:#8A7F7A;
-  --maroon:#044634; --maroon-d:#5A1520; --leaf-l:#EEF6E4;
-}
-.gfh{display:flex;flex-direction:column;gap:10px;border:1px solid var(--line);border-radius:12px;overflow:hidden}
-.gfh>div:first-child{background:linear-gradient(135deg,var(--maroon),var(--maroon-d));color:#fff;padding:10px 16px}
-.gfh>div:first-child small{display:block;font-size:11px;letter-spacing:.14em;color:#CFE6D9;font-weight:700}
-.gfh>div:first-child b{font-size:16px}
-.gfm{display:grid;grid-template-columns:repeat(3,1fr);gap:8px 18px;padding:2px 16px 12px}
-.gfm span{display:block;font-size:10.5px;color:var(--ink3);text-transform:uppercase;letter-spacing:.07em;font-weight:600}
-.gfm b{font-size:13.5px;font-weight:600}
-.gth{font-size:13px;color:var(--maroon);margin:6px 0 -4px;font-weight:700}
-.gt{width:100%;border-collapse:collapse;font-size:13px;border:1px solid var(--line);border-radius:10px;overflow:hidden}
-.gt th{background:var(--soft);font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink3);font-weight:600;text-align:left;padding:9px 12px;border-bottom:1px solid var(--line)}
-.gt td{padding:9px 12px;border-top:1px solid var(--line2)}
-.gt .r{text-align:right} .gt tr.gsum td{background:var(--leaf-l);font-weight:700;border-top:1px solid #CFE3B4}
-.gt td:first-child{color:var(--ink3);white-space:nowrap;width:48px}
-.gt td{vertical-align:top}
-.rpdoc{font-family:Inter,Arial,sans-serif;color:#1E1715;font-size:11.5px}
-.rpg{break-after:page;display:flex;flex-direction:column;gap:9px;min-height:262mm;position:relative;padding-bottom:22px}
-.rpg:last-child{break-after:auto}
-.rph{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#044634;color:#fff;border-radius:10px;padding:10px 14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.rph b{display:block;font-size:14px} .rph span{font-size:10.5px;color:#CFE6D9} .rpr{text-align:right}
-.rpt{font-size:20px;margin:4px 0 2px}
-.rpk{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.rpk>div{border:1px solid #E7E1DA;border-radius:10px;padding:9px 11px;border-top:4px solid #88BB55;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.rpk small{display:block;font-size:9.5px;text-transform:uppercase;letter-spacing:.06em;color:#7A6F6A;font-weight:600}
-.rpk b{display:block;font-size:17px;margin:2px 0} .rpk span{font-size:10px;color:#7A6F6A}
-.rpk .pos{border-top-color:#1F8A55} .rpk .neg{border-top-color:#C2362B} .rpk .neg b{color:#C2362B}
-.rpdoc h2{font-size:13.5px;color:#044634;margin-top:4px} .rpdoc h2 small{font-weight:400;color:#7A6F6A;font-size:11px}
-.rpl{padding-left:16px;line-height:1.55;font-size:11.5px} .rpl li{margin-bottom:3px}
-.rtb{width:100%;border-collapse:collapse;font-size:10.5px}
-.rtb th{background:#F7F3EE;text-align:left;font-size:9.5px;text-transform:uppercase;letter-spacing:.05em;color:#6B605B;padding:5px 7px;border-bottom:1px solid #E1D9CF;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.rtb td{padding:5px 7px;border-bottom:1px solid #EFE9E2;vertical-align:top}
-.rtb .r{text-align:right} .rtb .neg{color:#C2362B} .rtb tr.rtot td{font-weight:700;background:#EEF6E4;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.rpc{width:100%;height:auto} .rpc .ax{font:500 9px Inter,Arial,sans-serif;fill:#8A7F7A}
-.rlg{display:flex;align-items:center;gap:6px;font-size:10.5px;color:#6B605B} .rlg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-left:8px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.rp2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-.rpd{display:grid;grid-template-columns:130px 1fr;gap:6px 12px;font-size:11px;line-height:1.45} .rpd dt{font-weight:700;color:#044634}
-.rck{padding-left:16px;line-height:1.7;font-size:11.5px}
-.rpn{font-size:10.5px;color:#6B605B;background:#F1F7E8;border-radius:8px;padding:7px 10px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.rpf{position:absolute;left:0;right:0;bottom:0;font-size:9px;color:#8A7F7A;text-align:center;border-top:1px solid #EFE9E2;padding-top:5px}
-/* printed GST summary */
-.gprint{font-family:Inter,Arial,sans-serif;color:#1E1715;display:flex;flex-direction:column;gap:10px;font-size:12px}
-.gprint .gfh>div:first-child{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.gprint .gt{font-size:11.5px} .gprint .gt tr.gsum td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.gpf{font-size:11px;color:#666;margin-top:6px}
 /* ---- A4 bill on the nursery letterhead (public/letterhead.jpg, 1131x1600 = A4). Page: 794 x 1123 px.
    The paper image carries the shop name, GSTIN, address, phones and the green wave; the bill sits in the
    empty middle (top 330 px, bottom 72 px). A4Bill measures the rows and splits them into whole pages (.a4 each). ---- */

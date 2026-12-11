@@ -94,7 +94,7 @@ test('owner: login → dashboard → bill → cancel → logout', async () => {
   if (p.name === 'Test plant (API test)') madeId = p.id;
 
   const before = dash1.data.today;
-  const bill = await c.post('bills', { ref: crypto.randomBytes(16).toString('hex'), name: 'Test Customer', sl_no: 'T-' + Date.now().toString().slice(-8), phone: '9876543210', gstin: '', paid_by: 'Cash', items: [{ id: p.id, qty: 2, rate: p.price }] });
+  const bill = await c.post('bills/custom', { ref: crypto.randomBytes(16).toString('hex'), name: 'Test Customer', sl_no: 'T-' + Date.now().toString().slice(-8), phone: '9876543210', date: new Date().toISOString().slice(0, 10), paid_by: 'Cash', items: [{ name: p.name, qty: 2, rate: p.price || 150 }] });
   assert.equal(bill.status, 200, JSON.stringify(bill.data));
   const id = bill.data.bill.id;
   assert.equal((await c.get('bills/get', { query: { id } })).data.bill.items.length, 1);
@@ -107,11 +107,11 @@ test('owner: login → dashboard → bill → cancel → logout', async () => {
   assert.equal(cancel.status, 200, JSON.stringify(cancel.data));
   assert.equal((await c.get('dashboard')).data.today.bills, before.bills, 'a cancelled bill is not counted');
 
-  for (const r of ['reports', 'badges', 'auth/account', 'gst/overview', 'devices', 'dues', 'bills', 'backup']) {
+  for (const r of ['reports', 'badges', 'auth/account', 'gstins', 'dues', 'bills', 'backup']) {
     const x = await c.get(r);
     assert.equal(x.status, 200, `${r}: ${x.status} ${JSON.stringify(x.data).slice(0, 200)}`);
   }
-  for (const r of ['plan', 'plans']) assert.equal((await c.get(r)).status, 404, `${r} is gone`);
+  for (const r of ['plan', 'plans', 'gst/overview', 'purchases', 'users']) assert.equal((await c.get(r)).status, 404, `${r} is gone`);
   assert.equal((await c.get('products/sales', { query: { id: p.id } })).status, 200, 'product sales history');
   assert.equal((await c.get('auth/account')).data.email, EMAIL);
 

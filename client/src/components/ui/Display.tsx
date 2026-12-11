@@ -16,17 +16,19 @@ export const KPI_TONES = {
 export type KpiTone = keyof typeof KPI_TONES;
 
 /** Summary tile: tinted icon + small caps label + number. `strong` = the headline number of the page. */
-export function Kpi({ icon, label, value, tone = 'brand', sub, strong, className }: {
-  icon: ReactNode; label: ReactNode; value: ReactNode; tone?: KpiTone; sub?: ReactNode; strong?: boolean; className?: string;
+export function Kpi({ icon, label, value, tone = 'brand', sub, strong, mono, className }: {
+  icon: ReactNode; label: ReactNode; value: ReactNode; tone?: KpiTone; sub?: ReactNode; strong?: boolean;
+  /** value in a monospace face (e.g. a GSTIN) */
+  mono?: boolean; className?: string;
 }) {
   return (
     <div className={cn('flex min-w-0 flex-col rounded-[24px] p-4 md:p-5',
-      strong ? 'bg-[radial-gradient(120%_90%_at_100%_0%,#1F7A4D_0%,#0B3F2B_60%,#06281B_100%)] text-white shadow-[0_14px_30px_rgba(11,63,43,.25)]' : 'bg-white shadow-[0_1px_2px_rgba(16,40,28,.04)]', className)}>
+      strong ? 'bg-hero text-white shadow-hero' : 'bg-white shadow-card', className)}>
       <div className="flex items-center gap-2">
         <span className={cn('min-w-0 flex-1 truncate text-[13px] font-semibold', strong ? 'text-white/85' : 'text-ink')}>{label}</span>
         <span className={cn('grid size-9 shrink-0 place-items-center rounded-full [&>svg]:size-4', strong ? 'bg-white/15 text-white' : KPI_TONES[tone])} aria-hidden>{icon}</span>
       </div>
-      <b className={cn('tnum mt-2 block truncate text-[22px] font-bold leading-tight tracking-tight md:text-[26px]', strong ? 'text-white' : 'text-ink')}>{value}</b>
+      <b className={cn('mt-2 block truncate font-bold leading-tight tracking-tight', mono ? 'font-mono text-[18px] tracking-wide md:text-[20px]' : 'tnum text-[22px] md:text-[26px]', strong ? 'text-white' : 'text-ink')}>{value}</b>
       {sub && <div className={cn('mt-0.5 truncate text-[11.5px]', strong ? 'text-white/70' : 'text-ink-3')}>{sub}</div>}
     </div>
   );

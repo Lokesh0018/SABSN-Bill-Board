@@ -1,24 +1,23 @@
 /**
- * Login (email + password), first-run setup, password / email / mobile change, devices, staff list.
+ * Login (email + password), first-run setup, password / email / mobile change, devices.
  * One owner login for the shop, shared by its staff. A new phone or computer simply logs in: it gets its place
  * in Settings → Devices on the first right password.
  */
 import {
-  audit, begin, body, clientIp, commit, ctx, fail, me, needAuth, needOwner, now, out, passwordHash, passwordVerify,
+  audit, begin, body, clientIp, commit, ctx, fail, me, needOwner, now, out, passwordHash, passwordVerify,
   pinGuardFail, q, randomHex, randomInt, rememberClear, rememberSet, rollback, session, sessionRegenerate, sessionSet, sleep, strOf,
-  vEmail, vGstin, vInt, vPhone, vStr,
+  vEmail, vGstin, vPhone, vStr,
 } from '../core.js';
 import { currentDevice, deviceAdd } from './devices.js';
 
-export const FAILS_PER_DEVICE = 5;      // wrong passwords allowed per device / 15 min
-export const FAILS_PER_IP = 10;         // wrong passwords from one IP (new devices) / 15 min
-export const FAILS_ALL_HOUR = 30;       // wrong passwords from ALL new devices together / hour (someone guessing from many places)
+const FAILS_PER_DEVICE = 5;      // wrong passwords allowed per device / 15 min
+const FAILS_PER_IP = 10;         // wrong passwords from one IP (new devices) / 15 min
+const FAILS_ALL_HOUR = 30;       // wrong passwords from ALL new devices together / hour (someone guessing from many places)
 
 export async function publicSettings() {
-  const s = (await q('SELECT shop_name, tagline, bill_header, address, phone1, phone2, gstin, jurisdiction, terms, next_bill_no, gst_scheme, comp_rate, bill_gst_on, bill_gst_rate, bill_gst_mode FROM {settings} WHERE id = 1')).row;
-  s.next_bill_no = Number(s.next_bill_no); s.comp_rate = Number(s.comp_rate);
+  const s = (await q('SELECT shop_name, tagline, bill_header, address, phone1, phone2, gstin, jurisdiction, terms, next_bill_no, gst_scheme, bill_gst_mode FROM {settings} WHERE id = 1')).row;
+  s.next_bill_no = Number(s.next_bill_no);
   if (s.gstin === '') s.gst_scheme = 'none';   // no GSTIN = no GST anywhere (plain BILL)
-  s.bill_gst_on = Number(s.bill_gst_on) === 1 && s.gst_scheme === 'regular'; s.bill_gst_rate = Number(s.bill_gst_rate);
   return s;
 }
 
@@ -33,19 +32,19 @@ export function deviceName() {
   return `${os} · ${br}`.replace(/[^\w .·()-]/gu, '').slice(0, 100) || 'Device';
 }
 
-export function vPassword(v, field = 'Password') {
+function vPassword(v, field = 'Password') {
   if (typeof v !== 'string') fail(`${field}: please type a password`);
   if ([...v].length < 6) fail(`${field} must have at least 6 letters or numbers.`);
   if ([...v].length > 64) fail(`${field} is too long (max 64).`);
   return v;
 }
 /** The email already belongs to another login. */
-export async function emailTaken(email, userId = 0) { return !!(await q('SELECT 1 FROM {users} WHERE email = ? AND id <> ? LIMIT 1', [email, userId])).col; }
-export async function ownerRow() { return (await q("SELECT id, name, role, email, phone, password_hash, login_ver FROM {users} WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1")).row; }
+async function emailTaken(email, userId = 0) { return !!(await q('SELECT 1 FROM {users} WHERE email = ? AND id <> ? LIMIT 1', [email, userId])).col; }
+async function ownerRow() { return (await q("SELECT id, name, role, email, phone, password_hash, login_ver FROM {users} WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1")).row; }
 const DUMMY = '$2y$10$rfOeKfShlN6JoZ6y/n.zcu3oGDTPKDBPxqYWJhu.C7Uec/3dr/NeO';
 /** True when password is right (always runs one hash check, so the time taken tells nothing). */
 export function passwordOk(u, password) { return passwordVerify(password, u?.password_hash ?? DUMMY) && !!u; }
-export async function checkOwnPassword(u, password, why) {
+async function checkOwnPassword(u, password, why) {
   if (typeof password !== 'string' || password === '') fail('Please type your password.', 400);
   if ([...password].length < 6 || [...password].length > 64) { await sleep(300); fail('Wrong password.', 403); }   // can never be right: not counted
   const row = (await q('SELECT id, password_hash FROM {users} WHERE id = ? AND active = 1', [Number(u.id)])).row;
@@ -53,7 +52,7 @@ export async function checkOwnPassword(u, password, why) {
 }
 
 /** 5 wrong passwords lock a device for 15 minutes; new devices are also limited per IP and all together per hour. */
-export async function loginBlocked(dev, ip) {
+async function loginBlocked(dev, ip) {
   const n = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE device_id = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [Number(dev || 0)])).col);
   if (n >= FAILS_PER_DEVICE) return 'Too many wrong passwords. Try again in 15 minutes.';
   const known = dev ? !!(await q('SELECT 1 FROM {login_attempts} WHERE device_id = ? AND success = 1 LIMIT 1', [Number(dev)])).col : false;
@@ -128,7 +127,7 @@ export async function rAuthLogin() {
 }
 export async function deviceLabel(dev) { return String((await q('SELECT name FROM {devices} WHERE id = ?', [Number(dev || 0)])).col || 'device'); }
 
-export async function finishLogin(u, dev) {
+async function finishLogin(u, dev) {
   await sessionRegenerate();
   await q('UPDATE {devices} SET last_used = NOW() WHERE id = ?', [dev]);
   sessionSet({ uid: Number(u.id), dev, ver: Number(u.login_ver ?? 0), last: now(), born: now(), csrf: randomHex(32) });
@@ -173,12 +172,6 @@ export async function rAuthPhone() {
   out({ ok: true, settings: await publicSettings() });
 }
 
-/** Confirms the logged-in person's password (before turning on fingerprint unlock in the app). */
-export async function rAuthPassCheck() {
-  const u = await needAuth();
-  await checkOwnPassword(u, body().password ?? null, 'password check');
-  out({ ok: true });
-}
 /** Login email + mobile (shown in Settings). */
 export async function rAuthAccount() {
   const u = await needOwner();
@@ -197,23 +190,4 @@ export async function rAuthEmail() {
   await q('UPDATE {users} SET email = ? WHERE id = ?', [email, Number(u.id)]);
   await audit(Number(u.id), 'email_change', `${old} -> ${email}`);
   out({ ok: true, email });
-}
-
-
-/* ---------------- staff (owner only) — one shared login; separate staff logins stay off ---------------- */
-export async function rUsersList() {
-  await needOwner();
-  out({ users: (await q("SELECT id, name, role, last_login FROM {users} WHERE active = 1 ORDER BY role = 'owner' DESC, name")).rows });
-}
-export async function rUsersAdd() {
-  await needOwner();
-  fail('Staff use the same login as the owner (same email + password).', 403);
-}
-export async function rUsersRemove() {
-  const o = await needOwner();
-  const id = vInt(body().id ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
-  const n = (await q("UPDATE {users} SET active = 0 WHERE id = ? AND role = 'staff'", [id])).affected;
-  if (!n) fail('Staff member not found.', 404);
-  await audit(Number(o.id), 'staff_remove', String(id));
-  out({ ok: true });
 }

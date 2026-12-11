@@ -9,11 +9,11 @@ import {
   vStr, vInt, vMoney, vHsn, vBarcode, money, date, clean, mbLen, mbSubstr, sendCsv, shopFileName, UPLOADS_DIR,
 } from '../core.js';
 
-export const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
-export const IMPORT_MAX_BYTES = 3 * 1024 * 1024;
-export const IMPORT_MAX_ROWS = 5000;
+const PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+const IMPORT_MAX_BYTES = 3 * 1024 * 1024;
+const IMPORT_MAX_ROWS = 5000;
 /** No built-in category names: the list is only the categories the shop's own products use (the old template had furniture names). */
-export const DEFAULT_CATS = [];
+const DEFAULT_CATS = [];
 
 /* ---- small PHP-like helpers (local) ---- */
 /** (int)$v */
@@ -31,12 +31,21 @@ const asciiLower = s => String(s).replace(/[A-Z]/g, c => c.toLowerCase());
 /** bin2hex(random_bytes(12)) . '.jpg' */
 const newPhotoName = () => crypto.randomBytes(12).toString('hex') + '.jpg';
 
-export async function uploadsDir() {
+async function uploadsDir() {
   const d = path.join(UPLOADS_DIR, 'products', 's' + int(shopId()));   // each shop its own folder
   await fs.mkdir(d, { recursive: true, mode: 0o755 });
   return d;
 }
-export function productOut(p) {
+/** Product row with its category name (products keep only the category id) */
+const PRODUCT_SQL = 'SELECT p.*, c.name category FROM {products} p JOIN {categories} c ON c.id = p.category_id';
+
+/** Id of a category by name; made on first use. Exported for the seed / services scripts. */
+export async function categoryId(name) {
+  const n = String(name || '').trim() || 'Other';
+  return int((await q('INSERT INTO {categories} (name) VALUES (?) ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id)', [n])).insertId);
+}
+
+function productOut(p) {
   return { id: int(p.id), name: p.name, details: p.details, category: p.category,
     price: Number(p.price), hsn: p.hsn, barcode: p.barcode,
     photo: p.photo ? 'uploads/products/s' + int(shopId()) + '/' + p.photo : null, photo_name: p.photo_name, active: !!int(p.active) };
@@ -45,8 +54,8 @@ export function productOut(p) {
 export async function rProductsList() {
   const u = await needAuth();
   const all = (qs('all') ?? '') === '1' && u.role === 'owner';
-  const rows = (await q('SELECT * FROM {products}' + (all ? '' : ' WHERE active = 1') + ' ORDER BY category, name LIMIT 20000')).rows;
-  const cats = (await q('SELECT DISTINCT category FROM {products} WHERE active = 1 ORDER BY category')).cols;
+  const rows = (await q(PRODUCT_SQL + (all ? '' : ' WHERE p.active = 1') + ' ORDER BY c.name, p.name LIMIT 20000')).rows;
+  const cats = [...new Set(rows.filter(r => int(r.active)).map(r => String(r.category)))].sort((a, b) => a.localeCompare(b));   // from the rows above, no second query
   out({ products: rows.map(productOut), categories: [...new Set([...DEFAULT_CATS, ...cats.map(String)])] });
 }
 
@@ -70,15 +79,15 @@ export async function rProductsSave() {
   }
   let pid = id;
   if (pid) {
-    await q('UPDATE {products} SET name=?, details=?, category=?, price=?, hsn=?, barcode=? WHERE id = ?', [...d, pid]);
+    await q('UPDATE {products} SET name=?, details=?, category_id=?, price=?, hsn=?, barcode=? WHERE id = ?', [d[0], d[1], await categoryId(d[2]), d[3], d[4], d[5], pid]);
     if (!(await q('SELECT id FROM {products} WHERE id = ?', [pid])).col) fail('Product not found.', 404);
     await audit(int(o.id), 'product_edit', `#${pid} ${d[0]} ₹${d[3]}`);
   } else {
-    const r = await q('INSERT INTO {products} (name, details, category, price, hsn, barcode) VALUES (?, ?, ?, ?, ?, ?)', d);
+    const r = await q('INSERT INTO {products} (name, details, category_id, price, hsn, barcode) VALUES (?, ?, ?, ?, ?, ?)', [d[0], d[1], await categoryId(d[2]), d[3], d[4], d[5]]);
     pid = int(r.insertId);
     await audit(int(o.id), 'product_add', `#${pid} ${d[0]} ₹${d[3]}`);
   }
-  out({ product: productOut((await q('SELECT * FROM {products} WHERE id = ?', [pid])).row) });
+  out({ product: productOut((await q(PRODUCT_SQL + ' WHERE p.id = ?', [pid])).row) });
 }
 
 export async function rProductsHide() {
@@ -111,7 +120,7 @@ export async function rProductsDelete() {
  * PHP uploaded($_FILES[...]): checks one uploaded file ({ name, type, data: Buffer, size } from files('x')[0])
  * and returns its bytes (a Buffer) for savePhoto(). Same messages as before.
  */
-export function uploaded(f) {
+function uploaded(f) {
   if (f && (f.error === 'too_big' || f.truncated)) fail('Photo is larger than 5 MB.');   // cut off by the upload limit (8 MB): PHP saw the size here
   if (!f || typeof f !== 'object' || f.error) fail('Upload failed. Please try again.');
   if (Number(f.size ?? f.data?.length ?? 0) > PHOTO_MAX_BYTES) fail('Photo is larger than 5 MB.');
@@ -298,7 +307,7 @@ function parseCsv(text, sep, limit) {
 }
 
 /** PHP read_csv_file(): the uploaded .csv (Buffer) → rows of cells. */
-export function readCsvFile(buf) {
+function readCsvFile(buf) {
   let raw = Buffer.from(buf);
   if (raw.length >= 3 && raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf) raw = raw.subarray(3);
   let text;
@@ -339,7 +348,7 @@ function directT(inner) {
 }
 
 /** PHP read_xlsx_file(): the uploaded .xlsx (Buffer) → rows of cells (first sheet). */
-export function readXlsxFile(buf) {
+function readXlsxFile(buf) {
   const u8 = new Uint8Array(buf.buffer, buf.byteOffset, buf.length);
   let total = 0, ok = true;
   try { unzipSync(u8, { filter: f => { total += Number(f.originalSize || 0); return false; } }); } catch { ok = false; }
@@ -419,8 +428,8 @@ export async function rProductsImport() {
     if (err) { errors.push(`Row ${line}: ${err}`); continue; }
     if (bc !== '') { const dup = (await q('SELECT id FROM {products} WHERE barcode = ? AND name <> ?', [bc, name])).col; if (dup) { errors.push(`Row ${line}: barcode already used by another product`); continue; } }
     const ex = (await q('SELECT id FROM {products} WHERE name = ? ORDER BY active DESC, id LIMIT 1', [name])).col;   // same name = same product
-    if (ex) { await q('UPDATE {products} SET category=?, hsn=IF(?, ?, hsn), barcode=IF(?, ?, barcode), photo_name=COALESCE(?, photo_name), active=1 WHERE id=?', [cat, c.hsn !== false ? 1 : 0, hsn, c.barcode !== false ? 1 : 0, falsyStr(bc) ? null : bc, photo, ex]); updated++; }   // no HSN / barcode column = keep them
-    else { await q('INSERT INTO {products} (name, details, category, price, hsn, barcode, photo_name) VALUES (?,?,?,?,?,?,?)', [name, details, cat, '0.00', hsn, falsyStr(bc) ? null : bc, photo]); added++; }
+    if (ex) { await q('UPDATE {products} SET category_id=?, hsn=IF(?, ?, hsn), barcode=IF(?, ?, barcode), photo_name=COALESCE(?, photo_name), active=1 WHERE id=?', [await categoryId(cat), c.hsn !== false ? 1 : 0, hsn, c.barcode !== false ? 1 : 0, falsyStr(bc) ? null : bc, photo, ex]); updated++; }   // no HSN / barcode column = keep them
+    else { await q('INSERT INTO {products} (name, details, category_id, price, hsn, barcode, photo_name) VALUES (?,?,?,?,?,?,?)', [name, details, await categoryId(cat), '0.00', hsn, falsyStr(bc) ? null : bc, photo]); added++; }
   }
   await commit();
   await audit(int(o.id), 'products_import', `${added} added, ${updated} updated, ${errors.length} errors`);

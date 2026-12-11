@@ -21,8 +21,6 @@ export const rsK = (n: number) => {
 };
 
 /** GST amounts come from the server in paise */
-export const paise2 = (p: number | null | undefined) => '₹' + rs2((p || 0) / 100);
-export const paise0 = (p: number | null | undefined) => '₹' + Math.round((p || 0) / 100).toLocaleString('en-IN');
 
 /** "2026-12-08" → "08-12-2026" */
 export const dmy = (ymd: string | null | undefined) => {
@@ -44,21 +42,6 @@ export const niceDate = (ymd: string, year = true) => {
   return `${+d} ${MONTHS[+m - 1] || m}${year ? ' ' + y : ''}`;
 };
 
-/** "2026-12-08" → "08 Dec 2026" */
-export const longDate = (ymd: string | null | undefined) => {
-  if (!ymd) return '—';
-  return new Date(ymd + 'T00:00').toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
-};
-
-/** "2026-11" → "Nov 2026" */
-export const monthName = (ym: string) =>
-  new Date(ym + '-01T00:00').toLocaleDateString('en-IN', { month: 'short', year: 'numeric' });
-
-export const dayBefore = (ymd: string) => {
-  const d = new Date(ymd + 'T12:00:00');
-  d.setDate(d.getDate() - 1);
-  return ymdOf(d);
-};
 
 export const hourName = (h: number) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
 

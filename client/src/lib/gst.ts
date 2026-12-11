@@ -16,9 +16,10 @@ export interface GstTotals extends BillGst {
  * GST on bills: the same maths as the server (bills.php bill_gst), so the live total
  * on screen always equals the saved bill. Works in paise to avoid rounding drift.
  */
-export function gstCalc(s: Partial<Settings>, amounts: number[], customerGstin = ''): GstTotals {
-  const rate = Number(s.bill_gst_rate) || 0;
-  const mode: GstMode = s.bill_gst_on && rate > 0 ? (s.bill_gst_mode as GstMode) || 'add' : 'none';
+export function gstCalc(s: Pick<Partial<Settings>, 'gstin' | 'bill_gst_mode'>, amounts: number[], gstRate = 0, customerGstin = ''): GstTotals {
+  // gstRate: the picked GST number's %, 0 = no GST added
+  const rate = Number(gstRate) || 0;
+  const mode: GstMode = rate > 0 ? (s.bill_gst_mode as GstMode) || 'add' : 'none';
   const shop = String(s.gstin || '');
   const inter = /^\d{2}/.test(customerGstin) && shop.length === 15 && customerGstin.slice(0, 2) !== shop.slice(0, 2);
   let taxable = 0;
@@ -56,9 +57,3 @@ export function gstRows(b: Pick<Bill, 'gst' | 'total'>): [string, number][] {
   return rows;
 }
 
-/** "ON · 18% (added on top)" */
-export function gstStateText(s: Partial<Settings>) {
-  const on = !!s.bill_gst_on && Number(s.bill_gst_rate) > 0;
-  if (!on) return { on, text: 'OFF' };
-  return { on, text: `ON · ${pct(Number(s.bill_gst_rate))}%${s.bill_gst_mode === 'incl' ? ' (inside price)' : ' (added on top)'}` };
-}

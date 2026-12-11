@@ -59,7 +59,7 @@ export function LoginPage() {
         </Field>
         <FormError>{err || notice}</FormError>
         <button type="submit" disabled={busy}
-          className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] text-[15px] font-semibold text-white shadow-[0_10px_24px_rgba(11,63,43,.25)] transition-[filter] duration-150 hover:brightness-110 disabled:cursor-wait disabled:opacity-70">
+          className="inline-flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-cta text-[15px] font-semibold text-white shadow-[0_10px_24px_rgba(11,63,43,.25)] transition-[filter] duration-150 hover:brightness-110 disabled:cursor-wait disabled:opacity-70">
           {busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden /> : <ArrowRight className="size-4" aria-hidden />}
           {busy ? 'Logging in…' : 'Log in'}
         </button>

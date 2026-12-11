@@ -255,7 +255,7 @@ function DayHead({ date, count, total, showTotal }: { date: string; count: numbe
 }
 
 function SlNo({ b }: { b: BillRow }) {
-  return <span className="inline-block rounded-full bg-[#F5F7F3] px-2.5 py-0.5 font-mono text-[12.5px] font-bold tracking-tight text-ink ring-1 ring-line-soft">{billNo(b)}</span>;
+  return <span className="inline-block rounded-full bg-panel px-2.5 py-0.5 font-mono text-[12.5px] font-bold tracking-tight text-ink ring-1 ring-line-soft">{billNo(b)}</span>;
 }
 
 function Who({ name, phone }: { name: string; phone: string }) {

@@ -8,7 +8,7 @@
  */
 import { parseArgs } from 'node:util';
 import { closePool, newContext, q, withContext } from '../src/core.js';
-import { savePhoto, setPhoto } from '../src/modules/products.js';
+import { categoryId, savePhoto, setPhoto } from '../src/modules/products.js';
 
 // [name, short details, picture cell on sabsn.com]
 export const SERVICES = [
@@ -59,7 +59,7 @@ try {
     for (const [name, details] of SERVICES) {
       if (name.length > 120 || details.length > 160) throw new Error(`Too long: ${name}`);
       if (have.has(name.toLowerCase())) continue;
-      const r = await q("INSERT INTO {products} (name, details, category, price, hsn, barcode) VALUES (?, ?, ?, '0.00', '', NULL)", [name, details, CATEGORY]);
+      const r = await q("INSERT INTO {products} (name, details, category_id, price, hsn, barcode) VALUES (?, ?, ?, '0.00', '', NULL)", [name, details, await categoryId(CATEGORY)]);
       await q("INSERT INTO {audit_log} (user_id, action, detail, ip, at) VALUES (NULL, 'product_add', ?, 'cli', NOW())", [`#${r.insertId} ${name} (service)`]);
       console.log(`  + ${name}`);
       added++;

@@ -6,7 +6,7 @@ type Variant = 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger' | 'whatsa
 type Size = 'sm' | 'md' | 'lg';
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] text-white shadow-[0_8px_20px_rgba(11,63,43,.22)] hover:brightness-110',
+  primary: 'bg-cta text-white shadow-[0_8px_20px_rgba(11,63,43,.22)] hover:brightness-110',
   accent: 'border-2 border-brand-800 bg-white text-brand-800 hover:bg-brand-50',   // outlined pill (Download Excel etc.)
   secondary: 'bg-white text-ink border border-line hover:bg-soft hover:border-ink-3/30',
   ghost: 'text-ink-2 hover:bg-line-soft',

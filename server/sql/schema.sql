@@ -17,10 +17,7 @@ CREATE TABLE IF NOT EXISTS settings (
   terms         TEXT         NOT NULL,
   next_bill_no  INT UNSIGNED NOT NULL DEFAULT 1,
   gst_scheme    ENUM('none','composition','regular') NOT NULL DEFAULT 'none',   -- none = no GSTIN (plain BILL)
-  comp_rate     DECIMAL(4,2) NOT NULL DEFAULT 1.00,   -- composition tax % on sales
-  bill_gst_on   TINYINT(1)   NOT NULL DEFAULT 0,      -- GST on bills (Tax Invoice); OFF = Bill of Supply
-  bill_gst_rate DECIMAL(4,2) NOT NULL DEFAULT 18.00,
-  bill_gst_mode ENUM('add','incl') NOT NULL DEFAULT 'add',
+  bill_gst_mode ENUM('add','incl') NOT NULL DEFAULT 'add',   -- GST added on top of the price, or inside it (the % comes from each GST number)
   updated_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT chk_settings_one CHECK (id = 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -85,12 +82,20 @@ CREATE TABLE IF NOT EXISTS kv (
   v  VARCHAR(255) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Product categories (one row per name; products point to it)
+CREATE TABLE IF NOT EXISTS categories (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name        VARCHAR(60)  NOT NULL,
+  created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Plants, pots, supplies and services. The price is typed on every bill, so it is optional here.
 CREATE TABLE IF NOT EXISTS products (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name        VARCHAR(120) NOT NULL,
   details     VARCHAR(160) NOT NULL DEFAULT '',
-  category    VARCHAR(60)  NOT NULL DEFAULT 'Other',
+  category_id INT UNSIGNED  NOT NULL,                -- categories.id
   price       DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   hsn         VARCHAR(8)   NOT NULL DEFAULT '',
   barcode     VARCHAR(40)  NULL,
@@ -100,9 +105,10 @@ CREATE TABLE IF NOT EXISTS products (
   created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_barcode (barcode),
-  KEY idx_active_cat_name (active, category, name),
+  KEY idx_active_cat_name (active, category_id, name),
   KEY idx_name (name),
   KEY idx_photo_name (photo_name),
+  CONSTRAINT fk_product_category FOREIGN KEY (category_id) REFERENCES categories(id),
   CONSTRAINT chk_product_price CHECK (price >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -157,6 +163,8 @@ CREATE TABLE IF NOT EXISTS bills (
   KEY idx_dues (paid_by, status, customer_id),                                         -- Pay later totals
   KEY idx_phone (customer_phone),
   KEY idx_customer (customer_id),
+  KEY idx_sl_no (sl_no),                                                               -- next Sl. No. + search by bill-book number
+  KEY idx_seller_gstin (seller_gstin),                                                 -- bills per GST number (GST page)
   CONSTRAINT fk_bill_customer  FOREIGN KEY (customer_id)  REFERENCES customers(id),
   CONSTRAINT fk_bill_user      FOREIGN KEY (created_by)   REFERENCES users(id),
   CONSTRAINT fk_bill_cancelled FOREIGN KEY (cancelled_by) REFERENCES users(id),
@@ -201,29 +209,6 @@ CREATE TABLE IF NOT EXISTS dues_payments (
   CONSTRAINT chk_due_amount CHECK (amount > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Supplier bills (for GST). The photo is kept outside the website (data_dir/bill-photos).
-CREATE TABLE IF NOT EXISTS purchases (
-  id             INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  inv_date       DATE          NOT NULL,
-  supplier       VARCHAR(120)  NOT NULL,
-  supplier_gstin VARCHAR(15)   NOT NULL DEFAULT '',
-  inv_no         VARCHAR(40)   NOT NULL,
-  taxable        DECIMAL(12,2) NOT NULL,
-  cgst           DECIMAL(12,2) NOT NULL DEFAULT 0,
-  sgst           DECIMAL(12,2) NOT NULL DEFAULT 0,
-  igst           DECIMAL(12,2) NOT NULL DEFAULT 0,
-  total          DECIMAL(12,2) NOT NULL,
-  rcm            TINYINT(1)    NOT NULL DEFAULT 0,
-  note           VARCHAR(160)  NOT NULL DEFAULT '',
-  photo          VARCHAR(40)   NULL,
-  created_by     INT UNSIGNED  NOT NULL,
-  created_at     TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_supplier_inv (supplier, inv_no),
-  KEY idx_date (inv_date),
-  CONSTRAINT fk_purchase_user FOREIGN KEY (created_by) REFERENCES users(id),
-  CONSTRAINT chk_purchase_money CHECK (taxable >= 0 AND cgst >= 0 AND sgst >= 0 AND igst >= 0 AND total >= 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
 -- GST returns marked as filed.
 -- The shop's GST numbers (GST page). Picked per bill on New Bill and printed on that bill.
 CREATE TABLE IF NOT EXISTS gst_numbers (
@@ -233,19 +218,6 @@ CREATE TABLE IF NOT EXISTS gst_numbers (
   rate       DECIMAL(5,2) NOT NULL DEFAULT 0.00,   -- GST % added on bills made with this number (0 = printed only)
   created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_gstin (gstin)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
-
-CREATE TABLE IF NOT EXISTS gst_filings (
-  id           INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  form         ENUM('CMP-08','GSTR-4') NOT NULL,
-  period       VARCHAR(12)   NOT NULL,     -- '2026-27-Q2' (CMP-08) or '2026-27' (GSTR-4)
-  filed_on     DATE          NOT NULL,
-  arn          VARCHAR(20)   NOT NULL DEFAULT '',
-  amount_paid  DECIMAL(12,2) NOT NULL DEFAULT 0,
-  created_by   INT UNSIGNED  NOT NULL,
-  created_at   TIMESTAMP     NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_form_period (form, period),
-  CONSTRAINT fk_filing_user FOREIGN KEY (created_by) REFERENCES users(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Who did what (logins, bills cancelled, settings changed …).

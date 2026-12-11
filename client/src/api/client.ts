@@ -101,9 +101,3 @@ export function download(route: string, params?: Params) {
   a.click();
   a.remove();
 }
-
-export async function fetchBlob(route: string, params?: Params) {
-  const res = await fetch(apiUrl(route, params), { credentials: 'same-origin' });
-  if (!res.ok) throw new ApiError('Could not prepare the file. Please try again.', res.status);
-  return res.blob();
-}

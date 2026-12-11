@@ -4,7 +4,7 @@
  *
  *   npm run seed:demo [-- --password=sabsn@123] [--email=sabsnnursery@gmail.com]
  *
- * 1. wipes bills, bill items, customers, dues payments, products, audit log, login attempts, purchases, GST filings
+ * 1. wipes bills, bill items, customers, dues payments, products, categories, audit log, login attempts
  * 2. settings = the nursery letterhead (composition scheme, A4 bills, bill numbers from 1)
  * 3. an owner login with email + password (made if there is none; --password / --email also change an existing one)
  * 4. 17 nursery products (no photos) and 25 bills over the last 30 days (5 today), 1 cancelled, 4 Pay later + 1 part payment
@@ -14,12 +14,13 @@
 import { parseArgs } from 'node:util';
 import { cfg, q, newContext, withContext, closePool, passwordHash, begin, commit, rollback,
   today, addDays, date, now, strtotime, randomHex, money, EMAIL_RE } from '../src/core.js';
+import { categoryId } from '../src/modules/products.js';
 
 const DEFAULT_PASSWORD = 'sabsn@123';
 const DEFAULT_EMAIL = 'sabsnnursery@gmail.com';   // the nursery owner login
 const OWNER_PHONE = '9849936169';
 const DEVICE = 'Counter PC · Chrome';
-const WIPE = ['bill_items', 'bills', 'customers', 'dues_payments', 'products', 'audit_log', 'login_attempts', 'purchases', 'gst_filings'];
+const WIPE = ['bill_items', 'bills', 'customers', 'dues_payments', 'products', 'categories', 'audit_log', 'login_attempts'];
 
 let opt;
 try {
@@ -45,10 +46,7 @@ const SETTINGS = {
   jurisdiction: 'Rajahmundry',
   terms: 'Plants once sold will not be taken back or exchanged.\nPlease water and care for the plants as advised; we are not responsible for them after they leave the nursery.',
   next_bill_no: 1,
-  print_mode: 'a4',
   gst_scheme: 'composition',
-  comp_rate: '1.00',
-  bill_gst_on: 0,
 };
 
 // name, details, category, price ₹, HSN
@@ -124,7 +122,7 @@ async function run() {
   const setCols = new Set((await q('SHOW COLUMNS FROM {settings}')).rows.map(r => r.Field));
   const set = Object.entries(SETTINGS).filter(([k]) => setCols.has(k));
   await q(`UPDATE {settings} SET ${set.map(([k]) => `\`${k}\` = ?`).join(', ')} WHERE id = 1`, set.map(([, v]) => v));
-  console.log(`2. settings: ${SETTINGS.shop_name} (composition ${SETTINGS.comp_rate}%, A4)`);
+  console.log(`2. settings: ${SETTINGS.shop_name} (composition)`);
 
   /* 3. owner login (email + password) */
   let owner = (await q("SELECT id, email FROM {users} WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1")).row;
@@ -153,7 +151,7 @@ async function run() {
   /* 4. products (no photos) */
   const prod = [];
   for (const [name, details, category, price, hsn] of PRODUCTS) {
-    const r = await q('INSERT INTO {products} (name, details, category, price, hsn, barcode, photo, photo_name, active) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, 1)', [name, details, category, money(price * 100), hsn]);
+    const r = await q('INSERT INTO {products} (name, details, category_id, price, hsn, barcode, photo, photo_name, active) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, 1)', [name, details, await categoryId(category), money(price * 100), hsn]);
     prod.push({ id: r.insertId, name, details, hsn, category, rate: price * 100 });
   }
   console.log(`4. ${prod.length} products`);

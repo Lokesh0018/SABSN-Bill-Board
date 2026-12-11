@@ -62,15 +62,10 @@ before(async () => {
 });
 after(async () => { if (RUN && c) await c.post('auth/logout', {}); });
 
-t('auth: me, account, pass-check, wrong passwords', async () => {
+t('auth: me, account', async () => {
   const me = await c.get('auth/me');
   ok(me, 'me'); assert.equal(me.data.user.role, 'owner'); assert.equal(me.data.setup, false); assert.ok(!('license' in me.data));
   const acc = await c.get('auth/account'); ok(acc, 'account'); assert.equal(acc.data.email, EMAIL);
-  ok(await c.post('auth/pass-check', { password: PASSWORD }), 'pass-check right');
-  err(await c.post('auth/pass-check', { password: 'wrongpass1' }), 403, 'pass-check wrong', /Wrong password/);
-  err(await c.post('auth/pass-check', { password: '' }), 400, 'pass-check empty');
-  err(await c.post('users/add', {}), 403, 'users/add is off');
-  ok(await c.get('users'), 'users');
 });
 
 t('auth: change email + password and back', async () => {
@@ -93,9 +88,10 @@ t('dashboard + badges, removed plan/payment routes', async () => {
   assert.equal(d.data.trend.length, 14);
   assert.ok(Array.isArray(d.data.dues.top));
   const b = await c.get('badges'); ok(b, 'badges');
-  for (const k of ['dues', 'gst', 'phones']) assert.equal(typeof b.data[k], 'number', `badges.${k}`);
+  assert.equal(typeof b.data.dues, 'number', 'badges.dues');
   assert.ok(!('plan' in b.data), 'no plan badge');
-  for (const [m, r] of [['GET', 'plans'], ['GET', 'plan'], ['POST', 'pay/start'], ['POST', 'autopay/start'], ['POST', 'license/activate']])
+  for (const [m, r] of [['GET', 'plans'], ['GET', 'plan'], ['POST', 'pay/start'], ['POST', 'autopay/start'], ['POST', 'license/activate'],
+    ['POST', 'bills'], ['GET', 'customers/search'], ['POST', 'auth/pass-check'], ['GET', 'users'], ['POST', 'settings/gst'], ['GET', 'gst/overview'], ['GET', 'purchases']])
     assert.equal((await c.call(m, r, m === 'POST' ? { body: {} } : {})).status, 404, `${r} removed`);
   for (const p of ['api/rzp.php', 'api/tg.php', 'api/legal.php']) assert.equal((await fetch(new URL(p, BASE), { method: 'POST' })).status, 404, `${p} removed`);
 });
@@ -139,22 +135,24 @@ t('products: add (no price), edit, hide/show, sales, photos, template, import, d
 let billId, laterId, custId;
 t('bills: create, same ref twice, validation, list/search/get/export, cancel', async () => {
   const s = (await c.get('auth/me')).data.settings;
-  const line = svc ? { id: svc.id, qty: 1, rate: 2500 } : { id: pid, qty: 2, rate: 150 };
-  err(await c.post('bills', { ref: ref(), name: 'X', sl_no: 'F1', phone: '9876543210', paid_by: 'Cash', items: [{ id: pid, qty: 1, rate: '' }] }), 400, 'missing price');
-  err(await c.post('bills', { ref: 'bad', name: 'X', sl_no: 'F1', phone: '9876543210', paid_by: 'Cash', items: [line] }), 400, 'bad ref');
-  err(await c.post('bills', { ref: ref(), name: 'X', sl_no: 'F1', phone: '123', paid_by: 'Cash', items: [line] }), 400, 'bad phone');
-  err(await c.post('bills', { ref: ref(), name: 'X', sl_no: 'F1', phone: '9876543210', paid_by: 'Bitcoin', items: [line] }), 400, 'bad pay mode');
-  err(await c.post('bills', { ref: ref(), name: 'X', sl_no: 'F1', phone: '9876543210', paid_by: 'Cash', items: [] }), 400, 'no items');
+  const line = svc ? { name: svc.name, qty: 1, rate: 2500 } : { name: 'Test Croton (big)', qty: 2, rate: 150 };
+  const day = new Date().toISOString().slice(0, 10);
+  const base = { name: 'Xy', sl_no: 'F1', phone: '9876543210', date: day, paid_by: 'Cash' };
+  err(await c.post('bills/custom', { ...base, ref: ref(), items: [{ name: 'Test Croton (big)', qty: 1, rate: '' }] }), 400, 'missing price');
+  err(await c.post('bills/custom', { ...base, ref: 'bad', items: [line] }), 400, 'bad ref');
+  err(await c.post('bills/custom', { ...base, ref: ref(), phone: '123', items: [line] }), 400, 'bad phone');
+  err(await c.post('bills/custom', { ...base, ref: ref(), paid_by: 'Bitcoin', items: [line] }), 400, 'bad pay mode');
+  err(await c.post('bills/custom', { ...base, ref: ref(), items: [] }), 400, 'no items');
   const r1 = ref();
-  const body = { ref: r1, name: 'Feature Test Farms', sl_no: 'FT-' + Date.now().toString().slice(-6), phone: '9876501234', gstin: '', paid_by: 'Cash', items: [line, { id: pid, qty: 3, rate: '120.50' }] };
-  const b1 = await c.post('bills', body); ok(b1, 'bill');
+  const body = { ref: r1, name: 'Feature Test Farms', sl_no: 'FT-' + Date.now().toString().slice(-6), phone: '9876501234', date: day, paid_by: 'Cash', items: [line, { name: 'Test Croton (big)', qty: 3, rate: '120.50' }] };
+  const b1 = await c.post('bills/custom', body); ok(b1, 'bill');
   billId = b1.data.bill.id;
   assert.equal(b1.data.bill.total, Math.round((line.qty * line.rate + 3 * 120.5) * 100) / 100, 'total = sum of lines');
   assert.equal(b1.data.bill.items.length, 2);
   assert.equal(Number(b1.data.bill.bill_no), Number(s.next_bill_no), 'bill number = settings.next_bill_no');
-  const again = await c.post('bills', body); ok(again, 'same ref again');
+  const again = await c.post('bills/custom', body); ok(again, 'same ref again');
   assert.equal(again.data.bill.id, billId, 'a double tap with the same ref does not make a second bill');
-  const later = await c.post('bills', { ...body, ref: ref(), sl_no: 'FT-L' + Date.now().toString().slice(-5), paid_by: 'Later', items: [{ id: pid, qty: 1, rate: 999 }] });
+  const later = await c.post('bills/custom', { ...body, ref: ref(), sl_no: 'FT-L' + Date.now().toString().slice(-5), paid_by: 'Later', items: [{ name: 'Test Croton (big)', qty: 1, rate: 999 }] });
   ok(later, 'pay-later bill'); laterId = later.data.bill.id;
   custId = later.data.bill.customer?.id ?? later.data.bill.customer_id;
 
@@ -168,7 +166,6 @@ t('bills: create, same ref twice, validation, list/search/get/export, cancel', a
   err(await c.get('bills/get', { id: 99999999 }), 404, 'missing bill');
   const ex = await c.get('bills/export', { f: 'month' }); ok(ex, 'export'); assert.match(ex.type, /csv/); assert.ok(ex.buf.length > 20);
   ok(await c.get('customers/lookup', { phone: '9876501234' }), 'customer lookup');
-  ok(await c.get('customers/search', { q: 'Feature' }), 'customer search');
   err(await c.post('bills/cancel', { id: billId, password: PASSWORD, reason: 'x' }), 400, 'cancel needs a reason');
   err(await c.post('bills/cancel', { id: billId, password: 'wrongpass1', reason: 'feature test' }), 403, 'cancel wrong password');
   ok(await c.post('bills/cancel', { id: billId, password: PASSWORD, reason: 'feature test' }), 'cancel');
@@ -212,7 +209,7 @@ t('reports: every filter', async () => {
   ok(await c.get('reports', { f: 'range', from: '2026-11-15', to: '2026-12-05' }), 'reports range');
 });
 
-t('settings: save round trip, bill number guard, GST on bills', async () => {
+t('settings: save round trip, bill number guard', async () => {
   const s = (await c.get('auth/me')).data.settings;
   const save = { shop_name: s.shop_name, tagline: s.tagline, bill_header: s.bill_header, address: s.address, phone1: s.phone1, phone2: s.phone2, gstin: s.gstin, jurisdiction: s.jurisdiction, terms: s.terms, print_mode: s.print_mode, next_bill_no: s.next_bill_no, gst_scheme: s.gst_scheme };
   err(await c.post('settings', { ...save, next_bill_no: 1 }), 400, 'next bill number below last bill', /more than/);
@@ -220,48 +217,15 @@ t('settings: save round trip, bill number guard, GST on bills', async () => {
   const r = await c.post('settings', { ...save, tagline: 'Feature test tagline' }); ok(r, 'settings save');
   assert.equal(r.data.settings.tagline, 'Feature test tagline');
   ok(await c.post('settings', save), 'settings back');
-  err(await c.post('settings/gst', { on: true, rate: 18, mode: 'add' }), 409, 'GST on bills needs regular GST');
 });
 
-t('GST: overview, returns, exports, filing, purchases with photo', async () => {
-  for (const r of ['gst/overview', 'gst/gstr4', 'gst/hsn', 'gst/split', 'gst/report']) ok(await c.get(r), r);
-  for (const qn of [1, 2, 3, 4]) ok(await c.get('gst/cmp08', { q: qn }), `cmp08 q${qn}`);
-  err(await c.get('gst/overview', { fy: '2026-29' }), 400, 'bad FY');
-  const x = await c.get('gst/export', { format: 'xlsx' }); ok(x, 'xlsx'); assert.equal(x.buf.toString('ascii', 0, 2), 'PK', 'xlsx is a zip');
-  const j = await c.get('gst/export', { format: 'json' }); ok(j, 'json export');
-  err(await c.get('gst/export', { format: 'pdf' }), 400, 'bad export format');
-  ok(await c.post('gst/settings', { comp_rate: 1 }), 'comp rate');
-  const today = new Date().toISOString().slice(0, 10);
-  const fy = (await c.get('gst/overview')).data;
-  const fyName = fy.fy || fy.year || '2026-27';
-  err(await c.post('gst/filed', { form: 'CMP-08', period: 'nope', filed_on: today }), 400, 'bad period');
-  ok(await c.post('gst/filed', { form: 'CMP-08', period: `${fyName}-Q1`, filed_on: today, arn: 'AA370926123456X', amount_paid: 120 }), 'mark filed');
-  ok(await c.post('gst/unfile', { form: 'CMP-08', period: `${fyName}-Q1` }), 'unfile');
-
-  err(await c.post('purchases/save', { date: today, supplier: '', taxable: 100 }), 400, 'purchase without supplier');
-  const ps = await c.post('purchases/save', { date: today, supplier: 'Feature Seeds Co', gstin: '', inv_no: 'INV-' + Date.now().toString().slice(-7), taxable: 1000, cgst: 25, sgst: 25, igst: 0, rcm: false, note: 'feature test' });
-  ok(ps, 'purchase save');
-  const list = await c.get('purchases'); ok(list, 'purchases');
-  const p = (list.data.purchases || list.data.rows || []).find(r => r.supplier === 'Feature Seeds Co');
-  assert.ok(p, 'saved purchase listed');
-  const fd = new FormData(); fd.set('id', String(p.id)); fd.set('file', new Blob([PNG], { type: 'image/png' }), 'bill.png');
-  ok(await c.form('purchases/photo', fd), 'purchase photo');
-  const view = await c.get('purchases/photo', { id: p.id }); ok(view, 'purchase photo view'); assert.equal(view.type.split(';')[0], 'image/jpeg');
-  ok(await c.post('purchases/delete', { id: p.id }), 'purchase delete');
-});
-
-t('devices + backup', async () => {
-  const dv = await c.get('devices'); ok(dv, 'devices');
-  const cur = dv.data.devices.find(d => d.current);
-  assert.ok(cur, 'this device is listed as current');
-  ok(await c.post('devices/rename', { id: cur.id, name: 'Feature test PC' }), 'rename');
-  err(await c.post('devices/remove', { id: cur.id }), 400, 'cannot remove the device in use');
+t('backup', async () => {
   const bk = await c.get('backup'); ok(bk, 'backup'); assert.match(bk.buf.toString('utf8'), /INSERT INTO `bills`/); assert.ok(!/\$2[aby]\$/.test(bk.buf.toString('utf8')), 'no password hashes in a backup');
 });
 
 t('security: login required, CSRF, bad input, files', async () => {
   const anon = client(); await anon.get('auth/me');
-  for (const r of ['dashboard', 'bills', 'products', 'reports', 'backup', 'gst/overview']) {
+  for (const r of ['dashboard', 'bills', 'products', 'reports', 'backup', 'gstins']) {
     const x = await anon.get(r);
     assert.ok([401, 403].includes(x.status), `${r} without login: ${x.status}`);
   }

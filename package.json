@@ -19,13 +19,13 @@
     "set-login": "node server/scripts/set-login.js",
     "add:services": "node server/scripts/add-services.js",
     "pack": "node deploy/build.mjs",
-    "test": "node --test \"tests/*.test.mjs\""
+    "test": "node --test \"tests/*.test.mjs\"",
+    "backup:db": "node server/scripts/backup-db.js"
   },
   "dependencies": {
     "@jimp/wasm-webp": "^2.3.0",
     "bcryptjs": "^3.0.3",
     "busboy": "^1.6.0",
-    "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.4",
     "jimp": "^2.3.0",
     "mysql2": "^3.26.4"

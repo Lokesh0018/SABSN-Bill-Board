@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, Navigate, useNavigate } from 'react-router';
 import { ArrowDownRight, ArrowUpRight, Download, Plus, Receipt, RefreshCw } from 'lucide-react';
 import { apiGet, download } from '@/api/client';
-import { ErrorState } from '@/components/ui';
+import { ErrorState, PageHeader } from '@/components/ui';
 import { useIsOwner, useSession } from '@/stores/session';
 import { billNo, payLabel } from '@/lib/bill';
 import { cn } from '@/lib/cn';
@@ -35,7 +35,7 @@ const HATCH = 'repeating-linear-gradient(135deg,#C9D3CC 0 2px,transparent 2px 7p
 
 function Panel({ title, action, className, children }: { title: string; action?: ReactNode; className?: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className={cn('flex min-w-0 flex-col rounded-[24px] bg-white p-5 shadow-[0_1px_2px_rgba(16,40,28,.04)] md:p-6', className)}>
+    <section aria-label={title} className={cn('card flex min-w-0 flex-col p-5 md:p-6', className)}>
       <header className="mb-4 flex items-center gap-3">
         <h2 className="flex-1 text-[17px] font-bold tracking-tight text-ink">{title}</h2>
         {action}
@@ -71,7 +71,7 @@ function Kpi({ to, label, value, foot, hero }: { to: string; label: string; valu
   return (
     <Link to={to} className={cn('group relative flex min-h-[150px] cursor-pointer flex-col overflow-hidden rounded-[24px] p-5 transition-shadow duration-200',
       hero ? 'bg-[radial-gradient(120%_120%_at_0%_100%,#2E8A5B_0%,#14603F_45%,#0B3F2B_100%)] text-white shadow-[0_14px_30px_rgba(11,63,43,.28)]'
-        : 'bg-white text-ink shadow-[0_1px_2px_rgba(16,40,28,.04)] hover:shadow-[0_10px_26px_rgba(16,40,28,.08)]')}>
+        : 'bg-white text-ink shadow-card hover:shadow-[0_10px_26px_rgba(16,40,28,.08)]')}>
       <div className="flex items-start justify-between gap-3">
         <span className={cn('text-[15px] font-semibold', hero ? 'text-white' : 'text-ink')}>{label}</span>
         <span aria-hidden className={cn('grid size-9 shrink-0 place-items-center rounded-full border transition-colors duration-150',
@@ -272,27 +272,23 @@ export function DashboardPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 px-4 py-5 md:px-7 md:py-7">
-      {/* header */}
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[30px] font-bold leading-tight tracking-tight text-ink md:text-[38px]">Dashboard</h1>
-          <p className="mt-1 text-[14px] text-ink-3">{greeting()}{user?.name ? `, ${user.name}` : ''}. Today's sales, bills and pay later at a glance.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button type="button" onClick={() => q.refetch()} aria-label="Refresh" title="Refresh"
-            className="grid size-12 cursor-pointer place-items-center rounded-full border border-line bg-white text-ink-2 transition-colors duration-150 hover:text-ink">
-            <RefreshCw className={cn('size-[18px]', q.isFetching && 'animate-spin motion-reduce:animate-none')} aria-hidden />
-          </button>
-          <button type="button" onClick={() => navigate('/bill')}
-            className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] px-6 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_rgba(11,63,43,.25)] transition-[filter] duration-150 hover:brightness-110">
-            <Plus className="size-4" aria-hidden /> New Bill
-          </button>
-          <button type="button" onClick={() => { download('bills/export', { f: 'month' }); toast('Excel file downloading…'); }}
-            className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full border-2 border-brand-800 bg-white px-5 text-[14.5px] font-semibold text-brand-800 transition-colors duration-150 hover:bg-brand-50">
-            <Download className="size-4" aria-hidden /> Download Excel
-          </button>
-        </div>
-      </div>
+      <PageHeader title="Dashboard" subtitle={<>{greeting()}{user?.name ? `, ${user.name}` : ''}. Today's sales, bills and pay later at a glance.</>}
+        actions={<>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button type="button" onClick={() => q.refetch()} aria-label="Refresh" title="Refresh"
+              className="grid size-12 cursor-pointer place-items-center rounded-full border border-line bg-white text-ink-2 transition-colors duration-150 hover:text-ink">
+              <RefreshCw className={cn('size-[18px]', q.isFetching && 'animate-spin motion-reduce:animate-none')} aria-hidden />
+            </button>
+            <button type="button" onClick={() => navigate('/bill')}
+              className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-cta px-6 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_rgba(11,63,43,.25)] transition-[filter] duration-150 hover:brightness-110">
+              <Plus className="size-4" aria-hidden /> New Bill
+            </button>
+            <button type="button" onClick={() => { download('bills/export', { f: 'month' }); toast('Excel file downloading…'); }}
+              className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full border-2 border-brand-800 bg-white px-5 text-[14.5px] font-semibold text-brand-800 transition-colors duration-150 hover:bg-brand-50">
+              <Download className="size-4" aria-hidden /> Download Excel
+            </button>
+          </div>
+        </>} />
 
       {q.isError ? <ErrorState message={q.error.message} onRetry={() => q.refetch()} /> : !d ? (
         <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map(i => <div key={i} className="h-[150px] animate-pulse rounded-[24px] bg-white motion-reduce:animate-none" />)}</div>
@@ -356,7 +352,7 @@ export function DashboardPage() {
               <Gauge cash={d.month.cash} upi={d.month.upi} later={d.month.later} />
             </Panel>
 
-            <section aria-label="Shop" className="relative flex min-h-[260px] flex-col overflow-hidden rounded-[24px] bg-[radial-gradient(120%_90%_at_100%_100%,#2E8A5B_0%,#0F4A32_45%,#06281B_100%)] p-6 text-white lg:col-span-2 xl:col-span-1">
+            <section aria-label="Shop" className="relative flex min-h-[260px] flex-col overflow-hidden rounded-[24px] bg-hero-deep p-6 text-white lg:col-span-2 xl:col-span-1">
               <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-25" viewBox="0 0 300 260" preserveAspectRatio="none" fill="none" stroke="#8FD3A8" strokeWidth=".8">
                 {Array.from({ length: 9 }, (_, i) => <path key={i} d={`M -20 ${170 + i * 12} C 80 ${110 + i * 14}, 170 ${250 - i * 6}, 320 ${120 + i * 15}`} />)}
               </svg>

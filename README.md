@@ -2,7 +2,7 @@
 
 Billing app for the nursery: owner login with email + password → dashboard → bills printed on the nursery letterhead
 (Bill / Bill of Supply / Tax Invoice), 3-inch receipts, products (plants, pots, supplies), pay-later customers, reports,
-GST returns (CMP-08, GSTR-4, CA pack). One shop, everything on, no licence keys or plans. Runs on **Node.js** + MySQL.
+the shop's GST numbers. One shop, everything on, no licence keys or plans. Runs on **Node.js** + MySQL.
 
 ## Folder layout
 
@@ -10,7 +10,7 @@ GST returns (CMP-08, GSTR-4, CA pack). One shop, everything on, no licence keys 
 package.json            Root: Node.js server dependencies + every command (npm run dev / build / start / test …)
 server/                 Node.js API (no framework): src/index.js = web server + routes, src/core.js = DB, session, login, validation
   src/modules/          auth (login, first-run setup, account), devices, settings (+ dashboard, reports, backup),
-                        products, bills (+ customers, pay later), gst (returns, purchases, CA pack)
+                        products, bills (+ customers, pay later, Excel export), gstnumbers (the shop's GST numbers), xlsx
   sql/schema.sql        the database (one set of tables); sql/migrate.js creates / upgrades it (npm run migrate)
   scripts/              setup (first time on a computer), seed-demo, set-login (reset email/password), add-services
   uploads/products/     product photos (kept on the server)

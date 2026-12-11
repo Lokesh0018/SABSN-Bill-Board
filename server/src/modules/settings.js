@@ -1,12 +1,11 @@
 /** Shop settings (owner) + reports + backup + dashboard + menu badges. (Port of settings.php) */
 import mysql from 'mysql2';
 import {
-  audit, begin, body, commit, date, fail, kvRead, needOwner, numberFormat, out, q, qs, rollback, sendRaw,
+  audit, begin, body, commit, date, fail, kvRead, needOwner, out, q, qr, qs, rollback, sendRaw,
   shopFileName, shopId, strOf, strtotime, today, vDate, vGstin, vInt, vStr, vText,
 } from '../core.js';
 import { publicSettings } from './auth.js';
-import { BILL_GST_RATES, duesByCustomer } from './bills.js';
-import { cmp08Calc, fyParam, fyRange, gstSettings, gstr4Calc, quarter } from './gst.js';
+import { duesByCustomer } from './bills.js';
 
 export async function rSettingsSave() {
   const o = await needOwner();
@@ -36,22 +35,6 @@ export async function rSettingsSave() {
     [...d, next, scheme]);
   await commit();
   await audit(Number(o.id), 'settings_save', Number(cur) !== next ? `next_bill_no ${cur} → ${next}` : '');
-  out({ ok: true, settings: await publicSettings() });
-}
-
-/** GST on bills: ON/OFF, rate, on top / included. Saved at once; the very next bill uses it, old bills never change. */
-export async function rSettingsBillGst() {
-  const o = await needOwner(); const b = body();
-  const on = b.on === true;
-  const rate = numberFormat(parseFloat(strOf(String(b.rate ?? ''), 'GST %')) || 0, 2, '.', '');
-  if (!BILL_GST_RATES.includes(rate)) fail('Choose a GST % from the list.');
-  const mode = String(b.mode ?? '');
-  const sch = (await q('SELECT gstin, gst_scheme FROM {settings} WHERE id = 1')).row;
-  if (on && (sch.gstin === '' || sch.gst_scheme !== 'regular')) fail('GST on bills is only for Regular GST shops. In Settings → Shop profile add your GSTIN and choose "Regular GST" first.', 409);
-  if (!['add', 'incl'].includes(mode)) fail('Choose how GST is applied.');
-  const old = (await q('SELECT bill_gst_on, bill_gst_rate, bill_gst_mode FROM {settings} WHERE id = 1')).row;
-  await q('UPDATE {settings} SET bill_gst_on = ?, bill_gst_rate = ?, bill_gst_mode = ? WHERE id = 1', [on ? 1 : 0, rate, mode]);
-  await audit(Number(o.id), 'bill_gst', `${old.bill_gst_on ? 'ON' : 'OFF'} ${Number(old.bill_gst_rate)}% ${old.bill_gst_mode} -> ${on ? 'ON' : 'OFF'} ${Number(rate)}% ${mode}`);
   out({ ok: true, settings: await publicSettings() });
 }
 
@@ -85,27 +68,51 @@ export async function rReports() {
     [from, to] = [first || today(), today() > last ? today() : last];
   }
   const R = [from, to];
-  const summary = async (a, z) => nums((await q(`SELECT COUNT(*) bills, COALESCE(SUM(total),0) total, COALESCE(SUM(items_count),0) pcs, COALESCE(MAX(total),0) biggest,
+  const summary = async (a, z) => nums((await qr(`SELECT COUNT(*) bills, COALESCE(SUM(total),0) total, COALESCE(SUM(items_count),0) pcs, COALESCE(MAX(total),0) biggest,
                    COALESCE(SUM(CASE WHEN paid_by='Cash' THEN total WHEN advance_by='Cash' THEN advance END),0) cash, COALESCE(SUM(CASE WHEN paid_by='UPI' THEN total WHEN advance_by='UPI' THEN advance END),0) upi,
                    COALESCE(SUM(CASE WHEN paid_by='Cash' THEN 1 END),0) cash_bills, COALESCE(SUM(CASE WHEN paid_by='UPI' THEN 1 END),0) upi_bills,
                    COALESCE(SUM(CASE WHEN paid_by='Later' THEN total - advance END),0) later, COALESCE(SUM(CASE WHEN paid_by='Later' THEN 1 END),0) later_bills,
                    COUNT(DISTINCT customer_id) customers
             FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ?`, [a, z])).row);
-  const sum = await summary(from, to);
 
   // previous period of the same length (for the ▲/▼ change on the cards)
   const len = Math.trunc((ts(to) - ts(from)) / 86400) + 1;
-  let prev = null;
-  if ((qs('f') ?? '') !== 'all') {
-    const pTo = date('Y-m-d', strtotime(`${from} -1 day`)), pFrom = date('Y-m-d', strtotime(`${from} -${len} days`));
-    prev = { ...(await summary(pFrom, pTo)), from: pFrom, to: pTo };
-  }
-
+  const isAll = (qs('f') ?? '') === 'all';
+  const pTo = date('Y-m-d', strtotime(`${from} -1 day`)), pFrom = date('Y-m-d', strtotime(`${from} -${len} days`));
   // trend: every day (empty days = 0) for up to 62 days, otherwise by month
   const byMonth = len > 62;
-  const rows = byMonth
-    ? (await q("SELECT DATE_FORMAT(bill_date,'%Y-%m') k, SUM(total) t, COUNT(*) n FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY k", R)).rows
-    : (await q("SELECT bill_date k, SUM(total) t, COUNT(*) n FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY k", R)).rows;
+
+  // every query is independent: run them all at once, each on its own connection
+  const [sum, prevSum, rows, cats, top, hours, week, newCust, walkin, topCust, canc, big, best] = await Promise.all([
+    summary(from, to),
+    isAll ? null : summary(pFrom, pTo),
+    qr(byMonth
+      ? "SELECT DATE_FORMAT(bill_date,'%Y-%m') k, SUM(total) t, COUNT(*) n FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY k"
+      : "SELECT bill_date k, SUM(total) t, COUNT(*) n FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY k", R).then(r => r.rows),
+    // category of each line: its product, or (lines typed by name have no product id) the first product with that name — joins, not 2 lookups per line
+    qr(`SELECT COALESCE(c.name, c2.name, 'Other') name, SUM(i.amount) amount, SUM(i.qty) qty
+          FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id
+          LEFT JOIN {products} p ON p.id = i.product_id
+          LEFT JOIN {categories} c ON c.id = p.category_id
+          LEFT JOIN (SELECT name, MIN(id) id FROM {products} GROUP BY name) pn ON i.product_id IS NULL AND pn.name = i.name
+          LEFT JOIN {products} p2 ON p2.id = pn.id
+          LEFT JOIN {categories} c2 ON c2.id = p2.category_id
+         WHERE b.status='ok' AND b.bill_date BETWEEN ? AND ?
+         GROUP BY name ORDER BY amount DESC`, R).then(r => r.rows),
+    qr(`SELECT i.name, SUM(i.qty) qty, SUM(i.amount) amount FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id
+         WHERE b.status='ok' AND b.bill_date BETWEEN ? AND ? GROUP BY i.name ORDER BY amount DESC LIMIT 8`, R).then(r => r.rows),
+    qr("SELECT HOUR(bill_time) h, COUNT(*) n, SUM(total) t FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY h", R).then(r => r.rows),
+    qr("SELECT DAYOFWEEK(bill_date) w, COUNT(*) n, SUM(total) t FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY w", R).then(r => r.rows),
+    qr(`SELECT COUNT(*) FROM (SELECT customer_id FROM {bills} WHERE status='ok' AND customer_id IS NOT NULL
+         GROUP BY customer_id HAVING MIN(bill_date) BETWEEN ? AND ?) x`, R).then(r => Number(r.col)),
+    qr("SELECT COUNT(*) FROM {bills} WHERE status='ok' AND customer_phone='' AND bill_date BETWEEN ? AND ?", R).then(r => Number(r.col)),
+    qr(`SELECT MAX(customer_name) name, customer_phone phone, COUNT(*) bills, SUM(total) amount FROM {bills}
+         WHERE status='ok' AND customer_phone<>'' AND bill_date BETWEEN ? AND ? GROUP BY customer_phone ORDER BY amount DESC LIMIT 5`, R).then(r => r.rows),
+    qr("SELECT COUNT(*) n, COALESCE(SUM(total),0) t FROM {bills} WHERE status='cancelled' AND bill_date BETWEEN ? AND ?", R).then(r => r.row),
+    qr("SELECT IF(sl_no <> '', sl_no, CAST(bill_no AS CHAR)) bill_no, customer_name, total FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? ORDER BY total DESC, bill_no LIMIT 1", R).then(r => r.row),
+    qr("SELECT bill_date d, SUM(total) t FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY bill_date ORDER BY t DESC LIMIT 1", R).then(r => r.row),
+  ]);
+  const prev = prevSum ? { ...prevSum, from: pFrom, to: pTo } : null;
   const got = {}; for (const r of rows) got[r.k] = [Number(r.t), Number(r.n)];
   const trend = [];
   for (let d = ts(from); d <= ts(to); d = byMonth ? strtotime(date('Y-m-01', d) + ' +1 month') : strtotime(date('Y-m-d', d) + ' +1 day')) {
@@ -114,38 +121,13 @@ export async function rReports() {
     if (trend.length > 400) break;
   }
 
-
-  // category of each line: its product, or (lines typed by name on New Bill have no product id) the product with that name
-  const cats = (await q(`SELECT name, SUM(amount) amount, SUM(qty) qty FROM (
-               SELECT COALESCE(NULLIF(COALESCE(
-                 (SELECT p.category FROM {products} p WHERE p.id = i.product_id),
-                 (SELECT p2.category FROM {products} p2 WHERE i.product_id IS NULL AND p2.name = i.name ORDER BY p2.id LIMIT 1)), ''), 'Other') name,
-                 i.amount, i.qty
-               FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id
-               WHERE b.status='ok' AND b.bill_date BETWEEN ? AND ?) x
-             GROUP BY name ORDER BY amount DESC`, R)).rows;
-  const top = (await q(`SELECT i.name, SUM(i.qty) qty, SUM(i.amount) amount FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id
-            WHERE b.status='ok' AND b.bill_date BETWEEN ? AND ? GROUP BY i.name ORDER BY amount DESC LIMIT 8`, R)).rows;
-  const hours = (await q("SELECT HOUR(bill_time) h, COUNT(*) n, SUM(total) t FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY h", R)).rows;
-  const week = (await q("SELECT DAYOFWEEK(bill_date) w, COUNT(*) n, SUM(total) t FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY w", R)).rows;
-  const newCust = Number((await q(`SELECT COUNT(*) FROM (SELECT customer_id FROM {bills} WHERE status='ok' AND customer_id IS NOT NULL
-                     GROUP BY customer_id HAVING MIN(bill_date) BETWEEN ? AND ?) x`, R)).col);
-  const walkin = Number((await q("SELECT COUNT(*) FROM {bills} WHERE status='ok' AND customer_phone='' AND bill_date BETWEEN ? AND ?", R)).col);
-  const topCust = (await q(`SELECT MAX(customer_name) name, customer_phone phone, COUNT(*) bills, SUM(total) amount FROM {bills}
-                WHERE status='ok' AND customer_phone<>'' AND bill_date BETWEEN ? AND ? GROUP BY customer_phone ORDER BY amount DESC LIMIT 5`, R)).rows;
-  const staff = (await q(`SELECT u.name, u.role, COUNT(*) bills, SUM(b.total) amount FROM {bills} b JOIN {users} u ON u.id = b.created_by
-              WHERE b.status='ok' AND b.bill_date BETWEEN ? AND ? GROUP BY u.id, u.name, u.role ORDER BY amount DESC`, R)).rows;
-  const canc = (await q("SELECT COUNT(*) n, COALESCE(SUM(total),0) t FROM {bills} WHERE status='cancelled' AND bill_date BETWEEN ? AND ?", R)).row;
-  const big = (await q("SELECT IF(sl_no <> '', sl_no, CAST(bill_no AS CHAR)) bill_no, customer_name, total FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? ORDER BY total DESC, bill_no LIMIT 1", R)).row;
-  const best = (await q("SELECT bill_date d, SUM(total) t FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY bill_date ORDER BY t DESC LIMIT 1", R)).row;
-
   const num = (list, ints, floats) => list.map(r => { const x = { ...r }; for (const k of ints) x[k] = Math.trunc(Number(x[k])); for (const k of floats) x[k] = Number(x[k]); return x; });
   out({
     from, to, days: len, by_month: byMonth, summary: sum, prev, trend,
     cats: num(cats, ['qty'], ['amount']), top: num(top, ['qty'], ['amount']),
     hours: num(hours, ['h', 'n'], ['t']), week: num(week, ['w', 'n'], ['t']),
     customers: { unique: sum.customers, new: newCust, returning: Math.max(0, sum.customers - newCust), walkin },
-    top_customers: num(topCust, ['bills'], ['amount']), staff: num(staff, ['bills'], ['amount']),
+    top_customers: num(topCust, ['bills'], ['amount']),
     cancelled: { n: Number(canc.n), t: Number(canc.t) },
     biggest: big ? { no: String(big.bill_no), name: big.customer_name, t: Number(big.total) } : null,
     best_day: best ? { d: best.d, t: Number(best.t) } : null,
@@ -156,7 +138,7 @@ export async function rReports() {
 export async function rBackup() {
   const o = await needOwner();
   await audit(Number(o.id), 'backup');
-  const tables = ['settings', 'users', 'products', 'customers', 'bills', 'bill_items', 'purchases', 'gst_filings', 'dues_payments'];
+  const tables = ['settings', 'users', 'categories', 'products', 'customers', 'bills', 'bill_items', 'dues_payments', 'gst_numbers'];
   const parts = [`-- SABSN Billing backup ${date('c')}\n-- Restore: mysql <database> < this file (or phpMyAdmin → Import), then: npm run set-login\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n`];
   for (const t of tables) {
     parts.push(`\nDELETE FROM \`${t}\`;\n`);
@@ -174,29 +156,33 @@ export async function rBackup() {
 export async function rDashboard() {
   await needOwner();
   const t = today();
-  const span = async (a, z) => nums((await q(`SELECT COUNT(*) bills, COALESCE(SUM(total),0) total, COALESCE(SUM(items_count),0) pcs,
+  const span = async (a, z) => nums((await qr(`SELECT COUNT(*) bills, COALESCE(SUM(total),0) total, COALESCE(SUM(items_count),0) pcs,
           COALESCE(SUM(CASE WHEN paid_by='Cash' THEN total WHEN advance_by='Cash' THEN advance END),0) cash,
           COALESCE(SUM(CASE WHEN paid_by='UPI' THEN total WHEN advance_by='UPI' THEN advance END),0) upi,
           COALESCE(SUM(CASE WHEN paid_by='Later' THEN total - advance END),0) later
       FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ?`, [a, z])).row);
-  const day = ymd => span(ymd, ymd);
-  // 14 days, empty days = 0
-  const from14 = date('Y-m-d', strtotime('-13 days'));
-  const got = {};
-  for (const r of (await q("SELECT bill_date k, SUM(total) t, COUNT(*) n FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY k", [from14, t])).rows) got[r.k] = [Number(r.t), Number(r.n)];
-  const trend = [];
-  for (let d = strtotime(from14); d <= strtotime(t); d = strtotime(date('Y-m-d', d) + ' +1 day')) { const k = date('Y-m-d', d); trend.push({ k, t: got[k]?.[0] ?? 0, n: got[k]?.[1] ?? 0 }); }
+  const from14 = date('Y-m-d', strtotime('-13 days'));   // 14 days, empty days = 0
+  const yday = date('Y-m-d', strtotime('-1 day'));
   // this month vs the same days of last month
   const lmFrom = date('Y-m-01', strtotime('first day of last month'));
   const lmEnd = date('Y-m-t', strtotime(lmFrom));
   const lmTo = lmFrom.slice(0, 8) + date('d') <= lmEnd ? lmFrom.slice(0, 8) + date('d') : lmEnd;
-  const recent = (await q('SELECT id, bill_no, sl_no, bill_date, bill_time, customer_name, total, items_count, paid_by, kind, status FROM {bills} ORDER BY id DESC LIMIT 8')).rows;
-  const dueMap = Object.entries(await duesByCustomer()).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+
+  // independent reads, all at once
+  const [today_, yesterday, month, lastMonth, days, recent, dueAll] = await Promise.all([
+    span(t, t), span(yday, yday), span(date('Y-m-01'), t), span(lmFrom, lmTo),
+    qr("SELECT bill_date k, SUM(total) t, COUNT(*) n FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY k", [from14, t]).then(r => r.rows),
+    qr('SELECT id, bill_no, sl_no, bill_date, bill_time, customer_name, total, items_count, paid_by, kind, status FROM {bills} ORDER BY id DESC LIMIT 8').then(r => r.rows),
+    duesByCustomer(),
+  ]);
+  const got = {}; for (const r of days) got[r.k] = [Number(r.t), Number(r.n)];
+  const trend = [];
+  for (let d = strtotime(from14); d <= strtotime(t); d = strtotime(date('Y-m-d', d) + ' +1 day')) { const k = date('Y-m-d', d); trend.push({ k, t: got[k]?.[0] ?? 0, n: got[k]?.[1] ?? 0 }); }
+  const dueMap = Object.entries(dueAll).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const topIds = dueMap.slice(0, 5).map(([id]) => Number(id));
-  const names = topIds.length ? (await q(`SELECT id, name, phone FROM {customers} WHERE id IN (${topIds.map(() => '?').join(',')})`, topIds)).rows : [];
+  const names = topIds.length ? (await qr(`SELECT id, name, phone FROM {customers} WHERE id IN (${topIds.map(() => '?').join(',')})`, topIds)).rows : [];
   out({
-    today: await day(t), yesterday: await day(date('Y-m-d', strtotime('-1 day'))),
-    month: await span(date('Y-m-01'), t), last_month: await span(lmFrom, lmTo),
+    today: today_, yesterday, month, last_month: lastMonth,
     trend,
     recent: recent.map(r => ({ id: Number(r.id), bill_no: Number(r.bill_no), sl_no: String(r.sl_no), date: r.bill_date, time: String(r.bill_time).slice(0, 5),
       customer: String(r.customer_name), total: Number(r.total), items: Number(r.items_count), paid_by: r.paid_by, kind: r.kind, status: r.status })),
@@ -213,17 +199,5 @@ export async function rBadges() {
   const seen = Number((await kvRead('dues_seen_' + shopId())) ?? 0);   // new Pay later customers since the owner last opened Pay later
   const fresh = (await q("SELECT DISTINCT customer_id FROM {bills} WHERE paid_by = 'Later' AND status = 'ok' AND customer_id IS NOT NULL AND id > ?", [seen])).cols.map(Number);
   const dues = Object.values(await duesByCustomer(fresh)).filter(v => v > 0).length;
-  let gst = 0;   // composition returns waiting this financial year (same as the GST Home "to do" card)
-  const g = await gstSettings();
-  if (g.gst_scheme === 'composition') {
-    const fy = await fyParam();
-    for (const qn of [1, 2, 3, 4]) {
-      const [, to] = await quarter(fy, qn);
-      if (to >= today()) continue;
-      if (['due', 'overdue'].includes((await cmp08Calc(fy, qn, g.comp_rate)).status)) gst++;
-    }
-    if (today() > (await fyRange(fy))[1] && ['due', 'overdue'].includes((await gstr4Calc(fy, g.comp_rate)).status)) gst++;
-  }
-  const phones = Number((await q('SELECT COUNT(*) FROM {devices} WHERE revoked = 0')).col);
-  out({ dues, gst, phones });
+  out({ dues });
 }

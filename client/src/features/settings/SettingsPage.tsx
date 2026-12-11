@@ -4,7 +4,7 @@ import { DatabaseBackup, Download, FileText, KeyRound, Loader2, Mail, Printer, S
 import { apiGet, apiPost, download } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
 import { Page } from '@/app/layout/AppLayout';
-import { Field, FormError, PageLoader } from '@/components/ui';
+import { Field, FormError, PageLoader, PageHeader } from '@/components/ui';
 import { openDialog } from '@/stores/dialogs';
 import { useSession } from '@/stores/session';
 import { errorText, toast } from '@/lib/notify';
@@ -61,26 +61,22 @@ function SettingsForm() {
   const I = 'input h-11 rounded-xl';
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-5 px-4 py-5 md:px-7 md:py-7">
-      {/* header (dashboard style) */}
-      <div className="flex flex-wrap items-end gap-4">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-[30px] font-bold leading-tight tracking-tight text-ink md:text-[38px]">Settings</h1>
-          <p className="mt-1 text-[14px] text-ink-3">Set once. Every bill, receipt and PDF uses these details.</p>
-        </div>
-        <div className="flex items-center gap-2.5 max-md:hidden">
-          {dirty && <button type="button" onClick={discard} className="inline-flex h-12 cursor-pointer items-center rounded-full border border-line bg-white px-5 text-[14px] font-semibold text-ink-2 transition-colors duration-150 hover:text-ink">Discard</button>}
-          <button type="button" onClick={save} disabled={busy || !dirty}
-            className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-[linear-gradient(135deg,#1F7A4D,#0B3F2B)] px-6 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_rgba(11,63,43,.25)] transition-[filter,opacity] duration-150 hover:brightness-110 disabled:cursor-default disabled:opacity-50 disabled:shadow-none disabled:hover:brightness-100">
-            {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Save className="size-4" aria-hidden />}{dirty ? 'Save changes' : 'All saved'}
-          </button>
-        </div>
-      </div>
+      <PageHeader title="Settings" subtitle="Set once. Every bill, receipt and PDF uses these details."
+        actions={<>
+          <div className="flex items-center gap-2.5 max-md:hidden">
+            {dirty && <button type="button" onClick={discard} className="inline-flex h-12 cursor-pointer items-center rounded-full border border-line bg-white px-5 text-[14px] font-semibold text-ink-2 transition-colors duration-150 hover:text-ink">Discard</button>}
+            <button type="button" onClick={save} disabled={busy || !dirty}
+              className="inline-flex h-12 cursor-pointer items-center gap-2 rounded-full bg-cta px-6 text-[14.5px] font-semibold text-white shadow-[0_8px_20px_rgba(11,63,43,.25)] transition-[filter,opacity] duration-150 hover:brightness-110 disabled:cursor-default disabled:opacity-50 disabled:shadow-none disabled:hover:brightness-100">
+              {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Save className="size-4" aria-hidden />}{dirty ? 'Save changes' : 'All saved'}
+            </button>
+          </div>
+        </>} />
       <FormError>{err}</FormError>
 
       <div className="grid items-start gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
         {/* left: live bill-header preview + section menu */}
         <aside className="flex flex-col gap-5 lg:sticky lg:top-0">
-          <section aria-label="Bill header preview" className="relative overflow-hidden rounded-[24px] bg-[radial-gradient(120%_90%_at_100%_100%,#2E8A5B_0%,#0F4A32_45%,#06281B_100%)] p-6 text-white">
+          <section aria-label="Bill header preview" className="relative overflow-hidden rounded-[24px] bg-hero-deep p-6 text-white">
             <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-20" viewBox="0 0 300 300" preserveAspectRatio="none" fill="none" stroke="#8FD3A8" strokeWidth=".8">
               {Array.from({ length: 9 }, (_, i) => <path key={i} d={`M -20 ${190 + i * 12} C 80 ${130 + i * 14}, 170 ${270 - i * 6}, 320 ${140 + i * 15}`} />)}
             </svg>
@@ -102,7 +98,7 @@ function SettingsForm() {
             </div>
           </section>
 
-          <nav aria-label="Settings sections" className="hidden rounded-[24px] bg-white p-3 shadow-[0_1px_2px_rgba(16,40,28,.04)] lg:block">
+          <nav aria-label="Settings sections" className="card hidden p-3 lg:block">
             {SECTIONS.map(x => {
               const on = active === x.id;
               return (

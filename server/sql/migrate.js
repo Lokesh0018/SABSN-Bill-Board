@@ -13,7 +13,7 @@ import { parseArgs } from 'node:util';
 import mysql from 'mysql2';
 import { ROOT, SERVER_DIR, UPLOADS_DIR, cfg, closePool, date, newContext, q, withContext } from '../src/core.js';
 
-const { values: opt } = parseArgs({ strict: false, options: { shop: { type: 'string' }, 'dry-run': { type: 'boolean' }, help: { type: 'boolean' } } });
+const { values: opt } = parseArgs({ strict: false, options: { shop: { type: 'string' }, 'dry-run': { type: 'boolean' }, 'drop-old-data': { type: 'boolean' }, help: { type: 'boolean' } } });
 if (opt.help) { console.log('npm run migrate [-- --shop=ID] [-- --dry-run]'); process.exit(0); }
 const DRY = !!opt['dry-run'];
 
@@ -38,8 +38,6 @@ const COPY = [
   ['bills', 'bills'],
   ['bill_items', 'bill_items'],
   ['dues_payments', 'dues_payments'],
-  ['purchases', 'purchases'],
-  ['gst_filings', 'gst_filings'],
   ['audit_log', 'audit_log'],
   ['login_attempts', 'login_attempts'],
 ];
@@ -88,7 +86,11 @@ async function convertOldLayout() {
       console.log(`  ${src} → ${to}: ${n} rows (${pairs.length} columns)`);
       if (DRY) continue;
       await q(`DELETE FROM \`${to}\``);
-      if (n) await q(`INSERT INTO \`${to}\` (${pairs.map(([, d]) => `\`${d}\``).join(',')}) SELECT ${pairs.map(([s]) => `\`${s}\``).join(',')} FROM \`${src}\``);
+      if (to === 'products' && srcCols.includes('category') && dstCols.has('category_id')) {   // old text category → categories table
+        await q(`INSERT IGNORE INTO categories (name) SELECT DISTINCT IF(category = '', 'Other', category) FROM \`${src}\``);
+        pairs.push(["(SELECT c.id FROM categories c WHERE c.name = IF(category = '', 'Other', category))", 'category_id']);
+      }
+      if (n) await q(`INSERT INTO \`${to}\` (${pairs.map(([, d]) => `\`${d}\``).join(',')}) SELECT ${pairs.map(([s]) => (s.startsWith('(') ? s : `\`${s}\``)).join(',')} FROM \`${src}\``);
     }
     // the owner's login email lived on the shop row
     if (!DRY && shop.owner_email) await q("UPDATE users SET email = ? WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1", [String(shop.owner_email).toLowerCase()]);
@@ -173,6 +175,57 @@ async function gstNumbers() {
   }
 }
 
+/** Indexes added for speed (safe to run again: only missing ones are created). */
+async function perfIndexes() {
+  const want = [['bills', 'idx_sl_no', '(`sl_no`)'], ['bills', 'idx_seller_gstin', '(`seller_gstin`)']];
+  for (const [t, name, cols] of want) {
+    const has = Number((await q(`SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?`, [t, name])).col);
+    if (has) continue;
+    if (DRY) { console.log(`would add index ${t}.${name}`); continue; }
+    await q(`ALTER TABLE \`${t}\` ADD INDEX \`${name}\` ${cols}`);
+    console.log(`added index ${t}.${name}`);
+  }
+}
+
+const hasCol = async (t, c) => Number((await q('SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [t, c])).col) > 0;
+
+/** Product categories in their own table: products.category (text) → products.category_id → categories. */
+async function normalizeCategories() {
+  if (!(await hasCol('products', 'category'))) return;
+  const names = (await q("SELECT DISTINCT IF(category = '', 'Other', category) n FROM products")).cols;
+  if (DRY) return console.log(`would move ${names.length} product categories into the categories table`);
+  await q("INSERT IGNORE INTO categories (name) SELECT DISTINCT IF(category = '', 'Other', category) FROM products");
+  if (!(await hasCol('products', 'category_id'))) await q('ALTER TABLE `products` ADD COLUMN `category_id` INT UNSIGNED NULL AFTER `details`');
+  await q("UPDATE products p JOIN categories c ON c.name = IF(p.category = '', 'Other', p.category) SET p.category_id = c.id");
+  const missing = Number((await q('SELECT COUNT(*) FROM products WHERE category_id IS NULL')).col);
+  if (missing) throw new Error(`${missing} products did not get a category: nothing dropped, check the data`);
+  await q(`ALTER TABLE \`products\`
+             MODIFY \`category_id\` INT UNSIGNED NOT NULL,
+             DROP INDEX \`idx_active_cat_name\`,
+             DROP COLUMN \`category\`,
+             ADD INDEX \`idx_active_cat_name\` (\`active\`, \`category_id\`, \`name\`),
+             ADD CONSTRAINT \`fk_product_category\` FOREIGN KEY (\`category_id\`) REFERENCES \`categories\` (\`id\`)`);
+  console.log(`categories: ${names.length} moved into their own table (products.category → category_id)`);
+}
+
+/** Leftovers of removed features: purchases + GST filings tables, and the old shop-wide GST settings. */
+async function dropOldGst() {
+  for (const t of ['purchases', 'gst_filings']) {
+    if (!(await tablesOf()).has(t)) continue;
+    const n = Number((await q(`SELECT COUNT(*) FROM \`${t}\``)).col);
+    if (n && !opt['drop-old-data']) { console.log(`kept table ${t}: it has ${n} rows (back up, then run again with --drop-old-data to remove it)`); continue; }
+    if (DRY) { console.log(`would drop table ${t} (${n} rows)`); continue; }
+    await q(`DROP TABLE \`${t}\``);
+    console.log(`dropped table ${t} (${n} rows; feature removed)`);
+  }
+  const cols = [];
+  for (const c of ['comp_rate', 'bill_gst_on', 'bill_gst_rate']) if (await hasCol('settings', c)) cols.push(c);
+  if (!cols.length) return;
+  if (DRY) return console.log(`would drop settings.${cols.join(', settings.')}`);
+  await q('ALTER TABLE `settings` ' + cols.map(c => `DROP COLUMN \`${c}\``).join(', '));
+  console.log(`dropped settings.${cols.join(', settings.')} (GST % now comes from each GST number)`);
+}
+
 try {
   await withContext(newContext(), async () => {
     console.log(`Database: ${cfg().db_name}`);
@@ -181,6 +234,9 @@ try {
     await widenPhones();
     await gstNumbers();
     await dropPrintMode();
+    await perfIndexes();
+    await normalizeCategories();
+    await dropOldGst();
     const owner = (await q("SELECT email FROM users WHERE role = 'owner' AND active = 1 LIMIT 1")).row;
     console.log(owner ? `owner login: ${owner.email || '(no email yet: npm run set-login -- --email=...)'}` : 'no owner login yet: open the app to set it up (or npm run seed:demo)');
   });

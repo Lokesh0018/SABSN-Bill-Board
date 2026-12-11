@@ -17,9 +17,8 @@ import { currentDevice } from './modules/devices.js';
 
 process.env.TZ = 'Asia/Kolkata';
 
-export const APP_VERSION = '3.0.0';
-export const SESSION_MAX = 400 * 86400;    // stays logged in until "Log out" (the phone's login token brings the login back anyway)
-export const SESSION_IDLE = 400 * 86400;
+const SESSION_MAX = 400 * 86400;    // stays logged in until "Log out" (the phone's login token brings the login back anyway)
+const SESSION_IDLE = 400 * 86400;
 export const DEVICE_COOKIE = 'shm_dev';
 export const MAX_JSON = 1_000_000;         // 1 MB JSON body
 export const SERVER_DIR = path.resolve(import.meta.dirname, '..');
@@ -86,7 +85,6 @@ export function sendRaw(body, contentType, { filename, status = 200, headers = {
   if (filename) h['Content-Disposition'] = `attachment; filename="${String(filename).replace(/[^A-Za-z0-9._-]/g, '_')}"`;
   throw new Reply(status, body, h);
 }
-export function setHeader(name, value) { ctx().headers[name] = value; }
 
 /* ---------------- request context ---------------- */
 const als = new AsyncLocalStorage();
@@ -108,8 +106,6 @@ export async function withContext(c, fn) {
     finally { await releaseConn(c); }
   });
 }
-/** Work to do after the answer was sent (Telegram messages, the daily check). */
-export function afterResponse(fn) { ctx().after.push(fn); }
 /** Per-request cache: the PHP `static $x` values. */
 export async function cached(key, make, fresh = false) {
   const m = ctx().cache;
@@ -118,7 +114,6 @@ export async function cached(key, make, fresh = false) {
   m.set(key, v);
   return v;
 }
-export const forget = key => ctx().cache.delete(key);
 
 /** ?name= from the URL ($_GET). Always a string or undefined. */
 export const qs = name => { const v = ctx().query[name]; return v === undefined ? undefined : String(v); };
@@ -164,6 +159,8 @@ function pool() {
     timezone: '+05:30',
     ...dbAuthOptions(c.db_host, c),
   });
+  // every pooled connection works in shop time (also the ones used by qr() below)
+  POOL.pool.on('connection', cn => { cn.query("SET time_zone = '+05:30'"); cn.__tz = true; });
   return POOL;
 }
 export async function closePool() { if (POOL) { await POOL.end(); POOL = null; } }
@@ -188,10 +185,10 @@ async function releaseConn(c) {
 
 /* One shop (SABSN), one set of tables. Queries may still name tables as {bills}: q() checks the name is a known table,
    which catches typos early. shopId() is always 1 (used in folder names such as uploads/products/s1/). */
-export const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'products', 'customers', 'bills', 'bill_items', 'purchases', 'gst_filings', 'gst_numbers', 'dues_payments', 'audit_log'];
-export const SHOP_ID = 1;
+const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'categories', 'products', 'customers', 'bills', 'bill_items', 'gst_numbers', 'dues_payments', 'audit_log'];
+const SHOP_ID = 1;
 export const shopId = () => SHOP_ID;
-export function shopSql(sql) {
+function shopSql(sql) {
   if (!sql.includes('{')) return sql;
   return sql.replace(/\{([a-z_]+)\}/g, (_, t) => {
     if (!TABLES.includes(t)) throw new Error(`Unknown table {${t}}`);
@@ -214,9 +211,19 @@ class Result {
   get insertId() { return this.header ? this.header.insertId : 0; }
 }
 /** Runs SQL with ? placeholders. {table} names become this shop's tables. */
+const sqlArgs = args => args.map(a => (a === undefined ? null : typeof a === 'bigint' ? String(a) : a));
 export async function q(sql, args = []) {
   const cn = await conn();
-  const [rows] = await cn.query(shopSql(sql), args.map(a => (a === undefined ? null : typeof a === 'bigint' ? String(a) : a)));
+  const [rows] = await cn.query(shopSql(sql), sqlArgs(args));
+  return new Result(rows);
+}
+/**
+ * Read-only query on its own pooled connection, so several run at the same time (Promise.all) instead of
+ * one after another on the request's connection. Only for SELECTs outside a transaction (reports, dashboard).
+ */
+export async function qr(sql, args = []) {
+  if (ctx().inTx) return q(sql, args);
+  const [rows] = await pool().query(shopSql(sql), sqlArgs(args));
   return new Result(rows);
 }
 /** Like PDO: starting a transaction while one is open is a bug (MySQL would silently COMMIT the open one). */
@@ -241,7 +248,7 @@ export function clientIp() {
   }
   return String(c.ip || '0.0.0.0').replace(/^::ffff:/, '');
 }
-export const isIp = s => /^(\d{1,3}\.){3}\d{1,3}$/.test(s) || (s.includes(':') && /^[0-9a-f:.]+$/i.test(s));
+const isIp = s => /^(\d{1,3}\.){3}\d{1,3}$/.test(s) || (s.includes(':') && /^[0-9a-f:.]+$/i.test(s));
 
 /** Security headers for every API answer. */
 export function apiHeaders() {
@@ -267,7 +274,7 @@ export async function startSession() {
   c.session = data;
   if (data.uid) {
     if (now() - Number(data.last || 0) > SESSION_IDLE || now() - Number(data.born || 0) > SESSION_MAX) { c.session = {}; await sessionRegenerate(); }
-    else c.session.last = now();
+    else if (now() - Number(c.session.last || 0) >= 60) c.session.last = now();   // idle clock to the minute: no session write on every request
   }
   if (!c.session.csrf) c.session.csrf = randomHex(32);
   c.sessionStart = JSON.stringify(c.session);
@@ -310,7 +317,7 @@ export async function me() {
     return row;
   });
 }
-export const loginCookie = () => (isHttps() ? '__Host-shm_login' : 'shm_login');
+const loginCookie = () => (isHttps() ? '__Host-shm_login' : 'shm_login');
 /** After login: a random token saved (hashed) on this phone's device row + an httponly cookie for 400 days. */
 export async function rememberSet(dev, uid, ver) {
   const t = randomHex(32);
@@ -468,7 +475,7 @@ export async function kvRead(k) { const v = (await q('SELECT v FROM kv WHERE k =
 export async function kvPut(k, v) { await q('INSERT INTO kv (k, v) VALUES (?, ?) ON DUPLICATE KEY UPDATE v = VALUES(v)', [k, String(v)]); }
 
 /* ---------------- CSV (safe against Excel formula injection) ---------------- */
-export function csvCell(v) {
+function csvCell(v) {
   let s = v === null || v === undefined ? '' : String(v);
   if (s !== '' && ['=', '+', '-', '@', '\t', '\r'].includes(s[0]) && !isNumeric(s)) s = "'" + s;
   return '"' + s.replace(/"/g, '""') + '"';
@@ -489,16 +496,15 @@ export const sleep = ms => new Promise(r => setTimeout(r, ms));
 /** random_int(min, max), both included */
 export const randomInt = (min, max) => crypto.randomInt(min, max + 1);
 export const randomHex = bytes => crypto.randomBytes(bytes).toString('hex');
-export const randomToken = bytes => crypto.randomBytes(bytes).toString('base64url');
+const randomToken = bytes => crypto.randomBytes(bytes).toString('base64url');
 export const sha256 = (s, raw = false) => crypto.createHash('sha256').update(s).digest(raw ? undefined : 'hex');
-export const hmacSha256 = (s, key) => crypto.createHmac('sha256', key).update(s).digest('hex');
-export function hashEquals(a, b) {
+function hashEquals(a, b) {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 export const mbLen = s => [...String(s)].length;
 export const mbSubstr = (s, start, len = undefined) => [...String(s)].slice(start, len === undefined ? undefined : start + len).join('');
-export const isNumeric = s => typeof s === 'number' ? Number.isFinite(s) : /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(String(s));
+const isNumeric = s => typeof s === 'number' ? Number.isFinite(s) : /^\s*[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/.test(String(s));
 const isWellFormed = s => (typeof s.isWellFormed === 'function' ? s.isWellFormed() : !/[\uD800-\uDFFF]/.test(s));
 /** number_format($n, $dec, '.', $thousands) */
 export function numberFormat(n, dec = 0, point = '.', thousands = ',') {
@@ -511,10 +517,6 @@ export function phpRound(n, dec = 0) {
   const r = Math.sign(x) * Math.round(Math.abs(x) + 1e-9);
   return r / f;
 }
-/** Empty PHP associative array encodes as [] in JSON — keep the same API shape. */
-export const assoc = o => (Object.keys(o).length ? o : []);
-/** htmlspecialchars */
-export const h = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 
 /* ---------------- dates (India time, like PHP with date_default_timezone_set('Asia/Kolkata')) ---------------- */
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -8,7 +8,7 @@ export function SettingsSection({ id, icon, tone = 'brand', title, subtitle, act
 }) {
   return (
     <section id={id} aria-labelledby={id ? `${id}-title` : undefined}
-      className={cn('scroll-mt-4 rounded-[24px] bg-white p-5 shadow-[0_1px_2px_rgba(16,40,28,.04)] md:p-7', className)}>
+      className={cn('card scroll-mt-4 p-5 md:p-7', className)}>
       <header className="mb-5 flex items-start gap-3.5">
         <IconBadge icon={icon} tone={tone} className="size-11 rounded-full [&>svg]:size-5" />
         <div className="min-w-0 flex-1">
