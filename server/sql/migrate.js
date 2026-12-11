@@ -261,7 +261,7 @@ async function subscriptionColumns() {
   amount      DECIMAL(10,2) NOT NULL,
   order_id    VARCHAR(40)  NULL,                    -- Razorpay order (order_…)
   payment_id  VARCHAR(40)  NULL,                    -- Razorpay payment (pay_…), set when paid
-  status      ENUM('created','paid') NOT NULL DEFAULT 'created',
+  status      ENUM('created','paid','refunded') NOT NULL DEFAULT 'created',
   period_to   DATE         NULL,                    -- the plan's new end date, set when paid
   note        VARCHAR(160) NOT NULL DEFAULT '',     -- how it was confirmed: checkout / webhook / status check
   created_by  INT UNSIGNED NULL,
@@ -275,6 +275,11 @@ async function subscriptionColumns() {
   if ((await tablesOf()).has('plan_autopay') && !(await hasCol('plan_autopay', 'first_now'))) {
     if (DRY) console.log('would add plan_autopay.first_now');
     else { await q('ALTER TABLE `plan_autopay` ADD COLUMN `first_now` TINYINT(1) NOT NULL DEFAULT 0 AFTER `paid_applied`'); console.log('added plan_autopay.first_now'); }
+  }
+  const st = (await q("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plan_payments' AND COLUMN_NAME = 'status'")).col;
+  if (st && !String(st).includes('refunded')) {
+    if (DRY) console.log("would add 'refunded' to plan_payments.status");
+    else { await q("ALTER TABLE `plan_payments` MODIFY `status` ENUM('created','paid','refunded') NOT NULL DEFAULT 'created'"); console.log("plan_payments.status: + 'refunded'"); }
   }
   if (await hasCol('settings', 'plan_until')) return;
   if (DRY) return console.log('would add settings.plan, settings.plan_until (subscription)');

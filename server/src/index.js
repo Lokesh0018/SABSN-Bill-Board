@@ -299,7 +299,10 @@ function start() {
   if (!server.listening) {
     const port = Number(process.env.PORT || process.env.SHM_PORT || c?.port || 8090);
     const hostName = process.env.HOST || (c?.https_only ? '0.0.0.0' : '127.0.0.1');
-    server.listen(port, hostName, () => console.log(`SABSN Billing on http://${hostName}:${port}`));
+    server.listen(port, hostName, () => {
+      console.log(`SABSN Billing on http://${hostName}:${port}`);
+      if (!notReady) for (const n of subscription.checkRazorpayConfig()) console.warn('\n  ⚠ ' + n + '\n');   // payment keys: format + live/test sanity
+    });
     if (notReady) console.log(`
   SABSN Billing is not set up on this computer yet.
   ${notReady}
