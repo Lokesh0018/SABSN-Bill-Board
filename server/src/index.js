@@ -340,6 +340,10 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://local');
     let p;
     try { p = decodeURIComponent(url.pathname); } catch { return plain(res, 400, 'Bad request'); }
+    // A cold start (the host stops the app when idle) runs the database check first: hold the request until it is
+    // done (normally well under a second) rather than greeting the first visitor with an error. A long upgrade still
+    // answers "updating" after HOLD_MS.
+    if (updating && migrating) await Promise.race([migrating, new Promise(r => setTimeout(r, HOLD_MS))]);
     if (notReady || updating) {   // no shm-config.json yet (the login screen shows the setup hint) / database upgrade running
       if (p.startsWith('/api/') || p === '/api') { res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '5' }); return res.end(JSON.stringify({ error: notReady || updating })); }
       return serveStatic(req, res, p);
@@ -387,9 +391,11 @@ async function health(res) {
 let notReady = null;
 let migrated = false;
 let updating = null;   // set while the database is being upgraded at start
+let migrating = null;  // the running migrateOnStart() promise, so requests can wait for it
+const HOLD_MS = 25000;
 /**
- * Brings the database up to date before the API answers (a deploy needs no manual `npm run migrate`). While it runs the
- * API answers 503 "updating"; if it fails the error is logged and the app still starts (the old tables keep working).
+ * Brings the database up to date before the API answers (a deploy needs no manual `npm run migrate`). While it runs,
+ * requests wait for it (up to HOLD_MS, then 503 "updating"); if it fails the error is logged and the app still starts (the old tables keep working).
  */
 async function migrateOnStart() {
   if (migrated || cfg().auto_migrate === false) { migrated = true; return; }
@@ -413,7 +419,7 @@ function start() {
     if (!(e instanceof ConfigError)) throw e;
     notReady = e.message;
   }
-  if (c && !migrated) migrateOnStart();
+  if (c && !migrated && !migrating) migrating = migrateOnStart().finally(() => { migrating = null; });
   if (!server.listening) {
     const port = Number(process.env.PORT || process.env.SHM_PORT || c?.port || 8090);
     const hostName = process.env.HOST || (c?.https_only ? '0.0.0.0' : '127.0.0.1');
