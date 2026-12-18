@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, CheckCircle2, Copy, Download, Search, ShieldCheck, XCircle } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Download, RotateCcw, RotateCw, Search, ShieldCheck, XCircle } from 'lucide-react';
 import { download } from '@/api/client';
 import { Button, Chips, Empty, ErrorState, Field, FormError, ListSkeleton, Modal, PageHeader, Pill, SearchInput, Spacer } from '@/components/ui';
 import { closeDialog, openDialog } from '@/stores/dialogs';
@@ -8,45 +8,68 @@ import { rs } from '@/lib/format';
 import { errorText, toast } from '@/lib/notify';
 import { formatDateTime } from '@/features/subscription/SubscriptionSection';
 import type { PlanPayment } from '@/features/subscription/queries';
-import { adminApprovePayment, adminRejectPayment, useAdminPayments } from './queries';
+import { adminApprovePayment, adminCancelVerification, adminRejectPayment, adminReverifyPayment, useAdminPayments } from './queries';
 
-export function openApproveDialog(p: PlanPayment, isCurrentlyActive: boolean, currentExpiresAt: string | null) {
-  openDialog(<ApproveModal payment={p} isCurrentlyActive={isCurrentlyActive} currentExpiresAt={currentExpiresAt} />);
+export function openApproveDialog(p: PlanPayment, isCurrentlyActive: boolean, currentExpiresAt: string | null, reverify = false) {
+  openDialog(<ApproveModal payment={p} isCurrentlyActive={isCurrentlyActive} currentExpiresAt={currentExpiresAt} reverify={reverify} />);
 }
 
 export function openRejectDialog(p: PlanPayment) {
   openDialog(<RejectModal payment={p} />);
 }
 
-function ApproveModal({ payment: p, isCurrentlyActive, currentExpiresAt }: { payment: PlanPayment; isCurrentlyActive: boolean; currentExpiresAt: string | null }) {
-  const [note, setNote] = useState('Verified in UPI statement');
+export function openCancelVerificationDialog(p: PlanPayment) {
+  openDialog(<CancelVerificationModal payment={p} />);
+}
+
+function ApproveModal({
+  payment: p, isCurrentlyActive, currentExpiresAt, reverify = false,
+}: {
+  payment: PlanPayment; isCurrentlyActive: boolean; currentExpiresAt: string | null; reverify?: boolean;
+}) {
+  const [note, setNote] = useState(reverify ? 'Reverified in UPI statement' : 'Verified in UPI statement');
   const [confirmed, setConfirmed] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'approve' | 'pending' | null>(null);
   const [err, setErr] = useState('');
 
   const approve = async () => {
     if (!confirmed) return setErr('Please confirm that you have verified the payment in your UPI / bank app.');
-    setBusy(true); setErr('');
+    setBusy('approve'); setErr('');
     try {
-      await adminApprovePayment(p.id, note.trim());
+      if (reverify) await adminReverifyPayment(p.id, { mode: 'approve', admin_note: note.trim() });
+      else await adminApprovePayment(p.id, note.trim());
       closeDialog();
-      toast.success(`Approved ${p.plan_label} (${rs(p.amount)}) — application access is now active!`);
-    } catch (e) { setErr(errorText(e)); setBusy(false); }
+      toast.success(`${reverify ? 'Reverified & approved' : 'Approved'} ${p.plan_label} (${rs(p.amount)}) — application access is now active!`);
+    } catch (e) { setErr(errorText(e)); setBusy(null); }
+  };
+
+  const reopenPending = async () => {
+    setBusy('pending'); setErr('');
+    try {
+      await adminReverifyPayment(p.id, { mode: 'pending', admin_note: note.trim() || 'Reopened for verification' });
+      closeDialog();
+      toast('Payment moved back to Pending Verification queue');
+    } catch (e) { setErr(errorText(e)); setBusy(null); }
   };
 
   return (
     <Modal
-      title={`Verify & approve #${p.id}`}
-      subtitle="Confirm UPI receipt before unlocking billing access"
+      title={reverify ? `Reverify payment #${p.id}` : `Verify & approve #${p.id}`}
+      subtitle={reverify ? 'Re-confirm this payment to restore access, or move it back to Pending.' : 'Confirm UPI receipt before unlocking billing access'}
       size="md"
-      locked={busy}
+      locked={!!busy}
       onClose={() => { if (!busy) closeDialog(); }}
       footer={
         <>
-          <Button onClick={() => closeDialog()} disabled={busy}>Cancel</Button>
+          <Button onClick={() => closeDialog()} disabled={!!busy}>Cancel</Button>
+          {reverify && (
+            <Button variant="secondary" loading={busy === 'pending'} disabled={!!busy} icon={<RotateCw className="size-4" />} onClick={reopenPending}>
+              Move to Pending
+            </Button>
+          )}
           <Spacer />
-          <Button variant="primary" loading={busy} icon={<CheckCircle2 className="size-4" />} onClick={approve}>
-            Verify &amp; Approve Access
+          <Button variant="primary" loading={busy === 'approve'} disabled={!!busy} icon={<CheckCircle2 className="size-4" />} onClick={approve}>
+            {reverify ? 'Reverify & Approve' : 'Verify & Approve Access'}
           </Button>
         </>
       }
@@ -160,6 +183,65 @@ function RejectModal({ payment: p }: { payment: PlanPayment }) {
   );
 }
 
+const CANCEL_PRESETS = [
+  'Verification cancelled for re-check',
+  'Payment reversed / failed in bank statement',
+  'Approved wrong payment by mistake',
+];
+
+function CancelVerificationModal({ payment: p }: { payment: PlanPayment }) {
+  const [reason, setReason] = useState('Verification cancelled for re-check');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const cancel = async () => {
+    if (reason.trim().length < 3) return setErr('Please provide a reason for cancelling verification.');
+    setBusy(true); setErr('');
+    try {
+      await adminCancelVerification(p.id, reason.trim());
+      closeDialog();
+      toast('Verification cancelled and granted access revoked');
+    } catch (e) { setErr(errorText(e)); setBusy(false); }
+  };
+
+  return (
+    <Modal
+      title={`Cancel verification #${p.id}`}
+      subtitle={`UTR: ${p.utr || '—'} · ${rs(p.amount)} (${p.plan_label})`}
+      size="sm"
+      locked={busy}
+      onClose={() => { if (!busy) closeDialog(); }}
+      footer={
+        <>
+          <Button onClick={() => closeDialog()} disabled={busy}>Keep Approved</Button>
+          <Spacer />
+          <Button variant="danger" loading={busy} icon={<RotateCcw className="size-4" />} onClick={cancel}>
+            Cancel Verification
+          </Button>
+        </>
+      }
+    >
+      <div className="rounded-2xl bg-warn-soft px-3.5 py-2.5 text-[12.5px] leading-relaxed text-warn">
+        Cancelling verification revokes the subscription access granted by this payment. You can reverify this same payment later at any time.
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {CANCEL_PRESETS.map(preset => (
+          <button key={preset} type="button" onClick={() => setReason(preset)}
+            className={`cursor-pointer rounded-full border px-3 py-1.5 text-[12px] font-medium transition-colors ${
+              reason === preset ? 'border-brand-800 bg-brand-800 text-white' : 'border-line bg-soft text-ink-2 hover:bg-white hover:text-ink'
+            }`}>
+            {preset}
+          </button>
+        ))}
+      </div>
+      <Field label="Cancellation reason *">
+        <textarea data-autofocus className="input" rows={2} maxLength={255} value={reason} onChange={e => setReason(e.target.value)} />
+      </Field>
+      <FormError>{err}</FormError>
+    </Modal>
+  );
+}
+
 export function AdminPaymentsTab({ isActive, expiresAt }: { isActive: boolean; expiresAt: string | null }) {
   const [status, setStatus] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'cancelled'>('all');
   const [search, setSearch] = useState('');
@@ -254,18 +336,32 @@ export function AdminPaymentsTab({ isActive, expiresAt }: { isActive: boolean; e
                   )}
                 </div>
 
-                {p.status === 'pending' && (
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    <Button variant="primary" size="sm" icon={<ShieldCheck className="size-4" />}
-                      onClick={() => openApproveDialog(p, isActive, expiresAt)}>
-                      Verify &amp; Approve
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {p.status === 'pending' && (
+                    <>
+                      <Button variant="primary" size="sm" icon={<ShieldCheck className="size-4" />}
+                        onClick={() => openApproveDialog(p, isActive, expiresAt)}>
+                        Verify &amp; Approve
+                      </Button>
+                      <Button variant="danger" size="sm" icon={<XCircle className="size-4" />}
+                        onClick={() => openRejectDialog(p)}>
+                        Reject
+                      </Button>
+                    </>
+                  )}
+                  {p.status === 'approved' && (
+                    <Button variant="danger" size="sm" icon={<RotateCcw className="size-3.5" />}
+                      onClick={() => openCancelVerificationDialog(p)}>
+                      Cancel Verification
                     </Button>
-                    <Button variant="danger" size="sm" icon={<XCircle className="size-4" />}
-                      onClick={() => openRejectDialog(p)}>
-                      Reject
+                  )}
+                  {(p.status === 'cancelled' || p.status === 'rejected') && (
+                    <Button variant="secondary" size="sm" icon={<RotateCw className="size-3.5 text-brand-700" />}
+                      onClick={() => openApproveDialog(p, isActive, expiresAt, true)}>
+                      Reverify
                     </Button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             ))}
           </div>

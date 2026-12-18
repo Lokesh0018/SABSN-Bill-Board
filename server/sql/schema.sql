@@ -36,6 +36,10 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash VARCHAR(255) NOT NULL,              -- bcrypt
   login_ver     INT UNSIGNED NOT NULL DEFAULT 0,    -- +1 on password change: every other device logs in again
   active        TINYINT(1)   NOT NULL DEFAULT 1,
+  billing_allowed TINYINT(1) NOT NULL DEFAULT 1,    -- admin can allow/disallow billing per user
+  plan          ENUM('monthly','quarterly','yearly') NULL,
+  plan_started_at DATETIME   NULL,
+  plan_expires_at DATETIME   NULL,
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_login    DATETIME     NULL,
   UNIQUE KEY uq_email (email),

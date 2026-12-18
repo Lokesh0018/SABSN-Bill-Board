@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft, Bell, CheckCheck, LayoutDashboard, LogOut, QrCode, RefreshCw, ShieldCheck, SlidersHorizontal,
+  ArrowLeft, Bell, CheckCheck, LayoutDashboard, LogOut, QrCode, RefreshCw, ShieldCheck, SlidersHorizontal, Users,
 } from 'lucide-react';
 import { DialogHost } from '@/app/DialogHost';
 import { apiUrl } from '@/api/client';
@@ -16,11 +16,13 @@ import { AdminOverviewTab, type AdminTab } from './AdminOverviewTab';
 import { AdminPaymentsTab } from './AdminPaymentsTab';
 import { AdminUpiPlansTab } from './AdminUpiPlansTab';
 import { AdminAccessTab } from './AdminAccessTab';
+import { AdminUsersTab } from './AdminUsersTab';
 import { adminMarkNotifRead, useAdminNotifications, useAdminOverview } from './queries';
 
 const NAV_TABS: { id: AdminTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'payments', label: 'Verifications', icon: ShieldCheck },
+  { id: 'users', label: 'Users', icon: Users },
   { id: 'upi', label: 'UPI & Plans', icon: QrCode },
   { id: 'access', label: 'Access & Logs', icon: SlidersHorizontal },
 ];
@@ -241,6 +243,7 @@ function AdminShell() {
               <>
                 {tab === 'overview' && <AdminOverviewTab overview={overview.data} onTab={setTab} />}
                 {tab === 'payments' && <AdminPaymentsTab isActive={overview.data.subscription.active} expiresAt={overview.data.subscription.expires_at} />}
+                {tab === 'users' && <AdminUsersTab planActive={overview.data.subscription.active} plans={overview.data.plans} />}
                 {tab === 'upi' && <AdminUpiPlansTab overview={overview.data} />}
                 {tab === 'access' && <AdminAccessTab overview={overview.data} />}
               </>

@@ -22,6 +22,7 @@ const TEST_ADMIN_PASS = 'AdminPass123';
 let srv;
 let snap = null;
 const createdPaymentIds = [];
+const createdUserIds = [];
 let createdAdminId = null;
 
 async function db(sql, args = []) {
@@ -66,10 +67,16 @@ function makeClient() {
 }
 
 before(async () => {
-  // Snapshot original settings + kv UPI config so we restore cleanly
+  // Snapshot original settings + owner plan + active plan_payments + kv UPI config so we restore cleanly
   const setRow = (await db('SELECT plan, plan_until, plan_started_at, plan_expires_at FROM settings WHERE id = 1')).row;
+  const ownerRow = (await db("SELECT plan, plan_started_at, plan_expires_at, billing_allowed FROM users WHERE role = 'owner' ORDER BY id LIMIT 1")).row;
+  const prevPayments = (await db("SELECT id, period_to FROM plan_payments WHERE status = 'approved' AND period_to > NOW()")).rows;
   const kvRows = (await db("SELECT k, v FROM kv WHERE k IN ('admin_upi_id','admin_upi_name','admin_pay_note')")).rows;
-  snap = { setRow, kvRows };
+  snap = { setRow, ownerRow, prevPayments, kvRows };
+  if (prevPayments.length) {
+    const ph = prevPayments.map(() => '?').join(',');
+    await db(`UPDATE plan_payments SET period_to = DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE id IN (${ph})`, prevPayments.map(r => r.id));
+  }
 
   srv = spawn(process.execPath, ['server/src/index.js'], {
     cwd: ROOT,
@@ -90,6 +97,13 @@ after(async () => {
     const s = snap.setRow;
     await db('UPDATE settings SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
       [s.plan, s.plan_until, s.plan_started_at, s.plan_expires_at]);
+    if (snap.ownerRow) {
+      await db("UPDATE users SET plan = ?, plan_started_at = ?, plan_expires_at = ?, billing_allowed = ? WHERE role = 'owner'",
+        [snap.ownerRow.plan, snap.ownerRow.plan_started_at, snap.ownerRow.plan_expires_at, snap.ownerRow.billing_allowed]);
+    }
+    for (const r of snap.prevPayments || []) {
+      await db('UPDATE plan_payments SET period_to = ? WHERE id = ?', [r.period_to, r.id]);
+    }
     await db("DELETE FROM kv WHERE k IN ('admin_upi_id','admin_upi_name','admin_pay_note')");
     for (const r of snap.kvRows) await db('INSERT INTO kv (k, v) VALUES (?, ?)', [r.k, r.v]);
   }
@@ -97,6 +111,10 @@ after(async () => {
     const ph = createdPaymentIds.map(() => '?').join(',');
     await db(`DELETE FROM admin_notifications WHERE payment_id IN (${ph})`, createdPaymentIds);
     await db(`DELETE FROM plan_payments WHERE id IN (${ph})`, createdPaymentIds);
+  }
+  if (createdUserIds.length) {
+    const ph = createdUserIds.map(() => '?').join(',');
+    await db(`DELETE FROM users WHERE id IN (${ph})`, createdUserIds);
   }
   if (createdAdminId) {
     await db('DELETE FROM users WHERE id = ?', [createdAdminId]);
@@ -124,8 +142,9 @@ test('admin routes require admin authentication and CSRF token', async () => {
 });
 
 test('full UPI payment -> notification -> reject -> resubmit -> verify & approve -> expiry lock cycle', async () => {
-  // 1. Clear plan so app starts locked
+  // 1. Clear plan on settings and owner so app starts locked
   await db('UPDATE settings SET plan = NULL, plan_until = NULL, plan_started_at = NULL, plan_expires_at = NULL WHERE id = 1');
+  await db("UPDATE users SET plan = NULL, plan_started_at = NULL, plan_expires_at = NULL WHERE role = 'owner'");
 
   // 2. Owner logs in; cannot access billing or admin routes
   const owner = makeClient();
@@ -249,12 +268,101 @@ test('full UPI payment -> notification -> reject -> resubmit -> verify & approve
   const dash = await owner.get('dashboard');
   assert.equal(dash.status, 200, 'billing unlocked immediately after admin approval');
 
-  // 8. Simulate expiry -> billing immediately locks again!
+  // 7.2 Admin cancels verification -> billing immediately locks; Admin reverifies same payment -> unlocks!
+  const cancelVer = await admin.post('admin/payments/cancel-verification', { id: pid2, reason: 'Checking bank statement again' });
+  assert.equal(cancelVer.status, 200, JSON.stringify(cancelVer.data));
+  assert.equal(cancelVer.data.payment.status, 'cancelled');
+  assert.equal(cancelVer.data.subscription.active, false);
+  assert.equal((await owner.get('dashboard')).status, 402, 'billing locked immediately after cancelling verification');
+
+  // Reverify same payment -> first move back to pending, then reverify & approve
+  const reopen = await admin.post('admin/payments/reverify', { id: pid2, mode: 'pending', admin_note: 'Reopened for recheck' });
+  assert.equal(reopen.status, 200, JSON.stringify(reopen.data));
+  assert.equal(reopen.data.payment.status, 'pending');
+  assert.equal((await owner.get('dashboard')).status, 402, 'still locked while reopened as pending');
+
+  // Approve again after reopening
+  const reApp = await admin.post('admin/payments/approve', { id: pid2, admin_note: 'Re-checked and confirmed' });
+  assert.equal(reApp.status, 200, JSON.stringify(reApp.data));
+  assert.equal(reApp.data.payment.status, 'approved');
+  assert.equal((await owner.get('dashboard')).status, 200, 'billing unlocked after re-approval');
+
+  // Cancel verification again and directly reverify & approve in one step
+  assert.equal((await admin.post('admin/payments/cancel-verification', { id: pid2, reason: 'Double check' })).status, 200);
+  const directReverify = await admin.post('admin/payments/reverify', { id: pid2, mode: 'approve', admin_note: 'Confirmed directly' });
+  assert.equal(directReverify.status, 200, JSON.stringify(directReverify.data));
+  assert.equal(directReverify.data.payment.status, 'approved');
+  assert.equal((await owner.get('dashboard')).status, 200, 'billing unlocked after direct reverify');
+
+  // 7.5 Admin creates a staff user -> allow/disallow billing per user -> expiry locks everyone
+  const staffEmail = `staff-${Date.now()}@example.com`;
+  const staffCreate = await admin.post('admin/users/create', {
+    name: 'Counter Staff', email: staffEmail, password: 'StaffPass123', role: 'staff', billing_allowed: true,
+  });
+  assert.equal(staffCreate.status, 200, JSON.stringify(staffCreate.data));
+  const staffId = staffCreate.data.user.id;
+  createdUserIds.push(staffId);
+
+  const staff = makeClient();
+  await staff.get('auth/me');
+  const staffLogin = await staff.post('auth/login', { email: staffEmail, password: 'StaffPass123', install: 'stf' + crypto.randomBytes(5).toString('hex') });
+  assert.equal(staffLogin.status, 200, JSON.stringify(staffLogin.data));
+  assert.equal(staffLogin.data.user.role, 'staff');
+  assert.equal(staffLogin.data.user.billing_allowed, true);
+  assert.equal((await staff.get('bills')).status, 200, 'allowed staff user can access billing');
+  assert.equal((await staff.get('products')).status, 200, 'allowed staff user can access products');
+
+  // Admin disallows billing for this staff user (with real-time SSE check)
+  const staffSseRes = await fetch(BASE + 'subscription/events', { headers: { cookie: staff.cookieHeader() } });
+  assert.equal(staffSseRes.status, 200, 'staff SSE connected');
+  const staffUpdateProm = readSseEvent(staffSseRes, 'user_updated');
+
+  const disallowRes = await admin.post('admin/users/toggle-billing', { id: staffId, billing_allowed: false });
+  assert.equal(disallowRes.status, 200, JSON.stringify(disallowRes.data));
+  const staffEv = await staffUpdateProm;
+  assert.equal(staffEv.billing_allowed, false, 'staff SSE received disallow event');
+
+  const disallowedBills = await staff.get('bills');
+  assert.equal(disallowedBills.status, 403, 'disallowed staff cannot use billing');
+  assert.equal(disallowedBills.data.code, 'billing_disallowed');
+  assert.equal((await staff.get('auth/me')).data.user.billing_allowed, false);
+  // Owner is still allowed!
+  assert.equal((await owner.get('dashboard')).status, 200, 'owner still has billing access');
+
+  // Re-allow billing for staff user with selected plan & start_date (today)
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const allowWithPlan = await admin.post('admin/users/toggle-billing', { id: staffId, billing_allowed: true, plan: 'quarterly', start_date: todayStr });
+  assert.equal(allowWithPlan.status, 200, JSON.stringify(allowWithPlan.data));
+  assert.equal(allowWithPlan.data.user.plan, 'quarterly');
+  assert.ok(allowWithPlan.data.user.plan_started_at);
+  assert.ok(allowWithPlan.data.user.plan_expires_at);
+  assert.equal((await staff.get('bills')).status, 200, 're-allowed staff with plan can use billing');
+
+  // Future start_date -> scheduled (cannot use billing until start date)
+  const futureDate = new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10);
+  const schedRes = await admin.post('admin/users/toggle-billing', { id: staffId, billing_allowed: true, plan: 'monthly', start_date: futureDate });
+  assert.equal(schedRes.status, 200);
+  assert.equal((await staff.get('subscription')).data.state, 'scheduled');
+  assert.equal((await staff.get('bills')).status, 402, 'scheduled future plan locks billing until start date');
+
+  // Per-user plan expired -> staff locked even while owner is active
+  await db('UPDATE users SET plan_started_at = DATE_SUB(NOW(), INTERVAL 35 DAY), plan_expires_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id = ?', [staffId]);
+  assert.equal((await staff.get('subscription')).data.state, 'ended');
+  assert.equal((await staff.get('bills')).status, 402, 'staff locked when their assigned plan expires');
+  assert.equal((await owner.get('dashboard')).status, 200, 'owner still active while owner plan has not expired');
+
+  // Reset staff to active plan starting today, then expire shop + owner plan -> BOTH locked!
+  assert.equal((await admin.post('admin/users/toggle-billing', { id: staffId, billing_allowed: true, plan: 'monthly', start_date: todayStr })).status, 200);
+
+  // 8. Simulate expiry -> billing immediately locks for BOTH owner AND staff!
   await db('UPDATE settings SET plan_expires_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE), plan_until = DATE_SUB(CURDATE(), INTERVAL 1 DAY) WHERE id = 1');
+  await db('UPDATE users SET plan_expires_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE) WHERE id IN (?, 1)', [staffId]);
   const subExpired = await owner.get('subscription');
   assert.equal(subExpired.data.active, false);
   assert.equal(subExpired.data.state, 'ended');
-  assert.equal((await owner.get('dashboard')).status, 402, 'billing locks immediately after package expiry');
+  assert.equal((await owner.get('dashboard')).status, 402, 'owner locked immediately after package expiry');
+  assert.equal((await staff.get('bills')).status, 402, 'staff locked immediately after package expiry');
+  assert.equal((await staff.get('subscription')).data.active, false, 'staff subscription endpoint reports inactive');
 });
 
 test('test prices are ignored on a live (https_only) server', async () => {

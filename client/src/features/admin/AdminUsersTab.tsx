@@ -1,0 +1,438 @@
+import { useState, type FormEvent } from 'react';
+import { Ban, CalendarDays, CheckCircle2, Crown, Pencil, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
+import {
+  Avatar, Button, Chips, Empty, ErrorState, Field, FormError, ListSkeleton, Modal, PageHeader, PasswordInput, Pill, SearchInput, Spacer,
+} from '@/components/ui';
+import { closeDialog, openDialog } from '@/stores/dialogs';
+import { cleanPhone, dmy, prettyPhone, rs, today } from '@/lib/format';
+import { errorText, toast } from '@/lib/notify';
+import { cn } from '@/lib/cn';
+import type { PlanId } from '@/features/subscription/queries';
+import { formatDateTime } from '@/features/subscription/SubscriptionSection';
+import {
+  adminCreateUser, adminDeleteUser, adminToggleUserBilling, adminUpdateUser, useAdminUsers,
+  type AdminPlan, type ShopUser,
+} from './queries';
+
+function addMonthsYmd(ymd: string, months: number): string {
+  const m = ymd.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return '—';
+  const dt = new Date(Number(m[1]), Number(m[2]) - 1 + months, Number(m[3]));
+  const y = dt.getFullYear();
+  const mo = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return dmy(`${y}-${mo}-${d}`);
+}
+
+/** Shown when Admin clicks "Allow Billing" on a user: selects which plan & start date before enabling access. */
+function AllowBillingModal({ user, plans }: { user: ShopUser; plans: AdminPlan[] }) {
+  const activePlans = plans.filter(p => p.active);
+  const options = activePlans.length ? activePlans : plans;
+  const [plan, setPlan] = useState<PlanId>((user.plan && options.some(p => p.id === user.plan) ? user.plan : options[0]?.id) || 'monthly');
+  const [startDate, setStartDate] = useState(today());
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const selectedPlan = options.find(p => p.id === plan) || options[0];
+
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (busy) return;
+    if (!startDate) return setErr('Please pick a plan start date.');
+    setBusy(true); setErr('');
+    try {
+      await adminToggleUserBilling(user.id, true, { plan, start_date: startDate });
+      closeDialog();
+      toast.success(`Billing allowed for ${user.name} (${selectedPlan?.label || plan} from ${dmy(startDate)})`);
+    } catch (e2) {
+      setErr(errorText(e2));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Allow billing · ${user.name}`}
+      subtitle="Select the package plan and start date for this user account."
+      size="md"
+      locked={busy}
+      onClose={() => { if (!busy) closeDialog(); }}
+      footer={
+        <>
+          <Button onClick={() => closeDialog()} disabled={busy}>Cancel</Button>
+          <Spacer />
+          <Button variant="primary" loading={busy} icon={<CheckCircle2 className="size-4" />} onClick={() => submit()}>
+            Allow Billing &amp; Start Plan
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={submit} className="space-y-4">
+        <div className="flex items-center gap-3 rounded-2xl border border-line-soft bg-panel px-4 py-3">
+          <Avatar name={user.name} className="size-10" />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <b className="truncate text-[14.5px] text-ink">{user.name}</b>
+              <Pill tone={user.role === 'owner' ? 'brand' : 'info'}>{user.role === 'owner' ? 'Owner' : 'Staff'}</Pill>
+            </div>
+            <div className="truncate text-[12px] text-ink-3">{user.email}</div>
+          </div>
+        </div>
+
+        <Field label="Select Plan *">
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            {options.map(p => {
+              const on = plan === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => setPlan(p.id)}
+                  className={cn(
+                    'flex cursor-pointer flex-col rounded-2xl border-2 p-3 text-left transition-all',
+                    on ? 'border-brand-700 bg-brand-50/70 shadow-sm' : 'border-line-soft bg-white hover:border-line',
+                  )}
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    <b className="text-[13.5px] text-ink">{p.label}</b>
+                    {on && <CheckCircle2 className="size-4 text-brand-700" aria-hidden />}
+                  </div>
+                  <div className="tnum mt-1 text-[18px] font-bold text-brand-800">{rs(p.price)}</div>
+                  <div className="text-[11.5px] text-ink-3">{p.months} {p.months === 1 ? 'month' : 'months'}</div>
+                </button>
+              );
+            })}
+          </div>
+        </Field>
+
+        <Field label="Plan Start Date *" hint={startDate === today() ? 'Starts immediately today upon saving' : `Starts on ${dmy(startDate)}`}>
+          <div className="relative">
+            <CalendarDays className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-3" aria-hidden />
+            <input
+              type="date"
+              className="input h-11 pl-10 tnum"
+              value={startDate}
+              onChange={e => setStartDate(e.target.value)}
+            />
+          </div>
+        </Field>
+
+        {selectedPlan && startDate && (
+          <div className="rounded-2xl bg-ok-soft px-4 py-3 text-[12.5px] leading-relaxed text-[#17643f]">
+            <b className="block">Access summary:</b>
+            <span>
+              <b>{user.name}</b> will be allowed to use billing on the <b>{selectedPlan.label}</b> plan from{' '}
+              <b className="tnum">{dmy(startDate)}</b> until <b className="tnum">{addMonthsYmd(startDate, selectedPlan.months)}</b>.
+              After expiry, billing locks automatically.
+            </span>
+          </div>
+        )}
+
+        <FormError>{err}</FormError>
+        <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
+      </form>
+    </Modal>
+  );
+}
+
+function UserFormModal({ user, plans }: { user?: ShopUser; plans: AdminPlan[] }) {
+  const edit = !!user;
+  const activePlans = plans.filter(p => p.active);
+  const options = activePlans.length ? activePlans : plans;
+  const [name, setName] = useState(user?.name || '');
+  const [email, setEmail] = useState(user?.email || '');
+  const [phone, setPhone] = useState((user?.phone || '').replace(/\D/g, ''));
+  const [role, setRole] = useState<'owner' | 'staff'>(user?.role || 'staff');
+  const [password, setPassword] = useState('');
+  const [billingAllowed, setBillingAllowed] = useState(user ? user.billing_allowed : true);
+  const [plan, setPlan] = useState<PlanId>((user?.plan && options.some(p => p.id === user.plan) ? user.plan : options[0]?.id) || 'monthly');
+  const [startDate, setStartDate] = useState(user?.plan_started_at ? user.plan_started_at.slice(0, 10) : today());
+  const [assignPlan, setAssignPlan] = useState(!edit || !user?.plan_expires_at);
+  const [active, setActive] = useState(user ? user.active : true);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const save = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (busy) return;
+    if (!name.trim()) return setErr('Name is required.');
+    if (!email.trim()) return setErr('Email is required.');
+    if (!edit && !password) return setErr('Password is required for a new user.');
+    setBusy(true); setErr('');
+    try {
+      if (edit && user) {
+        await adminUpdateUser({
+          id: user.id,
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+          password: password || undefined,
+          role,
+          active,
+          billing_allowed: billingAllowed,
+          ...(billingAllowed && assignPlan ? { plan, start_date: startDate } : {}),
+        });
+        toast.success(`Updated ${name.trim()}`);
+      } else {
+        await adminCreateUser({
+          name: name.trim(),
+          email: email.trim().toLowerCase(),
+          phone: phone.trim(),
+          password,
+          role,
+          billing_allowed: billingAllowed,
+          ...(billingAllowed ? { plan, start_date: startDate } : {}),
+        });
+        toast.success(`Created user ${name.trim()}`);
+      }
+      closeDialog();
+    } catch (e2) {
+      setErr(errorText(e2));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={edit ? `Edit user · ${user?.name}` : 'Create new user'}
+      subtitle={edit ? 'Update user details, password, and billing permissions.' : 'Create a user login, pick their plan, and set start date.'}
+      size="md"
+      locked={busy}
+      onClose={() => { if (!busy) closeDialog(); }}
+      footer={
+        <>
+          <Button onClick={() => closeDialog()} disabled={busy}>Cancel</Button>
+          <Spacer />
+          <Button variant="primary" loading={busy} onClick={() => save()}>
+            {edit ? 'Save Changes' : 'Create User'}
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={save} className="space-y-3.5">
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          <Field label="Full Name *">
+            <input data-autofocus className="input" maxLength={60} placeholder="e.g. Counter Staff 1" value={name} onChange={e => setName(e.target.value)} />
+          </Field>
+          <Field label="Role *">
+            <select className="input" value={role} onChange={e => setRole(e.target.value as 'owner' | 'staff')}>
+              <option value="staff">Staff (New Bill &amp; Bills)</option>
+              <option value="owner">Owner (Full Shop + Subscription)</option>
+            </select>
+          </Field>
+        </div>
+
+        <div className="grid gap-3.5 sm:grid-cols-2">
+          <Field label="Login Email *">
+            <input className="input" type="email" maxLength={120} placeholder="staff@example.com" value={email} onChange={e => setEmail(e.target.value)} spellCheck={false} autoCapitalize="none" />
+          </Field>
+          <Field label="Mobile · optional">
+            <input className="input tnum" type="tel" maxLength={10} placeholder="10-digit mobile" value={phone} onChange={e => setPhone(cleanPhone(e.target.value))} />
+          </Field>
+        </div>
+
+        <Field label={edit ? 'New Password · optional' : 'Password *'} hint="8+ characters with letters and numbers">
+          <PasswordInput maxLength={64} placeholder={edit ? 'Leave blank to keep existing password' : 'Minimum 8 characters'} value={password} onChange={e => setPassword(e.target.value)} />
+        </Field>
+
+        <div className="space-y-3 rounded-2xl border border-line-soft bg-panel p-3.5">
+          <label className="flex cursor-pointer items-start gap-2.5 text-[13px] font-medium text-ink">
+            <input type="checkbox" className="mt-0.5 size-4 accent-brand-700" checked={billingAllowed} onChange={e => setBillingAllowed(e.target.checked)} />
+            <span>
+              <b className="block">Allow billing access</b>
+              <span className="text-[12px] text-ink-3">When unchecked, this user cannot use billing even while a plan is active.</span>
+            </span>
+          </label>
+
+          {billingAllowed && (
+            <div className="space-y-2.5 border-t border-line-soft pt-2.5">
+              {edit && (
+                <label className="flex cursor-pointer items-center gap-2 text-[12.5px] font-semibold text-ink">
+                  <input type="checkbox" className="size-4 accent-brand-700" checked={assignPlan} onChange={e => setAssignPlan(e.target.checked)} />
+                  Update plan &amp; start date
+                </label>
+              )}
+              {(!edit || assignPlan) && (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="Plan *">
+                    <select className="input" value={plan} onChange={e => setPlan(e.target.value as PlanId)}>
+                      {options.map(p => <option key={p.id} value={p.id}>{p.label} ({rs(p.price)} / {p.months}m)</option>)}
+                    </select>
+                  </Field>
+                  <Field label="Start Date *">
+                    <input type="date" className="input tnum" value={startDate} onChange={e => setStartDate(e.target.value)} />
+                  </Field>
+                </div>
+              )}
+            </div>
+          )}
+
+          {edit && (
+            <label className="flex cursor-pointer items-start gap-2.5 border-t border-line-soft pt-2.5 text-[13px] font-medium text-ink">
+              <input type="checkbox" className="mt-0.5 size-4 accent-brand-700" checked={active} onChange={e => setActive(e.target.checked)} />
+              <span>
+                <b className="block">Account active</b>
+                <span className="text-[12px] text-ink-3">Uncheck to disable login completely for this user.</span>
+              </span>
+            </label>
+          )}
+        </div>
+
+        <FormError>{err}</FormError>
+        <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
+      </form>
+    </Modal>
+  );
+}
+
+export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plans: AdminPlan[] }) {
+  const q = useAdminUsers();
+  const [filter, setFilter] = useState<'all' | 'allowed' | 'disallowed' | 'disabled'>('all');
+  const [search, setSearch] = useState('');
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [deletingId, setDeletingId] = useState<number | null>(null);
+
+  const users = q.data?.users || [];
+  const filtered = users.filter(u => {
+    if (filter === 'allowed' && (!u.active || !u.billing_allowed)) return false;
+    if (filter === 'disallowed' && u.billing_allowed) return false;
+    if (filter === 'disabled' && u.active) return false;
+    const s = search.trim().toLowerCase();
+    if (s && !`${u.name} ${u.email} ${u.phone} ${u.role}`.toLowerCase().includes(s)) return false;
+    return true;
+  });
+
+  const handleAllowOrDisallow = async (u: ShopUser) => {
+    if (!u.billing_allowed) {
+      // Clicking "Allow Billing" opens the Plan + Start Date selection modal!
+      openDialog(<AllowBillingModal user={u} plans={plans} />);
+      return;
+    }
+    setBusyId(u.id);
+    try {
+      await adminToggleUserBilling(u.id, false);
+      toast.success(`Billing disallowed for ${u.name}`);
+    } catch (e) { toast.error(errorText(e)); }
+    setBusyId(null);
+  };
+
+  const remove = async (u: ShopUser) => {
+    setDeletingId(u.id);
+    try {
+      await adminDeleteUser(u.id);
+      toast.success(`Deleted user ${u.name}`);
+    } catch (e) { toast.error(errorText(e)); }
+    setDeletingId(null);
+  };
+
+  return (
+    <div className="space-y-5">
+      <PageHeader
+        title="Users & Billing Permissions"
+        subtitle="Create billboard users and control who is allowed to use billing. Clicking Allow Billing lets you pick their plan and start date."
+        actions={
+          <Button variant="primary" icon={<UserPlus className="size-4" />} onClick={() => openDialog(<UserFormModal plans={plans} />)}>
+            Create User
+          </Button>
+        }
+      />
+
+      {!planActive && (
+        <div role="status" className="flex items-center gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[13px] text-danger">
+          <Ban className="size-4.5 shrink-0" aria-hidden />
+          <span><b>Shop subscription is inactive/expired:</b> Users without an active assigned plan window cannot use billing right now.</span>
+        </div>
+      )}
+
+      <div className="card flex flex-wrap items-center gap-3 p-4">
+        <Chips
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: 'all', label: `All (${users.length})` },
+            { value: 'allowed', label: `Billing Allowed (${users.filter(u => u.active && u.billing_allowed).length})` },
+            { value: 'disallowed', label: `Disallowed (${users.filter(u => !u.billing_allowed).length})` },
+            { value: 'disabled', label: `Disabled (${users.filter(u => !u.active).length})` },
+          ]}
+        />
+        <div className="min-w-[220px] flex-1 sm:max-w-xs sm:ml-auto">
+          <SearchInput value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, phone…" />
+        </div>
+      </div>
+
+      {q.isPending ? <ListSkeleton rows={4} /> : q.isError ? <ErrorState message={errorText(q.error)} onRetry={() => q.refetch()} /> : filtered.length === 0 ? (
+        <div className="card">
+          <Empty icon={<Users className="size-5" />} title="No users found"
+            children={users.length === 0 ? 'Click Create User to add a staff or owner account.' : 'Try changing the filter or search query.'} />
+        </div>
+      ) : (
+        <div className="card overflow-hidden">
+          <div className="divide-y divide-line-soft">
+            {filtered.map(u => (
+              <div key={u.id} className="flex flex-wrap items-center gap-3.5 px-5 py-4 transition-colors hover:bg-soft/60">
+                <Avatar name={u.name} className="size-10" />
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <b className="text-[15px] text-ink">{u.name}</b>
+                    <Pill tone={u.role === 'owner' ? 'brand' : 'info'}>{u.role === 'owner' ? 'Owner' : 'Staff'}</Pill>
+                    {!u.active ? (
+                      <Pill tone="danger">Account Disabled</Pill>
+                    ) : u.billing_allowed ? (
+                      <Pill tone="ok">Billing Allowed</Pill>
+                    ) : (
+                      <Pill tone="warn">Billing Disallowed</Pill>
+                    )}
+                    {u.plan && (
+                      <Pill tone="brand">
+                        <Crown className="size-3" aria-hidden /> {plans.find(p => p.id === u.plan)?.label || u.plan}
+                      </Pill>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[12.5px] text-ink-2">
+                    <span>{u.email}</span>
+                    {u.phone && <span className="tnum">{prettyPhone(u.phone)}</span>}
+                    {u.plan_started_at && u.plan_expires_at && (
+                      <span className="tnum font-medium text-brand-800">
+                        Plan: {formatDateTime(u.plan_started_at)} → {formatDateTime(u.plan_expires_at)}
+                      </span>
+                    )}
+                    <span className="text-ink-3">
+                      Last login: {u.last_login ? formatDateTime(u.last_login) : 'Never'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  <Button
+                    variant={u.billing_allowed ? 'secondary' : 'primary'}
+                    size="sm"
+                    loading={busyId === u.id}
+                    icon={u.billing_allowed ? <Ban className="size-3.5 text-warn" /> : <CheckCircle2 className="size-3.5" />}
+                    onClick={() => handleAllowOrDisallow(u)}
+                  >
+                    {u.billing_allowed ? 'Disallow Billing' : 'Allow Billing'}
+                  </Button>
+                  <Button variant="secondary" size="sm" icon={<Pencil className="size-3.5" />}
+                    onClick={() => openDialog(<UserFormModal user={u} plans={plans} />)}>
+                    Edit
+                  </Button>
+                  {u.role !== 'owner' && (
+                    <Button variant="danger" size="sm" loading={deletingId === u.id} aria-label={`Delete ${u.name}`}
+                      icon={<Trash2 className="size-3.5" />} onClick={() => remove(u)}>
+                      Delete
+                    </Button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center gap-2 text-[12px] text-ink-3">
+        <ShieldCheck className="size-4 shrink-0 text-brand-700" aria-hidden />
+        <span>Changes to user permissions, selected plans, or start dates take effect immediately in real time.</span>
+      </div>
+    </div>
+  );
+}

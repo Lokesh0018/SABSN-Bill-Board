@@ -101,7 +101,7 @@ export async function rAuthSetup() {
   let dev = await trustedDeviceId();
   if (!dev) [dev] = await deviceAdd(strOf(b.install ?? '', 'Install'));
   await audit(id, 'setup', 'owner login + shop details created');
-  await finishLogin((await q('SELECT id, name, role, login_ver FROM {users} WHERE id = ?', [id])).row, dev);
+  await finishLogin((await q('SELECT id, name, role, billing_allowed, login_ver FROM {users} WHERE id = ?', [id])).row, dev);
 }
 
 /**
@@ -117,10 +117,11 @@ export async function rAuthLogin() {
   let dev = await trustedDeviceId();
   await q("SELECT GET_LOCK('sabsn_login', 10)");   // released when the request ends
   const why = await loginBlocked(dev, ip); if (why) fail(why, 429);
-  const u = email.length <= 120 ? (await q("SELECT id, name, role, password_hash, login_ver FROM {users} WHERE email = ? AND active = 1 AND role = 'owner'", [email])).row : null;
+  const u = email.length <= 120 ? (await q("SELECT id, name, role, active, billing_allowed, password_hash, login_ver FROM {users} WHERE email = ? AND role IN ('owner','staff')", [email])).row : null;
   const ok = passwordOk(u, pass);
-  await q('INSERT INTO {login_attempts} (ip, device_id, success, at) VALUES (?, ?, ?, NOW())', [ip, dev, ok ? 1 : 0]);
+  await q('INSERT INTO {login_attempts} (ip, device_id, success, at) VALUES (?, ?, ?, NOW())', [ip, dev, ok && u?.active ? 1 : 0]);
   if (!ok) { await sleep(randomInt(250, 450)); await audit(null, 'login_fail', ip); fail('Wrong email or password.', 401); }
+  if (!u.active) { await audit(Number(u.id), 'login_disabled', ip); fail('This account has been disabled by the administrator.', 403); }
   if (!dev) [dev] = await deviceAdd(strOf(b.install ?? '', 'Install'));
   if (Math.random() < 0.05) await q('DELETE FROM {login_attempts} WHERE at < NOW() - INTERVAL 30 DAY');
   await audit(Number(u.id), 'login', await deviceLabel(dev));
@@ -138,7 +139,7 @@ async function finishLogin(u, dev) {
   });
   await rememberSet(dev, Number(u.id), Number(u.login_ver ?? 0));   // stays logged in on this device until "Log out"
   await q('UPDATE {users} SET last_login = NOW() WHERE id = ?', [Number(u.id)]);
-  out({ user: { id: Number(u.id), name: u.name, role: u.role }, csrf: session().csrf, settings: await publicSettings() });
+  out({ user: { id: Number(u.id), name: u.name, role: u.role, billing_allowed: Number(u.billing_allowed ?? 1) === 1 }, csrf: session().csrf, settings: await publicSettings() });
 }
 
 export async function rAuthLogout() {

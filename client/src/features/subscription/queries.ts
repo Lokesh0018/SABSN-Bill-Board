@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiGet, apiPost, apiUrl } from '@/api/client';
 import { queryClient } from '@/app/queryClient';
 import { closeAllDialogs } from '@/stores/dialogs';
-import { useIsOwner } from '@/stores/session';
+import { useSession } from '@/stores/session';
 import { toast } from '@/lib/notify';
 
 export type PlanId = 'monthly' | 'quarterly' | 'yearly';
@@ -41,8 +41,8 @@ export interface Subscription {
   expires_at: string | null;
   days_left: number | null;
   hours_left: number;
-  /** none = never subscribed · active · ending = 7 days or less left · ended */
-  state: 'none' | 'active' | 'ending' | 'ended';
+  /** none = never subscribed · scheduled = future start date · active · ending = 7 days or less left · ended */
+  state: 'none' | 'scheduled' | 'active' | 'ending' | 'ended';
   /** false = billing is locked until admin verifies payment and approves */
   active: boolean;
   plans: Plan[];
@@ -55,47 +55,58 @@ export interface Subscription {
 
 export const SUB_KEY = ['subscription'];
 
-/** Plan status (owner only). Auto-polls every 5s while pending as a fallback to real-time SSE. */
+/** Plan status (any logged-in user: owner and staff). Auto-polls every 5s while pending as a fallback to real-time SSE. */
 export function useSubscription() {
-  const owner = useIsOwner();
+  const authed = useSession(s => s.phase === 'app');
   return useQuery({
     queryKey: SUB_KEY,
     queryFn: () => apiGet<Subscription>('subscription'),
-    enabled: owner,
+    enabled: authed,
     staleTime: 30_000,
     refetchOnWindowFocus: true,
     refetchInterval: q => (q.state.data?.pending ? 5_000 : false),
   });
 }
 
-/** Real-time SSE listener: unlocks into the app the instant Admin approves or grants access. */
+/** Real-time SSE listener: unlocks into the app on approval or updates user billing access immediately. */
 export function useSubscriptionEvents(expiresAt?: string | null, active?: boolean) {
-  const owner = useIsOwner();
+  const authed = useSession(s => s.phase === 'app');
 
   useEffect(() => {
-    if (!owner || typeof EventSource === 'undefined') return;
+    if (!authed || typeof EventSource === 'undefined') return;
     const es = new EventSource(apiUrl('subscription/events'), { withCredentials: true });
     const onUpdate = (ev: MessageEvent) => {
-      let data: { type?: string } = {};
+      let data: { type?: string; user_id?: number; billing_allowed?: boolean; active?: boolean } = {};
       try { data = JSON.parse(ev.data || '{}'); } catch { /* ignore */ }
       if (data.type === 'approved' || data.type === 'granted') {
         closeAllDialogs();
-        toast.success('Payment verified! Opening your account…');
+        toast.success('Subscription approved! Opening your account…');
       } else if (data.type === 'rejected') {
         toast.error('Payment verification rejected. Check the reason on screen.');
       } else if (data.type === 'revoked') {
         toast.error('Billing access paused by administrator.');
+      } else if (data.type === 'user_updated') {
+        const curId = useSession.getState().user?.id;
+        if (data.user_id && curId === data.user_id) {
+          if (data.billing_allowed === false || data.active === false) {
+            closeAllDialogs();
+            toast.error('Your billing access was updated by the administrator.');
+          } else if (data.billing_allowed === true) {
+            toast.success('Billing access enabled! Opening your account…');
+          }
+        }
+        useSession.getState().refreshMe();
       }
       queryClient.invalidateQueries({ queryKey: SUB_KEY });
       queryClient.refetchQueries({ queryKey: SUB_KEY });
     };
     es.addEventListener('update', onUpdate);
     return () => { es.removeEventListener('update', onUpdate); es.close(); };
-  }, [owner]);
+  }, [authed]);
 
   // Real-time expiry lock: trigger refresh at the exact expiry second when within 24 hours
   useEffect(() => {
-    if (!owner || !active || !expiresAt) return;
+    if (!authed || !active || !expiresAt) return;
     const ms = new Date(expiresAt.replace(' ', 'T') + '+05:30').getTime() - Date.now();
     if (!Number.isFinite(ms) || ms <= 0 || ms > 86_400_000) return;
     const t = window.setTimeout(() => {
@@ -103,7 +114,7 @@ export function useSubscriptionEvents(expiresAt?: string | null, active?: boolea
       queryClient.refetchQueries({ queryKey: SUB_KEY });
     }, ms + 500);
     return () => window.clearTimeout(t);
-  }, [owner, active, expiresAt]);
+  }, [authed, active, expiresAt]);
 }
 
 /** Monthly price × months vs this plan: the % saved (0 for monthly) */

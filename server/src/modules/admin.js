@@ -9,7 +9,7 @@
 import {
   audit, begin, body, clientIp, commit, date, fail, kvPut, needAdmin, adminMe, now, out,
   passwordHash, passwordVerify, q, qr, qs, randomHex, randomInt, rollback, sendCsv,
-  session, sessionRegenerate, sessionSet, sleep, strOf, vInt, vStr, vEmail,
+  session, sessionRegenerate, sessionSet, sleep, strOf, today, vDate, vInt, vPhone, vStr, vEmail,
 } from '../core.js';
 import { plansConfig, subscriptionState, upiConfig, BASE_PLANS } from './subscription.js';
 import { trustedDeviceId } from './auth.js';
@@ -180,7 +180,7 @@ export async function rAdminOverview() {
   const [
     sub, upi, plans,
     payStats, unreadNotifs,
-    shopRow, ownerUser, billStats, prodCount, custCount, devCount,
+    shopRow, ownerUser, billStats, prodCount, custCount, devCount, userStats,
     pendingRows, notifRows, auditRows,
   ] = await Promise.all([
     subscriptionState(),
@@ -200,6 +200,7 @@ export async function rAdminOverview() {
     qr('SELECT COUNT(*) FROM {products} WHERE active = 1').then(r => Number(r.col)),
     qr('SELECT COUNT(*) FROM {customers}').then(r => Number(r.col)),
     qr('SELECT COUNT(*) FROM {devices} WHERE revoked = 0').then(r => Number(r.col)),
+    qr("SELECT COUNT(*) AS total, COALESCE(SUM(active = 1 AND billing_allowed = 1), 0) AS allowed FROM {users} WHERE role IN ('owner','staff')").then(r => r.row || {}),
     qr("SELECT * FROM {plan_payments} WHERE status = 'pending' ORDER BY id DESC LIMIT 10").then(r => r.rows),
     qr('SELECT id, type, title, message, payment_id, is_read, created_at FROM {admin_notifications} ORDER BY id DESC LIMIT 8').then(r => r.rows),
     qr(`SELECT a.id, a.action, a.detail, a.ip, a.at, u.name AS user_name, u.role AS user_role
@@ -230,6 +231,8 @@ export async function rAdminOverview() {
       products_active: prodCount,
       customers_total: custCount,
       devices_active: devCount,
+      users_total: Number(userStats.total || 0),
+      users_allowed: Number(userStats.allowed || 0),
     },
     pending_payments: pendingRows.map(mapPayment),
     recent_notifications: notifRows.map(n => ({
@@ -376,6 +379,10 @@ export async function rAdminPaymentApprove() {
       [p.plan, untilDate, startedAt, pTo],
     );
     await q(
+      "UPDATE {users} SET plan = ?, plan_started_at = ?, plan_expires_at = ?, billing_allowed = 1 WHERE role = 'owner'",
+      [p.plan, startedAt, pTo],
+    );
+    await q(
       "UPDATE {plan_payments} SET status = 'approved', period_from = ?, period_to = ?, admin_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
       [pFrom, pTo, note, a.id, id],
     );
@@ -415,6 +422,113 @@ export async function rAdminPaymentReject() {
     const updated = (await q('SELECT * FROM {plan_payments} WHERE id = ?', [id])).row;
     emitSubscription('rejected', { payment_id: id, reason });
     out({ ok: true, payment: mapPayment(updated), subscription: await subscriptionState() });
+  } catch (e) { await rollback(); throw e; }
+}
+
+/** Cancel an already-approved verification: marks payment cancelled and reverts/locks the granted access. */
+export async function rAdminPaymentCancelVerification() {
+  const a = await needAdmin();
+  const b = body();
+  const id = vInt(b.id ?? 0, 'Payment ID', 1, 999999999);
+  const reason = vStr(b.reason ?? 'Verification cancelled by admin', 'Reason', 255, true);
+  if (reason.length < 3) fail('Please enter a short reason for cancelling verification.');
+
+  await begin();
+  try {
+    const p = (await q('SELECT * FROM {plan_payments} WHERE id = ? FOR UPDATE', [id])).row;
+    if (!p) { await rollback(); fail('Payment record not found.', 404); }
+    if (p.status !== 'approved') { await rollback(); fail(`Only approved payments can have verification cancelled (current status: ${p.status}).`, 409); }
+
+    await q(
+      "UPDATE {plan_payments} SET status = 'cancelled', admin_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
+      [reason, a.id, id],
+    );
+
+    // Restore previous active approved payment if one still covers now; otherwise lock billing immediately
+    const prev = (await q(
+      "SELECT plan, period_from, period_to FROM {plan_payments} WHERE status = 'approved' AND id <> ? AND period_to > NOW() ORDER BY id DESC LIMIT 1",
+      [id],
+    )).row;
+
+    if (prev) {
+      const pFrom = String(prev.period_from).slice(0, 19);
+      const pTo = String(prev.period_to).slice(0, 19);
+      await q('UPDATE {settings} SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
+        [prev.plan, pTo.slice(0, 10), pFrom, pTo]);
+      await q("UPDATE {users} SET plan = ?, plan_started_at = ?, plan_expires_at = ? WHERE role = 'owner'",
+        [prev.plan, pFrom, pTo]);
+    } else {
+      await q('UPDATE {settings} SET plan_expires_at = DATE_SUB(NOW(), INTERVAL 1 SECOND), plan_until = DATE_SUB(CURDATE(), INTERVAL 1 DAY) WHERE id = 1');
+      await q("UPDATE {users} SET plan_expires_at = DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE role = 'owner'");
+    }
+    await commit();
+
+    await audit(a.id, 'plan_verification_cancelled', `#${id} UTR:${p.utr || ''} · ${reason}`);
+    const updated = (await q('SELECT * FROM {plan_payments} WHERE id = ?', [id])).row;
+    const sub = await subscriptionState();
+    emitSubscription(sub.active ? 'config_updated' : 'revoked', { payment_id: id, reason });
+    out({ ok: true, payment: mapPayment(updated), subscription: sub });
+  } catch (e) { await rollback(); throw e; }
+}
+
+/** Reverify a cancelled or rejected payment: either reopen as pending or verify & approve immediately. */
+export async function rAdminPaymentReverify() {
+  const a = await needAdmin();
+  const b = body();
+  const id = vInt(b.id ?? 0, 'Payment ID', 1, 999999999);
+  const mode = b.mode === 'pending' ? 'pending' : 'approve';
+  const note = vStr(b.admin_note ?? '', 'Admin note', 255) || (mode === 'pending' ? 'Reopened for verification' : 'Reverified and approved by admin');
+
+  await begin();
+  try {
+    const p = (await q('SELECT * FROM {plan_payments} WHERE id = ? FOR UPDATE', [id])).row;
+    if (!p) { await rollback(); fail('Payment record not found.', 404); }
+    if (!['cancelled', 'rejected'].includes(p.status)) {
+      await rollback();
+      fail(`Only cancelled or rejected payments can be reverified (current status: ${p.status}).`, 409);
+    }
+
+    if (mode === 'pending') {
+      await q(
+        "UPDATE {plan_payments} SET status = 'pending', period_from = NULL, period_to = NULL, admin_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
+        [note, a.id, id],
+      );
+      await commit();
+      await audit(a.id, 'plan_reopened', `#${id} UTR:${p.utr || ''} · ${note}`);
+      const updated = (await q('SELECT * FROM {plan_payments} WHERE id = ?', [id])).row;
+      emitSubscription('config_updated', { payment_id: id });
+      out({ ok: true, payment: mapPayment(updated), subscription: await subscriptionState() });
+      return;
+    }
+
+    const s = (await q('SELECT plan_started_at, plan_expires_at, NOW() AS db_now FROM {settings} WHERE id = 1 FOR UPDATE')).row;
+    const months = Number(p.months || 1);
+    const hasActive = s?.plan_expires_at && String(s.plan_expires_at) > String(s.db_now);
+    const calc = hasActive
+      ? (await q('SELECT ? AS p_from, DATE_ADD(?, INTERVAL ? MONTH) AS p_to', [s.plan_expires_at, s.plan_expires_at, months])).row
+      : (await q('SELECT NOW() AS p_from, DATE_ADD(NOW(), INTERVAL ? MONTH) AS p_to', [months])).row;
+
+    const pFrom = String(calc.p_from).slice(0, 19);
+    const pTo = String(calc.p_to).slice(0, 19);
+    const startedAt = hasActive && s.plan_started_at ? String(s.plan_started_at).slice(0, 19) : pFrom;
+    const untilDate = pTo.slice(0, 10);
+
+    await q('UPDATE {settings} SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
+      [p.plan, untilDate, startedAt, pTo]);
+    await q("UPDATE {users} SET plan = ?, plan_started_at = ?, plan_expires_at = ?, billing_allowed = 1 WHERE role = 'owner'",
+      [p.plan, startedAt, pTo]);
+    await q(
+      "UPDATE {plan_payments} SET status = 'approved', period_from = ?, period_to = ?, admin_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
+      [pFrom, pTo, note, a.id, id],
+    );
+    await q("UPDATE {admin_notifications} SET is_read = 1, read_at = NOW() WHERE payment_id = ? AND is_read = 0", [id]);
+    await commit();
+
+    await audit(a.id, 'plan_reverified', `#${id} ${p.plan_label || p.plan} ₹${p.amount} UTR:${p.utr || ''} (${pFrom} → ${pTo})`);
+    const updated = (await q('SELECT * FROM {plan_payments} WHERE id = ?', [id])).row;
+    const sub = await subscriptionState();
+    emitSubscription('approved', { payment_id: id, plan: p.plan, expires_at: sub.expires_at });
+    out({ ok: true, payment: mapPayment(updated), subscription: sub });
   } catch (e) { await rollback(); throw e; }
 }
 
@@ -483,6 +597,10 @@ export async function rAdminAccessGrant() {
       'UPDATE {settings} SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
       [planId, pTo.slice(0, 10), startedAt, pTo],
     );
+    await q(
+      "UPDATE {users} SET plan = ?, plan_started_at = ?, plan_expires_at = ? WHERE role = 'owner'",
+      [planId, startedAt, pTo],
+    );
     await commit();
     await audit(a.id, 'admin_access_grant', `${planId} ${days ? days + 'd' : planObj.months + 'm'} → ${pTo} (${note})`);
     const sub = await subscriptionState();
@@ -497,6 +615,7 @@ export async function rAdminAccessRevoke() {
   const b = body();
   const reason = vStr(b.reason ?? 'Access paused by admin', 'Reason', 255, true);
   await q('UPDATE {settings} SET plan_expires_at = DATE_SUB(NOW(), INTERVAL 1 SECOND), plan_until = DATE_SUB(CURDATE(), INTERVAL 1 DAY) WHERE id = 1');
+  await q("UPDATE {users} SET plan_expires_at = DATE_SUB(NOW(), INTERVAL 1 SECOND) WHERE role = 'owner'");
   await audit(a.id, 'admin_access_revoke', reason);
   emitSubscription('revoked', { reason });
   out({ ok: true, subscription: await subscriptionState() });
@@ -538,4 +657,180 @@ export async function rAdminAuditList() {
       at: String(a.at).slice(0, 19), user_name: a.user_name || 'System', user_role: a.user_role || '',
     })),
   });
+}
+
+/* ---------------- Shop Users Management (create + allow/disallow billing per user) ---------------- */
+
+const mapShopUser = u => ({
+  id: Number(u.id),
+  name: String(u.name),
+  role: u.role,
+  email: String(u.email || ''),
+  phone: String(u.phone || ''),
+  active: !!u.active,
+  billing_allowed: Number(u.billing_allowed ?? 1) === 1,
+  plan: u.plan || null,
+  plan_started_at: u.plan_started_at ? String(u.plan_started_at).slice(0, 19) : null,
+  plan_expires_at: u.plan_expires_at ? String(u.plan_expires_at).slice(0, 19) : null,
+  created_at: u.created_at ? String(u.created_at).slice(0, 19) : null,
+  last_login: u.last_login ? String(u.last_login).slice(0, 19) : null,
+});
+
+async function computeUserPlanWindow(planId, startDate) {
+  const plans = await plansConfig(true);
+  const p = plans.find(x => x.id === planId);
+  if (!p) fail('Please choose a valid plan (Monthly, Quarterly, or Yearly).');
+  const d = vDate(startDate || today(), 'Start date');
+  const startExpr = d === today() ? 'NOW()' : `${d} 00:00:00`;
+  const row = d === today()
+    ? (await q('SELECT NOW() AS s, DATE_ADD(NOW(), INTERVAL ? MONTH) AS e', [p.months])).row
+    : (await q('SELECT ? AS s, DATE_ADD(?, INTERVAL ? MONTH) AS e', [startExpr, startExpr, p.months])).row;
+  return {
+    plan: p.id,
+    label: p.label,
+    months: p.months,
+    started_at: String(row.s).slice(0, 19),
+    expires_at: String(row.e).slice(0, 19),
+  };
+}
+
+export async function rAdminUsersList() {
+  await needAdmin();
+  const rows = (await qr(
+    "SELECT id, name, role, email, phone, active, billing_allowed, plan, plan_started_at, plan_expires_at, created_at, last_login FROM {users} WHERE role IN ('owner','staff') ORDER BY FIELD(role,'owner','staff'), id ASC",
+  )).rows;
+  out({ users: rows.map(mapShopUser) });
+}
+
+export async function rAdminUserCreate() {
+  const a = await needAdmin();
+  const b = body();
+  const name = vStr(b.name ?? '', 'Name', 60, true);
+  const email = vEmail(b.email ?? '');
+  if (!email) fail('Email address is required.');
+  const dup = (await q('SELECT 1 FROM {users} WHERE email = ? LIMIT 1', [email])).col;
+  if (dup) fail('This email is already registered to another user.', 409);
+  const phone = vPhone(b.phone ?? '');
+  const pass = vAdminPassword(b.password ?? null, 'Password');
+  const role = ['owner', 'staff'].includes(b.role) ? b.role : 'staff';
+  const billingAllowed = b.billing_allowed === undefined ? true : !!b.billing_allowed;
+
+  let win = null;
+  if (billingAllowed && b.plan) {
+    win = await computeUserPlanWindow(b.plan, b.start_date);
+  }
+
+  const res = await q(
+    'INSERT INTO {users} (name, role, email, phone, password_hash, active, billing_allowed, plan, plan_started_at, plan_expires_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)',
+    [name, role, email, phone, passwordHash(pass), billingAllowed ? 1 : 0, win?.plan ?? null, win?.started_at ?? null, win?.expires_at ?? null],
+  );
+  if (win && role === 'owner') {
+    await q('UPDATE {settings} SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
+      [win.plan, win.expires_at.slice(0, 10), win.started_at, win.expires_at]);
+  }
+  const id = Number(res.insertId);
+  await audit(a.id, 'admin_user_create', `${name} (${role}) ${email} · billing:${billingAllowed ? (win ? `${win.label} from ${win.started_at}` : 'allowed') : 'disallowed'}`);
+  const row = (await q('SELECT id, name, role, email, phone, active, billing_allowed, plan, plan_started_at, plan_expires_at, created_at, last_login FROM {users} WHERE id = ?', [id])).row;
+  out({ ok: true, user: mapShopUser(row) });
+}
+
+export async function rAdminUserUpdate() {
+  const a = await needAdmin();
+  const b = body();
+  const id = vInt(b.id ?? 0, 'User ID', 1, 999999999);
+  const cur = (await q("SELECT id, name, role, email, phone, active, billing_allowed, plan, plan_started_at, plan_expires_at FROM {users} WHERE id = ? AND role IN ('owner','staff')", [id])).row;
+  if (!cur) fail('User not found.', 404);
+
+  const name = vStr(b.name ?? cur.name, 'Name', 60, true);
+  const email = vEmail(b.email ?? cur.email);
+  if (!email) fail('Email address is required.');
+  const dup = (await q('SELECT 1 FROM {users} WHERE email = ? AND id <> ? LIMIT 1', [email, id])).col;
+  if (dup) fail('This email is already used by another user.', 409);
+  const phone = vPhone(b.phone ?? cur.phone ?? '');
+  const role = ['owner', 'staff'].includes(b.role) ? b.role : cur.role;
+  const active = b.active === undefined ? !!cur.active : !!b.active;
+  const billingAllowed = b.billing_allowed === undefined ? (Number(cur.billing_allowed) === 1) : !!b.billing_allowed;
+
+  if (cur.role === 'owner' && (role !== 'owner' || !active)) {
+    const otherOwners = Number((await q("SELECT COUNT(*) FROM {users} WHERE role = 'owner' AND active = 1 AND id <> ?", [id])).col);
+    if (otherOwners === 0) fail('At least one active Owner account must remain.');
+  }
+
+  let win = null;
+  if (billingAllowed && b.plan) {
+    win = await computeUserPlanWindow(b.plan, b.start_date);
+  }
+
+  let passSql = '';
+  const args = [name, role, email, phone, active ? 1 : 0, billingAllowed ? 1 : 0];
+  if (win) {
+    passSql += ', plan = ?, plan_started_at = ?, plan_expires_at = ?';
+    args.push(win.plan, win.started_at, win.expires_at);
+  }
+  if (typeof b.password === 'string' && b.password !== '') {
+    const pw = vAdminPassword(b.password, 'Password');
+    passSql += ', password_hash = ?, login_ver = login_ver + 1';
+    args.push(passwordHash(pw));
+  }
+  args.push(id);
+  await q(`UPDATE {users} SET name = ?, role = ?, email = ?, phone = ?, active = ?, billing_allowed = ?${passSql} WHERE id = ?`, args);
+  if (win && role === 'owner') {
+    await q('UPDATE {settings} SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
+      [win.plan, win.expires_at.slice(0, 10), win.started_at, win.expires_at]);
+  }
+  if (!active) await q('UPDATE {devices} SET login_hash = NULL, login_uid = NULL, login_ver = NULL WHERE login_uid = ?', [id]);
+
+  await audit(a.id, 'admin_user_update', `#${id} ${name} (${role}) · active:${active ? 1 : 0} · billing:${billingAllowed ? 'allowed' : 'disallowed'}`);
+  emitSubscription('user_updated', { user_id: id, billing_allowed: billingAllowed, active });
+  const row = (await q('SELECT id, name, role, email, phone, active, billing_allowed, plan, plan_started_at, plan_expires_at, created_at, last_login FROM {users} WHERE id = ?', [id])).row;
+  out({ ok: true, user: mapShopUser(row) });
+}
+
+export async function rAdminUserToggleBilling() {
+  const a = await needAdmin();
+  const b = body();
+  const id = vInt(b.id ?? 0, 'User ID', 1, 999999999);
+  const cur = (await q("SELECT id, name, email, role FROM {users} WHERE id = ? AND role IN ('owner','staff')", [id])).row;
+  if (!cur) fail('User not found.', 404);
+  const allowed = !!b.billing_allowed;
+
+  if (allowed) {
+    const win = await computeUserPlanWindow(b.plan, b.start_date);
+    await q(
+      'UPDATE {users} SET billing_allowed = 1, plan = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = ?',
+      [win.plan, win.started_at, win.expires_at, id],
+    );
+    if (cur.role === 'owner') {
+      await q('UPDATE {settings} SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
+        [win.plan, win.expires_at.slice(0, 10), win.started_at, win.expires_at]);
+    }
+    await audit(a.id, 'admin_user_billing_allow', `#${id} ${cur.name} (${cur.email}) · ${win.label} ${win.started_at} → ${win.expires_at}`);
+    emitSubscription('user_updated', { user_id: id, billing_allowed: true, plan: win.plan, started_at: win.started_at, expires_at: win.expires_at });
+    const row = (await q('SELECT id, name, role, email, phone, active, billing_allowed, plan, plan_started_at, plan_expires_at, created_at, last_login FROM {users} WHERE id = ?', [id])).row;
+    out({ ok: true, id, billing_allowed: true, user: mapShopUser(row) });
+  } else {
+    await q('UPDATE {users} SET billing_allowed = 0 WHERE id = ?', [id]);
+    await audit(a.id, 'admin_user_billing_disallow', `#${id} ${cur.name} (${cur.email})`);
+    emitSubscription('user_updated', { user_id: id, billing_allowed: false });
+    const row = (await q('SELECT id, name, role, email, phone, active, billing_allowed, plan, plan_started_at, plan_expires_at, created_at, last_login FROM {users} WHERE id = ?', [id])).row;
+    out({ ok: true, id, billing_allowed: false, user: mapShopUser(row) });
+  }
+}
+
+export async function rAdminUserDelete() {
+  const a = await needAdmin();
+  const id = vInt(body().id ?? 0, 'User ID', 1, 999999999);
+  const cur = (await q("SELECT id, name, role, email FROM {users} WHERE id = ? AND role IN ('owner','staff')", [id])).row;
+  if (!cur) fail('User not found.', 404);
+  if (cur.role === 'owner') {
+    const otherOwners = Number((await q("SELECT COUNT(*) FROM {users} WHERE role = 'owner' AND active = 1 AND id <> ?", [id])).col);
+    if (otherOwners === 0) fail('Cannot delete the only Owner account.');
+  }
+  const hasBills = Number((await q('SELECT COUNT(*) FROM {bills} WHERE created_by = ? OR cancelled_by = ?', [id, id])).col);
+  if (hasBills > 0) fail('This user has existing bills and cannot be deleted. Disable their account or disallow billing instead.', 409);
+  await q('UPDATE {devices} SET login_hash = NULL, login_uid = NULL, login_ver = NULL WHERE login_uid = ?', [id]);
+  await q('DELETE FROM {users} WHERE id = ?', [id]);
+  await audit(a.id, 'admin_user_delete', `#${id} ${cur.name} (${cur.email})`);
+  emitSubscription('user_updated', { user_id: id, deleted: true });
+  out({ ok: true });
 }

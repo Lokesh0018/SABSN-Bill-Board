@@ -16,6 +16,8 @@ export interface ApiEvents {
   onMutated?: (route: string) => void;
   /** 402 plan_required: no active subscription (the app switches to the plan screen) */
   onPlanRequired?: () => void;
+  /** 403 billing_disallowed: admin disabled billing for this user */
+  onBillingDisallowed?: () => void;
 }
 export const apiEvents: ApiEvents = {};
 
@@ -88,6 +90,7 @@ export async function api<T = Record<string, unknown>>(route: string, opts: Opti
   }
 
   if (res.status === 402 && data.code === 'plan_required') apiEvents.onPlanRequired?.();
+  if (res.status === 403 && data.code === 'billing_disallowed') apiEvents.onBillingDisallowed?.();
   if (!res.ok) throw new ApiError(data.error || 'Something went wrong. Please try again.', res.status, data.code);
   if (data.csrf) csrfToken = data.csrf;
   if (method !== 'GET' && route !== 'badges') apiEvents.onMutated?.(route);

@@ -9,7 +9,7 @@
  *   5. Upon approval, package access starts from the approval timestamp (NOW()) and runs for the plan duration.
  *   6. When the package expires, billing locks again and the same process repeats.
  */
-import { audit, body, cfg, ctx, fail, kvRead, needOwner, out, q, strtotime, vStr } from '../core.js';
+import { audit, body, cfg, ctx, fail, kvRead, needAuth, needOwner, out, q, strtotime, vStr } from '../core.js';
 import { emitAdmin } from './events.js';
 
 export const BASE_PLANS = [
@@ -76,21 +76,32 @@ export async function upiConfig() {
   return { upi_id: id, upi_name: name, pay_note: note, configured: id !== '' };
 }
 
-/** The shop's current plan state, checked against exact approval/expiry timestamps. */
-export async function subscriptionState() {
+/** The shop's (or a specific user's) current plan state, checked against exact start/expiry timestamps. */
+export async function subscriptionState(userId = null) {
   const s = (await q('SELECT plan, plan_until, plan_started_at, plan_expires_at, NOW() AS db_now FROM {settings} WHERE id = 1')).row || {};
-  const expiresRaw = s.plan_expires_at ? String(s.plan_expires_at).slice(0, 19)
-    : (s.plan_until ? `${String(s.plan_until).slice(0, 10)} 23:59:59` : null);
-  const startedRaw = s.plan_started_at ? String(s.plan_started_at).slice(0, 19) : null;
+  const u = userId ? (await q('SELECT plan, plan_started_at, plan_expires_at FROM {users} WHERE id = ?', [Number(userId)])).row : null;
+  const useUser = !!(u && u.plan_expires_at);
+  const planId = useUser ? u.plan : s.plan;
+  const expiresRaw = useUser
+    ? String(u.plan_expires_at).slice(0, 19)
+    : (s.plan_expires_at ? String(s.plan_expires_at).slice(0, 19) : (s.plan_until ? `${String(s.plan_until).slice(0, 10)} 23:59:59` : null));
+  const startedRaw = useUser
+    ? (u.plan_started_at ? String(u.plan_started_at).slice(0, 19) : null)
+    : (s.plan_started_at ? String(s.plan_started_at).slice(0, 19) : null);
   const until = expiresRaw ? expiresRaw.slice(0, 10) : null;
   let state = 'none';
   let daysLeft = null;
   let hoursLeft = 0;
   if (expiresRaw) {
     const nowTs = Number(strtotime(String(s.db_now).slice(0, 19))) || Math.floor(Date.now() / 1000);
+    const startTs = startedRaw ? (Number(strtotime(startedRaw)) || 0) : 0;
     const expTs = Number(strtotime(expiresRaw)) || 0;
     const diff = expTs - nowTs;
-    if (diff <= 0) {
+    if (startTs > 0 && nowTs < startTs) {
+      state = 'scheduled';
+      daysLeft = Math.ceil((expTs - startTs) / 86400);
+      hoursLeft = 0;
+    } else if (diff <= 0) {
       state = 'ended';
       daysLeft = Math.floor(diff / 86400);
       hoursLeft = 0;
@@ -101,7 +112,7 @@ export async function subscriptionState() {
     }
   }
   return {
-    plan: s.plan || null,
+    plan: planId || null,
     until,
     started_at: startedRaw,
     expires_at: expiresRaw,
@@ -112,11 +123,12 @@ export async function subscriptionState() {
   };
 }
 
-/** Is the plan active? (cached once per request; used by needAuth). */
-export async function planActive() {
+/** Is the plan active for this user? (cached once per request; used by needAuth). */
+export async function planActive(u = null) {
   const c = ctx();
-  if (c.planActive === undefined) c.planActive = (await subscriptionState()).active;
-  return c.planActive;
+  const key = u?.id ? `planActive:${u.id}` : 'planActive';
+  if (c[key] === undefined) c[key] = (await subscriptionState(u?.id ?? null)).active;
+  return c[key];
 }
 
 const mapPayment = r => r ? ({
@@ -138,9 +150,24 @@ const mapPayment = r => r ? ({
 }) : null;
 
 export async function rSubscription() {
-  await needOwner();
+  const u = await needAuth();
+  if (u.role !== 'owner') {
+    const [state, pendingRow] = await Promise.all([
+      subscriptionState(u.id),
+      q("SELECT id, plan, plan_label, amount, status, created_at FROM {plan_payments} WHERE status = 'pending' ORDER BY id DESC LIMIT 1").then(r => r.row),
+    ]);
+    out({
+      ...state,
+      plans: [],
+      upi: { upi_id: '', upi_name: 'SABSN Billing', pay_note: '', configured: false },
+      pending: pendingRow ? { id: Number(pendingRow.id), plan: pendingRow.plan, plan_label: pendingRow.plan_label || pendingRow.plan, months: 1, amount: Number(pendingRow.amount), upi_id: '', utr: '', payer_name: '', user_note: '', status: 'pending', period_from: null, period_to: null, admin_note: '', created_at: pendingRow.created_at ? String(pendingRow.created_at).slice(0, 19) : null, reviewed_at: null } : null,
+      last: null,
+      latest_rejected: null,
+      history: [],
+    });
+  }
   const [state, plans, upi, pendingRow, lastRow, latestRow, historyRows] = await Promise.all([
-    subscriptionState(),
+    subscriptionState(u.id),
     plansConfig(false),
     upiConfig(),
     q("SELECT * FROM {plan_payments} WHERE status = 'pending' ORDER BY id DESC LIMIT 1").then(r => r.row),

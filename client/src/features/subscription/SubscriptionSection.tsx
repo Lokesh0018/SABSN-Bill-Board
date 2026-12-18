@@ -14,6 +14,7 @@ import { errorText, toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
 import { ShopMark } from '@/features/print/ShopMark';
 import { confirmLogout } from '@/app/layout/LogoutDialog';
+import { useIsOwner, useSession } from '@/stores/session';
 import {
   SUB_KEY, cancelPendingPayment, savedPct, submitUpiPayment, useSubscription,
   type Plan, type PlanPayment, type Subscription, type UpiConfig,
@@ -462,6 +463,7 @@ export function SubscriptionBody() {
  */
 export function PlanScreen({ d }: { d: Subscription }) {
   const ended = d.state === 'ended';
+  const scheduled = d.state === 'scheduled';
   return (
     <div className="min-h-dvh bg-frame p-3 md:p-6">
       <div className="mx-auto flex max-w-[1100px] flex-col gap-6 rounded-[28px] bg-panel p-5 md:p-10">
@@ -469,14 +471,16 @@ export function PlanScreen({ d }: { d: Subscription }) {
           <ShopMark size="md" />
           <div className="min-w-0 flex-1">
             <h1 className="text-[26px] font-bold leading-tight tracking-tight text-ink md:text-[34px]">
-              {d.pending ? 'Waiting for Admin approval' : ended ? 'Your plan has ended' : 'Choose a plan to start'}
+              {d.pending ? 'Waiting for Admin approval' : scheduled ? 'Plan scheduled to start soon' : ended ? 'Your plan has ended' : 'Choose a plan to start'}
             </h1>
             <p className="mt-1 text-[14px] text-ink-3">
               {d.pending
                 ? 'Your UPI payment notification has been sent to the administrator. Billing unlocks automatically once verified.'
-                : ended
-                  ? <>It ended on <b className="text-ink-2">{formatDateTime(d.expires_at)}</b>. Pay via UPI and submit your UTR to renew. All your bills, products and customers are safe.</>
-                  : 'Pay via UPI to the administrator’s UPI ID below. Once verified and approved, your package timer starts immediately.'}
+                : scheduled
+                  ? <>Your <b className="text-ink-2">{d.plan}</b> plan is assigned and will start on <b className="text-ink-2">{formatDateTime(d.started_at)}</b> (valid until <b className="text-ink-2">{formatDateTime(d.expires_at)}</b>).</>
+                  : ended
+                    ? <>It ended on <b className="text-ink-2">{formatDateTime(d.expires_at)}</b>. Pay via UPI and submit your UTR to renew. All your bills, products and customers are safe.</>
+                    : 'Pay via UPI to the administrator’s UPI ID below. Once verified and approved, your package timer starts immediately.'}
             </p>
           </div>
           <button type="button" onClick={() => { download('backup'); toast('Backup downloading…'); }}
@@ -512,9 +516,80 @@ export function PlanScreen({ d }: { d: Subscription }) {
   );
 }
 
+/** Shown to Staff users when the subscription plan is expired/inactive. */
+export function StaffPlanLockedScreen({ d }: { d: Subscription }) {
+  const user = useSession(s => s.user);
+  const refresh = () => queryClient.invalidateQueries({ queryKey: SUB_KEY });
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-frame p-4">
+      <div className="w-full max-w-[540px] rounded-[28px] bg-panel p-6 shadow-[0_20px_50px_rgba(16,40,28,.10)] md:p-9">
+        <div className="flex items-center gap-3">
+          <ShopMark size="md" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[12px] font-semibold uppercase tracking-wider text-ink-3">Logged in as {user?.name || 'Staff'}</div>
+            <h1 className="text-[24px] font-bold leading-tight text-ink">
+              {d.state === 'ended' ? 'Subscription Plan Expired' : d.state === 'scheduled' ? 'Plan Scheduled' : 'Subscription Not Active'}
+            </h1>
+          </div>
+        </div>
+        <div className="mt-5 flex items-start gap-3 rounded-2xl bg-danger-soft px-4 py-3.5 text-[13.5px] text-danger">
+          <XCircle className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <div>
+            <b className="block">Billing is paused</b>
+            <span>
+              {d.state === 'ended'
+                ? <>The subscription expired on <b>{formatDateTime(d.expires_at)}</b>. Billing cannot be used until a renewal is verified and approved by the administrator.</>
+                : d.state === 'scheduled'
+                  ? <>Your plan is scheduled to start on <b>{formatDateTime(d.started_at)}</b> and will remain active until <b>{formatDateTime(d.expires_at)}</b>.</>
+                  : 'The shop’s subscription is not active yet. Please ask the shop owner or administrator to activate the plan.'}
+            </span>
+          </div>
+        </div>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <Button variant="secondary" icon={<RefreshCw className="size-4" />} onClick={refresh}>Check Status</Button>
+          <Button variant="danger" icon={<LogOut className="size-4" />} onClick={confirmLogout}>Log out</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Shown when Admin has specifically disallowed billing access for this user account. */
+export function BillingDisallowedScreen() {
+  const user = useSession(s => s.user);
+  const refresh = () => useSession.getState().refreshMe();
+  return (
+    <div className="flex min-h-dvh items-center justify-center bg-frame p-4">
+      <div className="w-full max-w-[540px] rounded-[28px] bg-panel p-6 shadow-[0_20px_50px_rgba(16,40,28,.10)] md:p-9">
+        <div className="flex items-center gap-3">
+          <ShopMark size="md" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[12px] font-semibold uppercase tracking-wider text-ink-3">{user?.name} · {user?.role === 'owner' ? 'Owner' : 'Staff'}</div>
+            <h1 className="text-[24px] font-bold leading-tight text-ink">Billing Access Disabled</h1>
+          </div>
+        </div>
+        <div className="mt-5 flex items-start gap-3 rounded-2xl bg-warn-soft px-4 py-3.5 text-[13.5px] text-warn">
+          <AlertTriangle className="mt-0.5 size-5 shrink-0" aria-hidden />
+          <div>
+            <b className="block text-ink">You are not allowed to use billing right now</b>
+            <span className="text-ink-2">
+              The administrator has disallowed billing access for your user account. Once the administrator enables billing for your account, this screen will unlock automatically.
+            </span>
+          </div>
+        </div>
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+          <Button variant="secondary" icon={<RefreshCw className="size-4" />} onClick={refresh}>Refresh Access</Button>
+          <Button variant="danger" icon={<LogOut className="size-4" />} onClick={confirmLogout}>Log out</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** Reminder strip on every page in the last 7 days of a plan (after expiry the plan screen takes over). */
 export function PlanBanner() {
   const d = useSubscription().data;
+  const owner = useIsOwner();
   const [hidden, setHidden] = useState(() => sessionStorage.getItem('plan-banner') === (d?.until ?? ''));
   if (!d || hidden || d.state !== 'ending') return null;
   return (
@@ -523,7 +598,7 @@ export function PlanBanner() {
       <span className="min-w-0 flex-1">
         Your plan ends {d.days_left === 0 ? <b>today</b> : <>in <b>{d.days_left} {d.days_left === 1 ? 'day' : 'days'}</b> ({formatDateTime(d.expires_at)})</>}. After expiry, billing pauses until Admin verifies your renewal payment.
       </span>
-      <Link to="/settings#plan" className="inline-flex h-9 items-center rounded-full bg-white px-4 font-semibold text-ink shadow-sm hover:bg-soft">Renew</Link>
+      {owner && <Link to="/settings#plan" className="inline-flex h-9 items-center rounded-full bg-white px-4 font-semibold text-ink shadow-sm hover:bg-soft">Renew</Link>}
       <button type="button" aria-label="Hide for now" className="h-9 cursor-pointer rounded-full px-3 font-semibold opacity-70 hover:opacity-100"
         onClick={() => { sessionStorage.setItem('plan-banner', d.until ?? ''); setHidden(true); }}>Later</button>
     </div>

@@ -5,7 +5,7 @@ import { preloadEverydayPages, router } from './router';
 import { wireApiEvents } from './wireApiEvents';
 import { AuthGate } from '@/features/auth/AuthGate';
 import { PageLoader } from '@/components/ui';
-import { PlanScreen } from '@/features/subscription/SubscriptionSection';
+import { BillingDisallowedScreen, PlanScreen, StaffPlanLockedScreen } from '@/features/subscription/SubscriptionSection';
 import { useSubscription, useSubscriptionEvents } from '@/features/subscription/queries';
 import { AdminRoot } from '@/features/admin/AdminDashboard';
 import { DialogHost } from './DialogHost';
@@ -39,9 +39,18 @@ function ShopApp() {
  * If the plan status cannot be loaded, the app opens and the server's own check still applies.
  */
 function PlanGate() {
+  const user = useSession(s => s.user);
   const q = useSubscription();
   useSubscriptionEvents(q.data?.expires_at, q.data?.active);
   if (q.isPending) return <PageLoader />;
-  if (q.data && !q.data.active) return <><PlanScreen d={q.data} /><DialogHost /></>;
+  if (q.data && !q.data.active) {
+    return (
+      <>
+        {user?.role === 'owner' ? <PlanScreen d={q.data} /> : <StaffPlanLockedScreen d={q.data} />}
+        <DialogHost />
+      </>
+    );
+  }
+  if (user && user.billing_allowed === false) return <><BillingDisallowedScreen /><DialogHost /></>;
   return <RouterProvider router={router} />;
 }

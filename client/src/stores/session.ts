@@ -72,7 +72,8 @@ export const useSession = create<SessionState>((set, get) => ({
     try {
       const d = await api<AuthPayload>('auth/me');
       setCsrf(d.csrf);
-      set(s => ({ settings: d.settings ?? s.settings }));
+      if (d.user === null) return get().showLogin('Your session has ended.');
+      set(s => ({ user: d.user ?? s.user, settings: d.settings ?? s.settings }));
     } catch { /* keep the last known values */ }
   },
 }));

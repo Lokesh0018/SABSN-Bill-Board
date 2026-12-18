@@ -14,10 +14,12 @@ await withContext(newContext(), async () => {
   if (opt.set) {
     if (!PLANS.some(x => x.id === opt.set) || !/^\d{4}-\d{2}-\d{2}$/.test(String(opt.until || ''))) throw new Error('Use --set=monthly|quarterly|yearly --until=YYYY-MM-DD');
     await q('UPDATE settings SET plan = ?, plan_until = ?, plan_started_at = NOW(), plan_expires_at = ? WHERE id = 1', [opt.set, opt.until, `${opt.until} 23:59:59`]);
+    await q("UPDATE users SET plan = ?, plan_started_at = NOW(), plan_expires_at = ? WHERE role = 'owner'", [opt.set, `${opt.until} 23:59:59`]);
     await q("INSERT INTO audit_log (user_id, action, detail, ip, at) VALUES (NULL, 'plan_set', ?, 'cli', NOW())", [`${opt.set} until ${opt.until}`]);
     console.log(`✓ plan set: ${opt.set} until ${opt.until}`);
   } else if (opt.clear) {
     await q('UPDATE settings SET plan = NULL, plan_until = NULL, plan_started_at = NULL, plan_expires_at = NULL WHERE id = 1');
+    await q("UPDATE users SET plan = NULL, plan_started_at = NULL, plan_expires_at = NULL WHERE role = 'owner'");
     console.log('✓ plan cleared');
   }
   const [s, upi] = await Promise.all([subscriptionState(), upiConfig()]);

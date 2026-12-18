@@ -7,7 +7,7 @@ import { formatDateTime } from '@/features/subscription/SubscriptionSection';
 import { openApproveDialog, openRejectDialog } from './AdminPaymentsTab';
 import { adminMarkNotifRead, type AdminOverview } from './queries';
 
-export type AdminTab = 'overview' | 'payments' | 'upi' | 'access';
+export type AdminTab = 'overview' | 'payments' | 'users' | 'upi' | 'access';
 
 export function AdminOverviewTab({ overview: d, onTab }: { overview: AdminOverview; onTab: (t: AdminTab) => void }) {
   const { subscription: sub, stats, shop, upi } = d;

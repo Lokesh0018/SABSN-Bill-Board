@@ -66,6 +66,8 @@ export interface AdminOverview {
     products_active: number;
     customers_total: number;
     devices_active: number;
+    users_total?: number;
+    users_allowed?: number;
   };
   pending_payments: PlanPayment[];
   recent_notifications: AdminNotification[];
@@ -92,12 +94,28 @@ export interface AdminDevice {
   last_used: string | null;
 }
 
+export interface ShopUser {
+  id: number;
+  name: string;
+  role: 'owner' | 'staff';
+  email: string;
+  phone: string;
+  active: boolean;
+  billing_allowed: boolean;
+  plan: PlanId | null;
+  plan_started_at: string | null;
+  plan_expires_at: string | null;
+  created_at: string | null;
+  last_login: string | null;
+}
+
 export const ADMIN_KEYS = {
   overview: ['admin', 'overview'] as const,
   payments: (status: string, q: string) => ['admin', 'payments', status, q] as const,
   notifications: ['admin', 'notifications'] as const,
   devices: ['admin', 'devices'] as const,
   audit: ['admin', 'audit'] as const,
+  users: ['admin', 'users'] as const,
 };
 
 export function useAdminOverview() {
@@ -151,6 +169,15 @@ export function useAdminAudit() {
   });
 }
 
+export function useAdminUsers() {
+  const authed = useAdminSession(s => s.phase === 'app');
+  return useQuery({
+    queryKey: ADMIN_KEYS.users,
+    queryFn: () => apiGet<{ users: ShopUser[] }>('admin/users'),
+    enabled: authed,
+  });
+}
+
 export async function invalidateAdmin() {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ['admin'] }),
@@ -182,6 +209,18 @@ export async function adminRejectPayment(id: number, reason: string) {
   return r;
 }
 
+export async function adminCancelVerification(id: number, reason: string) {
+  const r = await apiPost<{ ok: true; payment: PlanPayment }>('admin/payments/cancel-verification', { id, reason });
+  await invalidateAdmin();
+  return r;
+}
+
+export async function adminReverifyPayment(id: number, opts: { mode: 'approve' | 'pending'; admin_note?: string }) {
+  const r = await apiPost<{ ok: true; payment: PlanPayment }>('admin/payments/reverify', { id, ...opts });
+  await invalidateAdmin();
+  return r;
+}
+
 export async function adminMarkNotifRead(opts: { id?: number; all?: boolean }) {
   const r = await apiPost<{ ok: true; unread_count: number }>('admin/notifications/read', opts);
   await queryClient.invalidateQueries({ queryKey: ['admin'] });
@@ -204,5 +243,40 @@ export async function adminRevokeDevice(id: number) {
   const r = await apiPost('admin/devices/revoke', { id });
   await queryClient.invalidateQueries({ queryKey: ADMIN_KEYS.devices });
   await queryClient.invalidateQueries({ queryKey: ADMIN_KEYS.overview });
+  return r;
+}
+
+export async function adminCreateUser(input: {
+  name: string; email: string; phone?: string; password: string; role: 'owner' | 'staff'; billing_allowed: boolean; plan?: PlanId; start_date?: string;
+}) {
+  const r = await apiPost<{ ok: true; user: ShopUser }>('admin/users/create', input);
+  await queryClient.invalidateQueries({ queryKey: ['admin'] });
+  return r.user;
+}
+
+export async function adminUpdateUser(input: {
+  id: number; name: string; email: string; phone?: string; password?: string; role: 'owner' | 'staff'; active: boolean; billing_allowed: boolean; plan?: PlanId; start_date?: string;
+}) {
+  const r = await apiPost<{ ok: true; user: ShopUser }>('admin/users/update', input);
+  await queryClient.invalidateQueries({ queryKey: ['admin'] });
+  return r.user;
+}
+
+export async function adminToggleUserBilling(
+  id: number,
+  billing_allowed: boolean,
+  opts?: { plan: PlanId; start_date: string },
+) {
+  const r = await apiPost<{ ok: true; id: number; billing_allowed: boolean; user?: ShopUser }>(
+    'admin/users/toggle-billing',
+    { id, billing_allowed, ...(opts || {}) },
+  );
+  await queryClient.invalidateQueries({ queryKey: ['admin'] });
+  return r;
+}
+
+export async function adminDeleteUser(id: number) {
+  const r = await apiPost('admin/users/delete', { id });
+  await queryClient.invalidateQueries({ queryKey: ['admin'] });
   return r;
 }

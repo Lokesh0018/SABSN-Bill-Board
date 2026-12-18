@@ -333,15 +333,15 @@ export async function me() {
     // device + user in ONE query (was two): the device cookie must still be a live device, the user active, the login version current
     const t = String(getCookie(DEVICE_COOKIE) || '');
     if (!/^[a-f0-9]{64}$/.test(t)) return out_();
-    const row = (await q(`SELECT u.id, u.name, u.role, u.login_ver, d.id dev, d.last_used
+    const row = (await q(`SELECT u.id, u.name, u.role, u.billing_allowed, u.login_ver, d.id dev, d.last_used
                             FROM {users} u JOIN {devices} d ON d.token_hash = ? AND d.revoked = 0
-                           WHERE u.id = ? AND u.active = 1 AND u.role = 'owner'`, [sha256(t), Number(ss.uid)])).row;
+                           WHERE u.id = ? AND u.active = 1 AND u.role IN ('owner','staff')`, [sha256(t), Number(ss.uid)])).row;
     if (!row || Number(row.dev) !== Number(ss.dev || 0)) return out_();          // a login belongs to one device
     if (Number(row.login_ver) !== Number(ss.ver ?? -1)) return out_();          // password changed / login reset
     ctx().cache.set('device', { id: Number(row.dev), last_used: row.last_used }); // currentDevice() needs no query now
     const last = row.last_used ? Number(strtotime(String(row.last_used))) || 0 : 0;
     if (last < now() - 3600) await q('UPDATE devices SET last_used = NOW() WHERE id = ?', [Number(row.dev)]);   // at most one write an hour
-    return { id: Number(row.id), name: row.name, role: row.role };
+    return { id: Number(row.id), name: row.name, role: row.role, billing_allowed: Number(row.billing_allowed ?? 1) === 1 };
   });
 }
 const loginCookie = () => (isHttps() ? '__Host-shm_login' : 'shm_login');
@@ -405,10 +405,14 @@ export async function pinGuardFail(why) {
 }
 /** Subscription lock: set by index.js (true = this request may go on). Kept as a hook so core.js does not import the module. */
 let planGate = null;
+let lockFreeFn = () => false;
 export const setPlanGate = fn => { planGate = fn; };
+export const setLockFreeCheck = fn => { lockFreeFn = fn; };
 export async function needAuth() {
   const u = await me(); if (!u) fail('Please log in again.', 401);
-  if (planGate && !(await planGate())) fail('Your SABSN Billing plan is not active. Choose a plan to continue.', 402, { code: 'plan_required' });
+  if (lockFreeFn()) return u;
+  if (planGate && !(await planGate(u))) fail('Your SABSN Billing plan is not active. Choose a plan to continue.', 402, { code: 'plan_required' });
+  if (!u.billing_allowed) fail('Billing access is disabled for your user account. Contact the administrator.', 403, { code: 'billing_disallowed' });
   return u;
 }
 export async function needOwner() { const u = await needAuth(); if (u.role !== 'owner') fail('Only the owner can do this.', 403); return u; }

@@ -257,6 +257,19 @@ async function subscriptionColumns() {
     else { await q("ALTER TABLE `users` MODIFY `role` ENUM('owner','staff','admin') NOT NULL"); console.log("users.role: + 'admin'"); }
   }
 
+  // 1b. users.billing_allowed & per-user plan window controlled by admin
+  if (!(await hasCol('users', 'billing_allowed'))) {
+    if (DRY) console.log('would add users.billing_allowed');
+    else { await q('ALTER TABLE `users` ADD COLUMN `billing_allowed` TINYINT(1) NOT NULL DEFAULT 1 AFTER `active`'); console.log('added users.billing_allowed'); }
+  }
+  if (!(await hasCol('users', 'plan_expires_at'))) {
+    if (DRY) console.log('would add users.plan, users.plan_started_at, users.plan_expires_at');
+    else {
+      await q("ALTER TABLE `users` ADD COLUMN `plan` ENUM('monthly','quarterly','yearly') NULL AFTER `billing_allowed`, ADD COLUMN `plan_started_at` DATETIME NULL AFTER `plan`, ADD COLUMN `plan_expires_at` DATETIME NULL AFTER `plan_started_at`");
+      console.log('added users.plan, users.plan_started_at, users.plan_expires_at');
+    }
+  }
+
   // 2. kv.v: widen to TEXT for admin plans / settings JSON
   const kvType = (await q("SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'kv' AND COLUMN_NAME = 'v'")).col;
   if (kvType && String(kvType).toLowerCase() !== 'text') {

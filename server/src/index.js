@@ -14,7 +14,7 @@ import zlib from 'node:zlib';
 import Busboy from 'busboy';
 import {
   CONFIG_PLACES, ConfigError, MAX_JSON, ROOT, SERVER_DIR, UPLOADS_DIR, Reply, adminMe, apiHeaders, cfg, csrfCheck, ctx, fail, isHttps, logError, me, newContext,
-  saveSession, setPlanGate, startSession, withContext,
+  saveSession, setLockFreeCheck, setPlanGate, startSession, withContext,
 } from './core.js';
 import * as auth from './modules/auth.js';
 import * as settings from './modules/settings.js';
@@ -78,6 +78,8 @@ const ROUTES = {
   'GET admin/payments/export': admin.rAdminPaymentsExport,
   'POST admin/payments/approve': admin.rAdminPaymentApprove,
   'POST admin/payments/reject': admin.rAdminPaymentReject,
+  'POST admin/payments/cancel-verification': admin.rAdminPaymentCancelVerification,
+  'POST admin/payments/reverify': admin.rAdminPaymentReverify,
   'GET admin/notifications': admin.rAdminNotificationsList,
   'POST admin/notifications/read': admin.rAdminNotificationsRead,
   'POST admin/access/grant': admin.rAdminAccessGrant,
@@ -85,6 +87,11 @@ const ROUTES = {
   'GET admin/devices': admin.rAdminDevicesList,
   'POST admin/devices/revoke': admin.rAdminDeviceRevoke,
   'GET admin/audit': admin.rAdminAuditList,
+  'GET admin/users': admin.rAdminUsersList,
+  'POST admin/users/create': admin.rAdminUserCreate,
+  'POST admin/users/update': admin.rAdminUserUpdate,
+  'POST admin/users/toggle-billing': admin.rAdminUserToggleBilling,
+  'POST admin/users/delete': admin.rAdminUserDelete,
   'GET gstins': gstnumbers.rGstinsList,
   'POST gstins/save': gstnumbers.rGstinsSave,
   'POST gstins/delete': gstnumbers.rGstinsDelete,
@@ -92,7 +99,8 @@ const ROUTES = {
 };
 for (const [k, fn] of Object.entries(ROUTES)) if (typeof fn !== 'function') throw new Error(`Route ${k}: handler missing`);
 // no active plan = only login / logout, the plan itself and the data backup work (everything else answers 402)
-setPlanGate(async () => subscription.LOCK_FREE.has(ctx().routeKey) || await subscription.planActive());
+setLockFreeCheck(() => subscription.LOCK_FREE.has(ctx().routeKey));
+setPlanGate(async u => await subscription.planActive(u));
 
 /* ---------------- web server rules (were .htaccess) ---------------- */
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
@@ -248,9 +256,10 @@ async function handleSse(req, res, url, kind) {
     cookies: parseCookies(req.headers.cookie), https: !!req.socket.encrypted,
   });
   let ok = false;
-  let headers = apiHeaders();
+  let headers = {};
   let reply = null;
   await withContext(c, async () => {
+    headers = apiHeaders();
     try {
       if (cfg().https_only && !isHttps()) fail('Please open the app with https://', 403);
       await startSession();
@@ -259,7 +268,7 @@ async function handleSse(req, res, url, kind) {
         if (!a) fail('Admin login required.', 401);
       } else {
         const u = await me();
-        if (!u || u.role !== 'owner') fail('Please log in again.', 401);
+        if (!u || !['owner', 'staff'].includes(u.role)) fail('Please log in again.', 401);
       }
       await saveSession();
       if (c.setCookies.length) headers['Set-Cookie'] = c.setCookies;

@@ -9,6 +9,7 @@ export interface User {
   id: number;
   name: string;
   role: Role;
+  billing_allowed?: boolean;
 }
 
 export interface Settings {
