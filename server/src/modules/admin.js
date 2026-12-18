@@ -31,13 +31,35 @@ function vAdminPassword(v, field = 'Password') {
 }
 
 async function adminLoginBlocked(dev, ip) {
-  const ipn = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE ip = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [ip])).col);
-  if (ipn >= 10) return 'Too many wrong passwords. Try again in 15 minutes.';
   if (dev) {
     const n = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE device_id = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [Number(dev)])).col);
     if (n >= 5) return 'Too many wrong passwords. Try again in 15 minutes.';
   }
+  const known = dev ? !!(await q('SELECT 1 FROM {login_attempts} WHERE device_id = ? AND success = 1 LIMIT 1', [Number(dev)])).col : false;
+  if (!known) {
+    const ipn = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE ip = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [ip])).col);
+    if (ipn >= 10) return 'Too many wrong passwords. Try again in 15 minutes.';
+    const all = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE success = 0 AND at > NOW() - INTERVAL 1 HOUR')).col);
+    if (all >= 30) return 'Too many failed logins from new devices. Try again later.';
+  }
   return null;
+}
+
+async function adminPinGuardFail(adminId, why) {
+  const s = session();
+  const f = (s.admin_pin_fails || []).filter(t => t > now() - 900);
+  f.push(now());
+  if (f.length >= 5) {
+    await audit(adminId, 'admin_pin_lockout', why);
+    const next = s.uid ? { uid: s.uid, dev: s.dev, ver: s.ver, last: s.last, born: s.born } : {};
+    await sessionRegenerate();
+    next.csrf = randomHex(32);
+    sessionSet(next);
+    fail('Too many wrong passwords. Please sign in again.', 401);
+  }
+  s.admin_pin_fails = f;
+  await sleep(400);
+  fail('Wrong password.', 403);
 }
 
 async function finishAdminLogin(u) {
@@ -130,7 +152,7 @@ export async function rAdminPassword() {
   const oldPass = typeof b.old === 'string' ? b.old : '';
   if (!oldPass) fail('Please enter your current password.');
   const row = (await q("SELECT id, password_hash FROM {users} WHERE id = ? AND role = 'admin' AND active = 1", [a.id])).row;
-  if (!row || !passwordVerify(oldPass, row.password_hash)) { await sleep(300); fail('Wrong current password.', 403); }
+  if (!row || !passwordVerify(oldPass, row.password_hash)) await adminPinGuardFail(a.id, 'admin password change');
   const nw = vAdminPassword(b.new ?? null, 'New password');
   await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [passwordHash(nw), a.id]);
   const newVer = Number((await q('SELECT login_ver FROM {users} WHERE id = ?', [a.id])).col);
@@ -145,7 +167,7 @@ export async function rAdminEmail() {
   const pass = typeof b.password === 'string' ? b.password : '';
   if (!pass) fail('Please enter your password.');
   const row = (await q("SELECT id, email, password_hash FROM {users} WHERE id = ? AND role = 'admin' AND active = 1", [a.id])).row;
-  if (!row || !passwordVerify(pass, row.password_hash)) { await sleep(300); fail('Wrong password.', 403); }
+  if (!row || !passwordVerify(pass, row.password_hash)) await adminPinGuardFail(a.id, 'admin email change');
   const email = vEmail(b.email ?? '');
   if (!email) fail('Please enter a valid email address.');
   const taken = (await q('SELECT 1 FROM {users} WHERE email = ? AND id <> ? LIMIT 1', [email, a.id])).col;
@@ -299,7 +321,7 @@ export async function rAdminPlansSave() {
 export async function rAdminPaymentsList() {
   await needAdmin();
   const status = String(qs('status') || 'all');
-  const search = String(qs('q') || '').trim();
+  const search = vStr(qs('q') ?? '', 'Search', 80);
   const where = [];
   const args = [];
   if (['pending', 'approved', 'rejected', 'cancelled'].includes(status)) {
@@ -697,7 +719,7 @@ async function computeUserPlanWindow(planId, startDate) {
 export async function rAdminUsersList() {
   await needAdmin();
   const rows = (await qr(
-    "SELECT id, name, role, email, phone, active, billing_allowed, plan, plan_started_at, plan_expires_at, created_at, last_login FROM {users} WHERE role IN ('owner','staff') ORDER BY FIELD(role,'owner','staff'), id ASC",
+    "SELECT id, name, role, email, phone, active, billing_allowed, plan, plan_started_at, plan_expires_at, created_at, last_login FROM {users} WHERE role IN ('owner','staff') ORDER BY FIELD(role,'owner','staff'), id ASC LIMIT 500",
   )).rows;
   out({ users: rows.map(mapShopUser) });
 }

@@ -107,6 +107,7 @@ const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inl
 const SITE_HEADERS = {
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
+  'Cross-Origin-Resource-Policy': 'same-origin',
   'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()',
   'Content-Security-Policy': CSP, 'X-Robots-Tag': 'noindex, nofollow, noarchive',
 };
@@ -235,10 +236,13 @@ function readBody(req, c, routeKey) {
     req.on('error', reject);
   });
 }
+const BAD_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 function parseJson(c) {
   if (!c.raw.length || !String(c.reqHeaders['content-type'] || '').includes('json') && c.raw[0] !== 0x7b && c.raw[0] !== 0x5b) { c.json = {}; return; }
-  try { c.json = JSON.parse(c.raw.toString('utf8')); } catch { fail('Bad request'); }
-  if (c.json === null || typeof c.json !== 'object') fail('Bad request');
+  try {
+    c.json = JSON.parse(c.raw.toString('utf8'), (k, v) => (BAD_JSON_KEYS.has(k) ? undefined : v));
+  } catch { fail('Bad request'); }
+  if (c.json === null || typeof c.json !== 'object' || Array.isArray(c.json)) fail('Bad request');
 }
 function parseCookies(h) {
   const o = {};
@@ -328,12 +332,18 @@ const server = http.createServer(async (req, res) => {
     }
     const host = String(req.headers.host || '');
     const https = !!req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
+    const pubHost = String(cfg().public_host || '').trim();
+    if (cfg().https_only && pubHost && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) && host.toLowerCase() !== pubHost.toLowerCase()) {
+      if (!https && !p.startsWith('/api/')) {
+        res.writeHead(301, { Location: `https://${pubHost}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+      return plain(res, 400, 'Bad request');
+    }
     if (cfg().https_only && !https && !/^(localhost|127\.0\.0\.1)(:\d+)?$/.test(host) && !p.startsWith('/api/')) {   // always use https (except local testing)
-      // Host header attacks: redirect only to the configured address (public_host), else to a well-formed host name;
-      // never cached, so a forged Host cannot poison a shared cache
-      const target = String(cfg().public_host || '').trim() || host;
+      const target = pubHost || host;
       if (!/^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/.test(target)) return plain(res, 400, 'Bad request');
-      res.writeHead(301, { Location: `https://${target}${req.url}`, 'Cache-Control': 'no-store' }); return res.end();
+      res.writeHead(301, { Location: `https://${target}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' }); return res.end();
     }
     if (p === '/api' || p === '/api/' || p === '/api/index.php') return await handleApi(req, res, url, `${req.method} ${url.searchParams.get('r') || ''}`);
     if (req.method === 'GET' && p === '/api/subscription/events') return await handleSse(req, res, url, 'subscription');

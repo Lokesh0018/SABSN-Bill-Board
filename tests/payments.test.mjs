@@ -241,6 +241,26 @@ test('full UPI payment -> notification -> reject -> resubmit -> verify & approve
   assert.equal(subAfterRej.data.latest_rejected?.id, pid1);
   assert.match(subAfterRej.data.latest_rejected?.admin_note || '', /not found/);
 
+  // Concurrent pay-notify race condition test: only 1 succeeds, the other gets 409
+  const utrRace = 'UTRRACE' + Date.now();
+  const [raceA, raceB] = await Promise.all([
+    owner.post('subscription/pay-notify', { plan: 'monthly', utr: utrRace }),
+    owner.post('subscription/pay-notify', { plan: 'monthly', utr: utrRace + 'X' }),
+  ]);
+  const raceWinner = [raceA, raceB].find(r => r.status === 200);
+  const raceLoser = [raceA, raceB].find(r => r.status !== 200);
+  assert.ok(raceWinner, `one concurrent pay-notify succeeds (${raceA.status}, ${raceB.status})`);
+  assert.equal(raceLoser?.status, 409, 'concurrent duplicate pending request blocked');
+  createdPaymentIds.push(raceWinner.data.payment.id);
+  assert.equal((await owner.post('subscription/cancel-request', { id: raceWinner.data.payment.id })).status, 200);
+
+  // Prototype pollution & non-object JSON payload check
+  const arrRes = await admin.post('admin/upi', []);
+  assert.equal(arrRes.status, 400, 'top-level JSON array rejected');
+  const protoRes = await admin.post('admin/upi', JSON.parse('{"__proto__":{"polluted":"yes"},"upi_id":"sabsn.test@okaxis","upi_name":"SABSN Test Admin"}'));
+  assert.equal(protoRes.status, 200);
+  assert.equal(({}).polluted, undefined, 'Object.prototype not polluted');
+
   // 7. Owner submits valid payment -> Admin verifies & approves -> package starts from approval time & unlocks billing!
   const utr2 = 'UTRGOOD' + Date.now();
   const pay2 = await owner.post('subscription/pay-notify', { plan: 'monthly', utr: utr2, payer_name: 'Test Shop' });

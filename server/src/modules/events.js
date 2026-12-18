@@ -6,6 +6,7 @@
 
 const subClients = new Set();
 const adminClients = new Set();
+const MAX_SSE_PER_KIND = 50;
 
 function send(res, event, data) {
   try {
@@ -23,6 +24,10 @@ export function attachSse(kind, req, res, headers = {}) {
     'X-Accel-Buffering': 'no',
   });
   res.write(': connected\n\n');
+  if (set.size >= MAX_SSE_PER_KIND) {
+    const oldest = set.values().next().value;
+    if (oldest) { set.delete(oldest); try { oldest.end(); } catch { /* ignore */ } }
+  }
   set.add(res);
   const timer = setInterval(() => {
     try { res.write(': ping\n\n'); } catch { cleanup(); }

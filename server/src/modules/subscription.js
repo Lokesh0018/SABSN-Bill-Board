@@ -9,7 +9,7 @@
  *   5. Upon approval, package access starts from the approval timestamp (NOW()) and runs for the plan duration.
  *   6. When the package expires, billing locks again and the same process repeats.
  */
-import { audit, body, cfg, ctx, fail, kvRead, needAuth, needOwner, out, q, strtotime, vStr } from '../core.js';
+import { audit, begin, body, cfg, commit, ctx, fail, kvRead, needAuth, needOwner, out, q, rollback, strtotime, vStr } from '../core.js';
 import { emitAdmin } from './events.js';
 
 export const BASE_PLANS = [
@@ -203,32 +203,39 @@ export async function rSubscriptionPayNotify() {
   const payerName = vStr(b.payer_name ?? '', 'Sender name / UPI ID', 80);
   const userNote = vStr(b.user_note ?? '', 'Note', 255);
 
-  const alreadyPending = (await q("SELECT id FROM {plan_payments} WHERE status = 'pending' LIMIT 1")).col;
-  if (alreadyPending) fail('A payment verification request is already pending admin approval. Cancel it first if you need to re-submit.', 409);
+  let pid;
+  await begin();
+  try {
+    const shopRow = (await q('SELECT shop_name FROM {settings} WHERE id = 1 FOR UPDATE')).row;
+    const alreadyPending = (await q("SELECT id FROM {plan_payments} WHERE status = 'pending' LIMIT 1")).col;
+    if (alreadyPending) { await rollback(); fail('A payment verification request is already pending admin approval. Cancel it first if you need to re-submit.', 409); }
 
-  const dupUtr = (await q("SELECT id FROM {plan_payments} WHERE utr = ? AND status IN ('pending','approved') LIMIT 1", [utr])).col;
-  if (dupUtr) fail('This UTR / Transaction Reference has already been submitted.', 409);
+    const dupUtr = (await q("SELECT id FROM {plan_payments} WHERE utr = ? AND status IN ('pending','approved') LIMIT 1", [utr])).col;
+    if (dupUtr) { await rollback(); fail('This UTR / Transaction Reference has already been submitted.', 409); }
 
-  const recent = Number((await q("SELECT COUNT(*) FROM {plan_payments} WHERE created_at > NOW() - INTERVAL 1 HOUR")).col);
-  if (recent >= 8) fail('Too many payment notifications. Please wait a little before trying again.', 429);
+    const recent = Number((await q("SELECT COUNT(*) FROM {plan_payments} WHERE created_at > NOW() - INTERVAL 1 HOUR")).col);
+    if (recent >= 8) { await rollback(); fail('Too many payment notifications. Please wait a little before trying again.', 429); }
 
-  const shopName = String((await q('SELECT shop_name FROM {settings} WHERE id = 1')).col || 'SABSN Billing');
-  const r = await q(
-    `INSERT INTO {plan_payments} (plan, plan_label, months, amount, upi_id, utr, payer_name, user_note, status, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
-    [plan.id, plan.label, plan.months, plan.price, upi.upi_id, utr, payerName, userNote, Number(o.id)],
-  );
-  const pid = Number(r.insertId);
+    const shopName = String(shopRow?.shop_name || 'SABSN Billing');
+    const r = await q(
+      `INSERT INTO {plan_payments} (plan, plan_label, months, amount, upi_id, utr, payer_name, user_note, status, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      [plan.id, plan.label, plan.months, plan.price, upi.upi_id, utr, payerName, userNote, Number(o.id)],
+    );
+    pid = Number(r.insertId);
 
-  await q(
-    `INSERT INTO {admin_notifications} (type, title, message, payment_id) VALUES (?, ?, ?, ?)`,
-    [
-      'payment_submitted',
-      `New UPI payment: ₹${plan.price} (${plan.label})`,
-      `${shopName} submitted UTR ${utr}${payerName ? ` from ${payerName}` : ''} for ${plan.label} plan (₹${plan.price}). Verify and approve to activate.`,
-      pid,
-    ],
-  );
+    await q(
+      `INSERT INTO {admin_notifications} (type, title, message, payment_id) VALUES (?, ?, ?, ?)`,
+      [
+        'payment_submitted',
+        `New UPI payment: ₹${plan.price} (${plan.label})`,
+        `${shopName} submitted UTR ${utr}${payerName ? ` from ${payerName}` : ''} for ${plan.label} plan (₹${plan.price}). Verify and approve to activate.`,
+        pid,
+      ],
+    );
+    await commit();
+  } catch (e) { await rollback(); throw e; }
+
   await audit(Number(o.id), 'plan_pay_notify', `${plan.label} ₹${plan.price} UTR:${utr} (#${pid})`);
   emitAdmin('payment_notify', { payment_id: pid, plan: plan.id, amount: plan.price, utr });
   const created = (await q('SELECT * FROM {plan_payments} WHERE id = ?', [pid])).row;

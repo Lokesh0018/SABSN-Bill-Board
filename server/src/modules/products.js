@@ -2,7 +2,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { unzipSync } from 'fflate';
+import { Unzip, UnzipInflate } from 'fflate';
 import { Jimp, defaultFormats, defaultPlugins } from 'jimp';
 import {
   Reply, q, out, fail, body, qs, form, files, needAuth, needOwner, audit, shopId, begin, commit,
@@ -23,7 +23,7 @@ const falsyStr = s => s === '' || s === '0' || s === null || s === undefined;
 /** PHP empty() */
 const phpEmpty = v => v === undefined || v === null || v === false || v === 0 || v === '' || v === '0' || (Array.isArray(v) && v.length === 0);
 /** PHP basename() (Linux: '/' only) */
-const basename = s => { s = String(s ?? '').replace(/\/+$/, ''); const i = s.lastIndexOf('/'); return i >= 0 ? s.slice(i + 1) : s; };
+const basename = s => { s = String(s ?? '').replace(/\\/g, '/').replace(/\/+$/, ''); const i = s.lastIndexOf('/'); return i >= 0 ? s.slice(i + 1) : s; };
 /** PHP trim() default characters */
 const phpTrim = s => String(s).replace(/^[ \t\n\r\0\x0B]+|[ \t\n\r\0\x0B]+$/g, '');
 /** PHP 8 strtolower (ASCII only) */
@@ -188,7 +188,7 @@ export async function savePhoto(buf, dir = null, max = 600) {
   const info = Buffer.isBuffer(buf) ? imageInfo(buf) : null;
   if (!info) fail('Photo must be a JPG, PNG or WEBP picture.');
   const { w, h } = info;
-  if (w < 1 || h < 1 || w * h > 40_000_000) fail('Photo size is not supported.');
+  if (w < 1 || h < 1 || w > 10_000 || h > 10_000 || w * h > 25_000_000) fail('Photo size is not supported.');
   let src = null;
   try {
     const J = await jimpFor(info.type);
@@ -347,16 +347,33 @@ function directT(inner) {
   return t === null ? null : xmlDecode(t);
 }
 
-/** PHP read_xlsx_file(): the uploaded .xlsx (Buffer) → rows of cells (first sheet). */
+/** PHP read_xlsx_file(): the uploaded .xlsx (Buffer) → rows of cells (first sheet), protected against zip bombs. */
 function readXlsxFile(buf) {
   const u8 = new Uint8Array(buf.buffer, buf.byteOffset, buf.length);
-  let total = 0, ok = true;
-  try { unzipSync(u8, { filter: f => { total += Number(f.originalSize || 0); return false; } }); } catch { ok = false; }
+  const MAX_XLSX_UNZIPPED = 20 * 1024 * 1024;
+  const MAX_XLSX_ENTRIES = 1000;
+  const z = {};
+  let total = 0, entries = 0, tooBig = false, ok = true;
+  try {
+    const unzip = new Unzip(file => {
+      if (++entries > MAX_XLSX_ENTRIES) { tooBig = true; throw new Error('Too many entries'); }
+      if (file.name !== 'xl/sharedStrings.xml' && file.name !== 'xl/worksheets/sheet1.xml') return;
+      if (Number(file.originalSize || 0) > MAX_XLSX_UNZIPPED) { tooBig = true; throw new Error('Too big'); }
+      const chunks = [];
+      file.ondata = (err, data, final) => {
+        if (err) throw err;
+        total += data.length;
+        if (total > MAX_XLSX_UNZIPPED) { tooBig = true; throw new Error('Too big'); }
+        chunks.push(data);
+        if (final) z[file.name] = Buffer.concat(chunks);
+      };
+      file.start();
+    });
+    unzip.register(UnzipInflate);
+    unzip.push(u8, true);
+  } catch { ok = false; }
+  if (tooBig) fail('This Excel file is too big.');
   if (!ok) fail('This Excel file could not be read.');
-  if (total > 40 * 1024 * 1024) fail('This Excel file is too big.');
-  let z = null;
-  try { z = unzipSync(u8, { filter: f => f.name === 'xl/sharedStrings.xml' || f.name === 'xl/worksheets/sheet1.xml' }); } catch { z = null; }
-  if (!z) fail('This Excel file could not be read.');
   const text = u => new TextDecoder('utf-8').decode(u).replace(/\r\n?/g, '\n');
   const shared = [];
   if (z['xl/sharedStrings.xml']) {
