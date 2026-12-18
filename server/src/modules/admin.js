@@ -125,6 +125,7 @@ export async function rAdminLogin() {
     : null;
   const ok = !!u && passwordVerify(pass, u.password_hash ?? DUMMY_HASH);
   await q('INSERT INTO {login_attempts} (ip, device_id, success, at) VALUES (?, ?, ?, NOW())', [ip, dev, ok ? 1 : 0]);
+  if (Math.random() < 0.01) await q('DELETE FROM {login_attempts} WHERE at < NOW() - INTERVAL 30 DAY');
   if (!ok) {
     await sleep(randomInt(250, 450));
     await audit(null, 'admin_login_fail', ip);

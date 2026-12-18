@@ -63,23 +63,24 @@ export async function plansConfig(includeInactive = false) {
   return includeInactive ? list : list.filter(p => p.active);
 }
 
-/** Admin-configured UPI details from kv. */
+/** Admin-configured UPI details from kv (single query). */
 export async function upiConfig() {
-  const [upiId, upiName, payNote] = await Promise.all([
-    kvRead('admin_upi_id'),
-    kvRead('admin_upi_name'),
-    kvRead('admin_pay_note'),
-  ]);
-  const id = String(upiId || '').trim();
-  const name = String(upiName || '').trim() || 'SABSN Billing';
-  const note = String(payNote || '').trim();
+  const rows = (await q("SELECT k, v FROM {kv} WHERE k IN ('admin_upi_id','admin_upi_name','admin_pay_note')")).rows || [];
+  const map = Object.fromEntries(rows.map(r => [r.k, r.v]));
+  const id = String(map.admin_upi_id || '').trim();
+  const name = String(map.admin_upi_name || '').trim() || 'SABSN Billing';
+  const note = String(map.admin_pay_note || '').trim();
   return { upi_id: id, upi_name: name, pay_note: note, configured: id !== '' };
 }
 
 /** The shop's (or a specific user's) current plan state, checked against exact start/expiry timestamps. */
 export async function subscriptionState(userId = null) {
-  const s = (await q('SELECT plan, plan_until, plan_started_at, plan_expires_at, NOW() AS db_now FROM {settings} WHERE id = 1')).row || {};
-  const u = userId ? (await q('SELECT plan, plan_started_at, plan_expires_at FROM {users} WHERE id = ?', [Number(userId)])).row : null;
+  const [settingsRes, userRes] = await Promise.all([
+    q('SELECT plan, plan_until, plan_started_at, plan_expires_at, NOW() AS db_now FROM {settings} WHERE id = 1'),
+    userId ? q('SELECT plan, plan_started_at, plan_expires_at FROM {users} WHERE id = ?', [Number(userId)]) : Promise.resolve(null),
+  ]);
+  const s = settingsRes.row || {};
+  const u = userRes ? userRes.row : null;
   const useUser = !!(u && u.plan_expires_at);
   const planId = useUser ? u.plan : s.plan;
   const expiresRaw = useUser

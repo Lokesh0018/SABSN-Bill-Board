@@ -57,8 +57,10 @@ function vSlno(v) {
 async function billFull(id) {
   const b = (await q('SELECT * FROM {bills} WHERE id = ?', [id])).row;
   if (!b) return null;
-  const items = (await q('SELECT product_id, name, details, hsn, qty, rate, amount, taxable, tax FROM {bill_items} WHERE bill_id = ? ORDER BY sort', [id])).rows;
-  const by = (await q('SELECT name FROM {users} WHERE id = ?', [int(b.created_by)])).col;
+  const [items, by] = await Promise.all([
+    qr('SELECT product_id, name, details, hsn, qty, rate, amount, taxable, tax FROM {bill_items} WHERE bill_id = ? ORDER BY sort', [id]).then(r => r.rows),
+    qr('SELECT name FROM {users} WHERE id = ?', [int(b.created_by)]).then(r => r.col),
+  ]);
   return {
     id: int(b.id), bill_no: int(b.bill_no), sl_no: str(b.sl_no ?? ''), date: b.bill_date, time: str(b.bill_time).slice(0, 5),
     customer: { name: b.customer_name, phone: b.customer_phone, gstin: b.customer_gstin },
@@ -202,24 +204,28 @@ async function billWhere() {
 }
 
 export async function rBillsList() {
-  await needAuth();
+  const actor = await needAuth();
   const [w, a, from, to, qv] = await billWhere();
   const page = vInt(qs('page') ?? '1', 'page', 1, 100000);
-  const rows = (await q(`SELECT id, bill_no, sl_no, bill_date, bill_time, customer_name, customer_phone, total, items_count, paid_by, kind, advance, status, device_name,
-                 (SELECT GROUP_CONCAT(CONCAT(name, IF(qty > 1, CONCAT(' ×', qty), '')) ORDER BY sort SEPARATOR '\u001f') FROM {bill_items} WHERE bill_id = bills.id) items
-               FROM {bills} bills WHERE ${w} ORDER BY bill_no DESC LIMIT 200 OFFSET ` + ((page - 1) * 200), a)).rows;
-  const sum = (await q(`SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN status='ok' THEN total END),0) total,
-                     COALESCE(SUM(CASE WHEN status='ok' AND paid_by='Cash' THEN total WHEN status='ok' AND advance_by='Cash' THEN advance END),0) cash,
-                     COALESCE(SUM(CASE WHEN status='ok' AND paid_by='UPI' THEN total WHEN status='ok' AND advance_by='UPI' THEN advance END),0) upi,
-                     COALESCE(SUM(CASE WHEN status='ok' AND paid_by='Later' THEN total - advance END),0) later,
-                     COALESCE(SUM(status='cancelled'),0) cancelled FROM {bills} WHERE ${w}`, a)).row;
-  let cust = null;
   const digits = qv.replace(/\D/g, '');
-  if (digits.length === 10) {
-    const c = (await q("SELECT COUNT(*) n, MIN(bill_date) since, COALESCE(SUM(CASE WHEN status='ok' THEN total END),0) total, MAX(customer_name) name FROM {bills} WHERE customer_phone = ?", [digits])).row;
-    if (int(c.n) > 0) cust = { name: c.name, phone: digits, bills: int(c.n), since: c.since, total: Number(c.total) };
-  }
-  const owner = (await me()).role === 'owner';
+  const owner = actor.role === 'owner';
+
+  const [rows, sum, custRow] = await Promise.all([
+    qr(`SELECT id, bill_no, sl_no, bill_date, bill_time, customer_name, customer_phone, total, items_count, paid_by, kind, advance, status, device_name,
+               (SELECT GROUP_CONCAT(CONCAT(name, IF(qty > 1, CONCAT(' ×', qty), '')) ORDER BY sort SEPARATOR '\u001f') FROM {bill_items} WHERE bill_id = bills.id) items
+          FROM {bills} bills WHERE ${w} ORDER BY bill_no DESC LIMIT 200 OFFSET ` + ((page - 1) * 200), a).then(r => r.rows),
+    qr(`SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN status='ok' THEN total END),0) total,
+               COALESCE(SUM(CASE WHEN status='ok' AND paid_by='Cash' THEN total WHEN status='ok' AND advance_by='Cash' THEN advance END),0) cash,
+               COALESCE(SUM(CASE WHEN status='ok' AND paid_by='UPI' THEN total WHEN status='ok' AND advance_by='UPI' THEN advance END),0) upi,
+               COALESCE(SUM(CASE WHEN status='ok' AND paid_by='Later' THEN total - advance END),0) later,
+               COALESCE(SUM(status='cancelled'),0) cancelled FROM {bills} WHERE ${w}`, a).then(r => r.row),
+    owner && digits.length === 10
+      ? qr("SELECT COUNT(*) n, MIN(bill_date) since, COALESCE(SUM(CASE WHEN status='ok' THEN total END),0) total, MAX(customer_name) name FROM {bills} WHERE customer_phone = ?", [digits]).then(r => r.row)
+      : Promise.resolve(null),
+  ]);
+  const cust = custRow && int(custRow.n) > 0
+    ? { name: custRow.name, phone: digits, bills: int(custRow.n), since: custRow.since, total: Number(custRow.total) }
+    : null;
   out({ from, to, page,
     summary: owner ? { bills: int(sum.n), total: Number(sum.total), cash: Number(sum.cash), upi: Number(sum.upi), later: Number(sum.later), cancelled: int(sum.cancelled) }
       : { bills: int(sum.n), total: null, cash: null, upi: null, later: null, cancelled: int(sum.cancelled) },

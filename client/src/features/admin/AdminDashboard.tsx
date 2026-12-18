@@ -83,14 +83,21 @@ function AdminShell() {
     };
   }, []);
 
-  // Close bell popover on outside click
+  // Close bell popover on outside click or Escape
   useEffect(() => {
     if (!bellOpen) return;
     const onDown = (e: MouseEvent) => {
       if (bellRef.current && !bellRef.current.contains(e.target as Node)) setBellOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setBellOpen(false);
+    };
     document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [bellOpen]);
 
   return (

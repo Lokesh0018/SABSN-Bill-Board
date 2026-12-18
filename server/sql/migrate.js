@@ -358,6 +358,37 @@ async function subscriptionColumns() {
   }
 }
 
+/** Composite & query-driven indexes across users, bills, plan_payments, notifications & reset requests + log pruning. */
+async function schemaOptimizations() {
+  const indexes = [
+    ['users', 'idx_billing_plan', '(`role`, `active`, `billing_allowed`, `plan_expires_at`)'],
+    ['bills', 'idx_created_by', '(`created_by`)'],
+    ['bills', 'idx_cancelled_by', '(`cancelled_by`)'],
+    ['plan_payments', 'idx_status_reviewed', '(`status`, `reviewed_at`)'],
+    ['plan_payments', 'idx_created_at', '(`created_at`)'],
+    ['plan_payments', 'idx_plan_status', '(`plan`, `status`)'],
+    ['plan_payments', 'idx_created_by', '(`created_by`)'],
+    ['admin_notifications', 'idx_type_created', '(`type`, `created_at`)'],
+    ['password_reset_requests', 'idx_ip_created', '(`ip`, `created_at`)'],
+    ['password_reset_requests', 'idx_user_status', '(`user_id`, `status`)'],
+  ];
+  for (const [t, name, cols] of indexes) {
+    const has = Number((await q(
+      'SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?',
+      [t, name],
+    )).col);
+    if (has) continue;
+    if (DRY) { console.log(`would add index ${t}.${name}`); continue; }
+    await q(`ALTER TABLE \`${t}\` ADD INDEX \`${name}\` ${cols}`);
+    console.log(`added index ${t}.${name}`);
+  }
+  if (!DRY) {
+    const s = await q('DELETE FROM sessions WHERE expires < UNIX_TIMESTAMP()');
+    const a = await q('DELETE FROM login_attempts WHERE at < NOW() - INTERVAL 30 DAY');
+    if (s.affected || a.affected) console.log(`pruned stale rows: ${s.affected} expired sessions, ${a.affected} old login_attempts`);
+  }
+}
+
 try {
   await withContext(newContext(), async () => {
     console.log(`Database: ${cfg().db_name}`);
@@ -371,6 +402,7 @@ try {
     await dropOldGst();
     await duesColumn();
     await subscriptionColumns();
+    await schemaOptimizations();
     const owner = (await q("SELECT email FROM users WHERE role = 'owner' AND active = 1 LIMIT 1")).row;
     console.log(owner ? `owner login: ${owner.email || '(no email yet: npm run set-login -- --email=...)'}` : 'no owner login yet: open the app to set it up (or npm run seed:demo)');
   });

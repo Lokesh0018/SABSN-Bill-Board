@@ -76,7 +76,7 @@ export function useSubscriptionEvents(expiresAt?: string | null, active?: boolea
     if (!authed || typeof EventSource === 'undefined') return;
     const es = new EventSource(apiUrl('subscription/events'), { withCredentials: true });
     const onUpdate = (ev: MessageEvent) => {
-      let data: { type?: string; user_id?: number; billing_allowed?: boolean; active?: boolean } = {};
+      let data: { type?: string; user_id?: number; billing_allowed?: boolean; active?: boolean; deleted?: boolean } = {};
       try { data = JSON.parse(ev.data || '{}'); } catch { /* ignore */ }
       if (data.type === 'approved' || data.type === 'granted') {
         closeAllDialogs();
@@ -88,7 +88,10 @@ export function useSubscriptionEvents(expiresAt?: string | null, active?: boolea
       } else if (data.type === 'user_updated') {
         const curId = useSession.getState().user?.id;
         if (data.user_id && curId === data.user_id) {
-          if (data.billing_allowed === false || data.active === false) {
+          if (data.deleted) {
+            closeAllDialogs();
+            toast.error('Your account was removed by the administrator.');
+          } else if (data.billing_allowed === false || data.active === false) {
             closeAllDialogs();
             toast.error('Your billing access was updated by the administrator.');
           } else if (data.billing_allowed === true) {

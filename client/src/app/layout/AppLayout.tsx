@@ -27,6 +27,9 @@ export function AppLayout() {
   }, []);
   return (
     <div className="flex h-dvh overflow-hidden md:gap-3 md:p-3">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-xl focus:bg-brand-800 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white focus:shadow-lg">
+        Skip to content
+      </a>
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col md:gap-3">
         <Topbar />

@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS users (
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_login    DATETIME     NULL,
   UNIQUE KEY uq_email (email),
-  KEY idx_role_active (role, active)
+  KEY idx_role_active (role, active),
+  KEY idx_billing_plan (role, active, billing_allowed, plan_expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Phones and computers that logged in (cookie token stored hashed). "Stay logged in" lives here too.
@@ -175,6 +176,8 @@ CREATE TABLE IF NOT EXISTS bills (
   KEY idx_customer (customer_id),
   KEY idx_sl_no (sl_no),                                                               -- next Sl. No. + search by bill-book number
   KEY idx_seller_gstin (seller_gstin),                                                 -- bills per GST number (GST page)
+  KEY idx_created_by (created_by),
+  KEY idx_cancelled_by (cancelled_by),
   CONSTRAINT fk_bill_customer  FOREIGN KEY (customer_id)  REFERENCES customers(id),
   CONSTRAINT fk_bill_user      FOREIGN KEY (created_by)   REFERENCES users(id),
   CONSTRAINT fk_bill_cancelled FOREIGN KEY (cancelled_by) REFERENCES users(id),
@@ -251,6 +254,10 @@ CREATE TABLE IF NOT EXISTS plan_payments (
   created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   reviewed_at DATETIME     NULL,
   KEY idx_status (status, created_at),
+  KEY idx_status_reviewed (status, reviewed_at),
+  KEY idx_created_at (created_at),
+  KEY idx_plan_status (plan, status),
+  KEY idx_created_by (created_by),
   KEY idx_utr (utr)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -266,6 +273,7 @@ CREATE TABLE IF NOT EXISTS admin_notifications (
   created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   read_at    DATETIME     NULL,
   KEY idx_read_at (is_read, created_at),
+  KEY idx_type_created (type, created_at),
   KEY idx_payment (payment_id),
   KEY idx_reset (reset_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -284,7 +292,9 @@ CREATE TABLE IF NOT EXISTS password_reset_requests (
   created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   resolved_at DATETIME     NULL,
   KEY idx_status (status, created_at),
-  KEY idx_email (email)
+  KEY idx_email (email),
+  KEY idx_ip_created (ip, created_at),
+  KEY idx_user_status (user_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS audit_log (

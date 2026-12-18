@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { ChevronLeft, LayoutGrid, Search, SquarePlus, type LucideIcon } from 'lucide-react';
 import { useSession } from '@/stores/session';
@@ -40,6 +40,19 @@ export function Topbar() {
   const now = useNow();
   const section = useSection(pathname);
   const [q, setQ] = useState('');
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const back = pathname !== '/' && pathname !== '/more';
   const goBack = () => navigate(MORE_ROUTES.includes(pathname) && matchMedia('(max-width: 767px)').matches ? '/more' : '/');
   const time = now.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase();
@@ -60,8 +73,11 @@ export function Topbar() {
       {/* desktop: search */}
       <form role="search" className="relative hidden min-w-0 max-w-[420px] flex-1 md:block" onSubmit={e => { e.preventDefault(); search(); }}>
         <Search className="pointer-events-none absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-ink-3" aria-hidden />
-        <input type="search" value={q} onChange={e => setQ(e.target.value)} aria-label="Search bills" placeholder="Search bills, customers or phone…"
-          className="h-12 w-full rounded-full border-0 bg-white pl-11 pr-4 text-[14px] text-ink shadow-[0_1px_2px_rgba(16,40,28,.06)] ring-1 ring-line-soft outline-none placeholder:text-ink-3/80 focus:ring-2 focus:ring-brand-700/40" />
+        <input ref={searchInputRef} type="search" value={q} onChange={e => setQ(e.target.value)} aria-label="Search bills" placeholder="Search bills, customers or phone…"
+          className="h-12 w-full rounded-full border-0 bg-white pl-11 pr-20 text-[14px] text-ink shadow-[0_1px_2px_rgba(16,40,28,.06)] ring-1 ring-line-soft outline-none placeholder:text-ink-3/80 focus:ring-2 focus:ring-brand-700/40" />
+        <kbd aria-hidden className="pointer-events-none absolute right-3.5 top-1/2 hidden -translate-y-1/2 rounded-md border border-line bg-panel px-1.5 py-0.5 font-mono text-[10.5px] font-semibold text-ink-3 lg:inline-block">
+          Ctrl K
+        </kbd>
       </form>
       <span className="hidden flex-1 md:block" />
 

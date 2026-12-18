@@ -86,7 +86,7 @@
   }
   textarea.input { @apply h-auto min-h-[84px] py-2 leading-relaxed; }
   .label { @apply mb-1 block text-[12px] font-semibold text-ink-2; }
-  .card { @apply rounded-[24px] border border-transparent bg-surface shadow-card; }
+  .card { @apply rounded-[24px] border border-line-soft/80 bg-surface shadow-card; }
   .scroll-thin { scrollbar-width: thin; }
   .no-scrollbar { scrollbar-width: none; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
