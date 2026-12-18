@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import { api, setCsrf } from '@/api/client';
+import { queryClient } from '@/app/queryClient';
+import { closeAllDialogs } from '@/stores/dialogs';
 import type { AuthPayload, Settings, User } from '@/types/api';
 
 /** Which screen the app is on. Everything before "app" is a full-screen gate; "setup" only on a fresh install. */
@@ -63,6 +65,9 @@ export const useSession = create<SessionState>((set, get) => ({
 
   async logout() {
     try { const d = await api<{ csrf: string }>('auth/logout', { method: 'POST' }); setCsrf(d.csrf); } catch { /* ignore */ }
+    // a shared shop device: the next person must not see this login's bills, dues or products from the cache
+    queryClient.clear();
+    closeAllDialogs();
     get().showLogin();
   },
 

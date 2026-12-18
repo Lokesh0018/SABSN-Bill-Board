@@ -29,11 +29,11 @@ All suites were run several times, on two different servers. Every problem found
 | Hide code in a product or customer name (XSS) | Everything shown on screen is turned into plain text, and the browser is told to block any outside or hidden script |
 | Upload a virus as a "photo" | Only real JPG/PNG/WEBP accepted, max 5 MB. Every photo is **re-drawn by the server**, so hidden code is destroyed. Photos get random names. Nothing in the photo folder can ever run |
 | Steal secret files (database password, code, backups) | The password file lives **outside the website**. Code, database file, logs and hidden files are blocked by the server rules |
-| Change prices on a bill from the browser | The server always takes the price from its own product list |
+| Change prices on a bill from the browser | Prices are typed on each bill by the shop (a saved product price only pre-fills the box). The server re-checks every price, quantity and GST amount and works out all totals itself |
 | Make two bills with the same number | Numbers are handed out one at a time by the database (tested: 15 bills at the same moment → 15 different numbers in a row) |
-| Delete or edit an old bill | Bills can never be edited. Cancelling needs the owner PIN + a reason, and the cancelled bill stays in history |
+| Delete or edit an old bill | Only the owner can edit, cancel or delete a bill (cancel and delete need the password). Before every edit / cancel / delete the full bill is copied to `bill_revisions`, so nothing is lost. An edit made on an out-of-date copy (another device changed the bill) is refused |
 | Re-use an old bill number | The "next bill number" can never go back to a used number |
-| Steal a login (session) | Cookies can't be read by scripts, are only sent to this site, change on every login, expire after 12 hours idle, and are useless after "Lock" |
+| Steal a login (session) | Cookies can't be read by scripts, are only sent to this site, change on every login, and are useless after "Log out". A device stays logged in (up to 400 days) until Log out, a password change or the device being removed in Settings / `/admin` |
 | Dangerous Excel files | Server-file reading tricks blocked; Excel downloads are protected against formula tricks |
 | Crash the app with broken or huge requests | Clean "invalid" messages, never technical details |
 
@@ -41,7 +41,9 @@ All suites were run several times, on two different servers. Every problem found
 - **Audit log**: every login, failed login, bill, cancel, price change and staff change is recorded with time and address.
 - **HTTPS only** on the live server (plain http is refused/redirected) + strict browser security rules.
 - **Limited database account**: the app's database user can only read and write data. It can't delete tables or change the structure.
-- **Backups**: Hostinger daily backups + one-click backup download in Settings.
+- **Backups**: Hostinger daily backups + one-click backup download in Settings + `npm run backup:db -- --keep=30` (consistent snapshot, compressed, for a daily cron job).
+- **Separate limits for `/admin` logins**: wrong shop passwords can no longer lock the administrator out (and the other way round).
+- **Health check**: `GET /api/health` answers `{"ok":true}` while the app and database work (for an uptime monitor).
 
 ## Problems found during testing (all fixed)
 1. A PIN sent as a list instead of text crashed the login (no break-in possible) → now refused cleanly; the same fix was applied to every input.
@@ -63,8 +65,7 @@ All suites were run several times, on two different servers. Every problem found
 | Wrong owner PIN inside an open session (cancel bill / change PIN) had no limit | 5 wrong PINs in 15 minutes log the session out |
 | The sample setup key from the guide would have been accepted | Sample key refused, live key must be 24+ characters, setup guesses are rate limited |
 | PHP version visible in headers · forgotten upload .zip downloadable · odd Excel cell crashed import | Hidden · blocked · ignored safely |
-| Bills/purchases could change after a GST quarter was filed | A filed quarter is frozen until "Undo filed" |
-| Sessions could stay open for ever | Logins end after 7 days at most, and the screen locks after 30 minutes without use; owner has a Lock button |
+| Sessions could stay open for ever | Changed since: devices now stay logged in until Log out (convenient at the counter). A password change or removing the device ends it at once |
 
 ## What still depends on the shop
 - **Test print on the shop's real A4 and receipt printers** (this laptop has no printer; everything up to the printer cable is tested).
@@ -74,13 +75,6 @@ All suites were run several times, on two different servers. Every problem found
 
 ## How to re-run the tests (for the developer)
 ```
-bash dev/start-server.sh                      # local database + app at http://127.0.0.1:8090
-python tests/e2e_test.py                      # full app test
-python tests/buttons_test.py                  # every remaining button
-python tests/products_crud_test.py            # products create / read / update / hide
-python tests/gst_test.py                      # GST returns
-python tests/print_test.py                    # printing (PDFs + receipt pictures in shots/print/)
-python tests/reset_demo.py                    # ALWAYS after tests: wipes attack-test data, loads clean demo data
-python tests/security_test.py                 # attack tests + fuzzing
-python tests/apache_rules_test.py             # needs the test Apache on :8091 (dev/apache-test.conf)
+npm start                                     # local app at http://127.0.0.1:8090
+SHM_TEST_EMAIL=… SHM_TEST_PASSWORD=… npm test # API tests (tests/*.test.mjs) against the LOCAL server only
 ```

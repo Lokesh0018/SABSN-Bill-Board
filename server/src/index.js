@@ -13,8 +13,8 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import Busboy from 'busboy';
 import {
-  CONFIG_PLACES, ConfigError, MAX_JSON, ROOT, SERVER_DIR, UPLOADS_DIR, Reply, adminMe, apiHeaders, cfg, csrfCheck, ctx, fail, isHttps, logError, me, newContext,
-  saveSession, setLockFreeCheck, setPlanGate, startSession, withContext,
+  CONFIG_PLACES, ConfigError, MAX_JSON, ROOT, SERVER_DIR, UPLOADS_DIR, Reply, adminMe, apiHeaders, cfg, closePool, csrfCheck, ctx, fail, fromPrivateNet, isHttps, logError, me, newContext,
+  q, saveSession, setLockFreeCheck, setPlanGate, startSession, withContext,
 } from './core.js';
 import * as auth from './modules/auth.js';
 import * as settings from './modules/settings.js';
@@ -25,6 +25,7 @@ import * as subscription from './modules/subscription.js';
 import * as admin from './modules/admin.js';
 import { attachSse, closeAllSse } from './modules/events.js';
 import { publicPage } from './pages.js';
+import { runMigrations } from '../sql/migrate.js';
 
 /* ---------------- API routes ---------------- */
 const ROUTES = {
@@ -147,13 +148,21 @@ function cachedFile(file) {
   }
   return e;
 }
+/** HSTS once the site is on https (browsers then never try http:// again) */
+const hsts = req => (req.socket.encrypted || (req.headers['x-forwarded-proto'] === 'https' && proxyOk(req)) ? { 'Strict-Transport-Security': 'max-age=31536000' } : {});
+/** X-Forwarded-Proto is believed only from a proxy (configured, or on this machine / a private network) */
+function proxyOk(req) {
+  let trust = false;
+  try { trust = !!cfg().trust_proxy_header; } catch { /* no config yet */ }
+  return trust || fromPrivateNet(req.socket.remoteAddress);
+}
 function sendFile(req, res, file, extra = {}) {
   const ext = path.extname(file).slice(1).toLowerCase();
   const rel = path.relative(WEB, file).replace(/\\/g, '/');
   const cache = ext === 'html' || ext === 'webmanifest' ? 'no-cache'
     : rel.startsWith('assets/') || file.startsWith(UPLOADS_DIR) ? 'public, max-age=31536000, immutable' : 'public, max-age=86400';
   const f = cachedFile(file);
-  const h = { ...SITE_HEADERS, 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': cache, ETag: f.etag, ...extra };
+  const h = { ...SITE_HEADERS, ...hsts(req), 'Content-Type': TYPES[ext] || 'application/octet-stream', 'Cache-Control': cache, ETag: f.etag, ...extra };
   const zip = COMPRESSIBLE.test(ext);
   if (zip) h.Vary = 'Accept-Encoding';
   // the browser already has this exact version: 304, no body
@@ -206,7 +215,9 @@ function readBody(req, c, routeKey) {
     if (!UPLOAD_ROUTES.has(routeKey)) return Promise.reject(new Reply(415, JSON.stringify({ error: 'Unsupported request' }), { 'Content-Type': 'application/json; charset=utf-8' }));
     if (!c.session?.uid) return Promise.reject(new Reply(401, JSON.stringify({ error: 'Please log in again.' }), { 'Content-Type': 'application/json; charset=utf-8' }));
     if (Number(req.headers['content-length'] || 0) > MAX_UPLOAD) return Promise.reject(tooLarge());
-    return new Promise((resolve, reject) => {
+    // every upload route is for the owner: check that BEFORE buffering up to 64 MB of photos
+    return me().then(u => u?.role === 'owner' ? undefined : Promise.reject(new Reply(403, JSON.stringify({ error: 'Only the owner can do this.' }), { 'Content-Type': 'application/json; charset=utf-8' })))
+      .then(() => new Promise((resolve, reject) => {
       let bb;
       try { bb = Busboy({ headers: req.headers, limits: { fileSize: 8 * 1024 * 1024, files: 61, fields: 50, fieldSize: 100_000 }   /* 61: one more than allowed, so "up to 60 photos" can be told */ }); }
       catch { return reject(new Reply(400, JSON.stringify({ error: 'Bad request' }), { 'Content-Type': 'application/json; charset=utf-8' })); }
@@ -226,7 +237,7 @@ function readBody(req, c, routeKey) {
       bb.on('close', () => (over ? undefined : resolve()));
       bb.on('error', reject);
       req.pipe(bb);
-    });
+    }));
   }
   return new Promise((resolve, reject) => {
     const chunks = []; let size = 0;
@@ -329,12 +340,12 @@ const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://local');
     let p;
     try { p = decodeURIComponent(url.pathname); } catch { return plain(res, 400, 'Bad request'); }
-    if (notReady) {   // no shm-config.json yet: the app shows the setup hint on the login screen
-      if (p.startsWith('/api/') || p === '/api') { res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify({ error: notReady })); }
+    if (notReady || updating) {   // no shm-config.json yet (the login screen shows the setup hint) / database upgrade running
+      if (p.startsWith('/api/') || p === '/api') { res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'Retry-After': '5' }); return res.end(JSON.stringify({ error: notReady || updating })); }
       return serveStatic(req, res, p);
     }
     const host = String(req.headers.host || '');
-    const https = !!req.socket.encrypted || req.headers['x-forwarded-proto'] === 'https';
+    const https = !!req.socket.encrypted || (req.headers['x-forwarded-proto'] === 'https' && proxyOk(req));
     const pubHost = String(cfg().public_host || '').trim();
     if (cfg().https_only && pubHost && !/^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host) && host.toLowerCase() !== pubHost.toLowerCase()) {
       if (!https && !p.startsWith('/api/')) {
@@ -348,6 +359,7 @@ const server = http.createServer(async (req, res) => {
       if (!/^[A-Za-z0-9.-]{1,253}(:\d{1,5})?$/.test(target)) return plain(res, 400, 'Bad request');
       res.writeHead(301, { Location: `https://${target}${url.pathname}${url.search}`, 'Cache-Control': 'no-store' }); return res.end();
     }
+    if (p === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) return await health(res);
     if (p === '/api' || p === '/api/' || p === '/api/index.php') return await handleApi(req, res, url, `${req.method} ${url.searchParams.get('r') || ''}`);
     if (req.method === 'GET' && p === '/api/subscription/events') return await handleSse(req, res, url, 'subscription');
     if (req.method === 'GET' && p === '/api/admin/events') return await handleSse(req, res, url, 'admin');
@@ -361,17 +373,47 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+/** For uptime monitors: 200 when the app and its database answer, 503 when the database does not. No details leak. */
+async function health(res) {
+  let db = false;
+  try { await withContext(newContext(), async () => { await q('SELECT 1'); db = true; }); } catch { /* down */ }
+  send(res, db ? 200 : 503, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }, JSON.stringify({ ok: db }));
+}
+
 /**
  * Starts at once. Without a config (fresh checkout) it still listens, so the browser shows what to do: every API call
  * answers 503 "run npm run setup"; as soon as shm-config.json appears it works normally (no restart needed).
  */
 let notReady = null;
+let migrated = false;
+let updating = null;   // set while the database is being upgraded at start
+/**
+ * Brings the database up to date before the API answers (a deploy needs no manual `npm run migrate`). While it runs the
+ * API answers 503 "updating"; if it fails the error is logged and the app still starts (the old tables keep working).
+ */
+async function migrateOnStart() {
+  if (migrated || cfg().auto_migrate === false) { migrated = true; return; }
+  updating = 'The app is updating. Please try again in a few seconds.';
+  try {
+    await withContext(newContext(), async () => {
+      await q("SELECT GET_LOCK('sabsn_migrate', 120)");   // two app processes never alter the tables at the same time
+      await runMigrations();
+    });
+    console.log('  ✓ database up to date');
+  } catch (e) {
+    logError('auto-migrate failed: ' + (e?.stack || e));
+    console.error('✗ auto-migrate failed (see the log): ' + (e?.message || e));
+  }
+  migrated = true;
+  updating = null;
+}
 function start() {
   let c = null;
   try { c = cfg(); notReady = null; } catch (e) {
     if (!(e instanceof ConfigError)) throw e;
     notReady = e.message;
   }
+  if (c && !migrated) migrateOnStart();
   if (!server.listening) {
     const port = Number(process.env.PORT || process.env.SHM_PORT || c?.port || 8090);
     const hostName = process.env.HOST || (c?.https_only ? '0.0.0.0' : '127.0.0.1');
@@ -388,4 +430,15 @@ function start() {
   if (notReady) setTimeout(start, 2000);
 }
 start();
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { closeAllSse(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });
+// stop: no new requests, let the running ones finish (max 10 s), then close the database connections
+let stopping = false;
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => {
+  if (stopping) return; stopping = true;
+  closeAllSse();
+  server.close(() => closePool().finally(() => process.exit(0)));
+  server.closeIdleConnections?.();
+  setTimeout(() => process.exit(0), 10_000).unref();
+});
+// a bug in one request must not take the whole shop down silently: log it (the request itself already answered 500)
+process.on('unhandledRejection', e => logError('unhandledRejection: ' + (e?.stack || e)));
+process.on('uncaughtException', e => { logError('uncaughtException: ' + (e?.stack || e)); process.exit(1); });   // state unknown: exit, the host restarts the app

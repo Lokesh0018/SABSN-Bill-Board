@@ -4,7 +4,7 @@ import { MessageCircle, ShieldCheck } from 'lucide-react';
 import qrcode from 'qrcode-generator';
 import type { Bill, BillItem, Settings } from '@/types/api';
 import { billTitle, gstRows, gstScheme, isTaxBill } from '@/lib/gst';
-import { billNo, billPaidBy, hasBalance, payLabel } from '@/lib/bill';
+import { billNo, billPaidBy, hasBalance, payLabel, qtyLabel } from '@/lib/bill';
 import { dmy, pct, prettyPhone, rs2 } from '@/lib/format';
 import { amountInWords } from '@/lib/words';
 import { BRAND, LETTERHEAD } from '@/lib/logo';
@@ -266,7 +266,7 @@ function Row({ l, n, showHsn, measure }: { l: BillItem; n: number; showHsn: bool
       <td className="c">{n}</td>
       <td><b>{l.name}</b>{l.details ? <small>{l.details}</small> : null}</td>
       {showHsn && <td className="c">{l.hsn}</td>}
-      <td className="c">{l.qty}</td><td className="r">{rs2(l.rate)}</td><td className="r">{rs2(l.amount)}</td>
+      <td className="c">{qtyLabel(l)}</td><td className="r">{rs2(l.rate)}</td><td className="r">{rs2(l.amount)}</td>
     </tr>
   );
 }

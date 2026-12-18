@@ -1,5 +1,5 @@
 import type { Bill, Settings } from '@/types/api';
-import { billFileName, billNo, hasBalance, payLabel } from '@/lib/bill';
+import { billFileName, billNo, hasBalance, payLabel, piecesOf, qtyLabel } from '@/lib/bill';
 import { gstRows } from '@/lib/gst';
 import { dmy, rs2 } from '@/lib/format';
 import { waNumber } from '@/lib/phone';
@@ -31,10 +31,10 @@ export function billWhatsAppText(b: Bill, s: Settings) {
   if (gst) L.push(`*GSTIN:* ${gst}`);
   if (b.status === 'cancelled') L.push('*Status: CANCELLED*');
   L.push('');
-  b.items.slice(0, MAX_LINES).forEach((l, i) => L.push(`${i + 1}. ${l.name}\n    ${l.qty} × ₹${rs2(l.rate)} = *₹${rs2(l.amount)}*`));
+  b.items.slice(0, MAX_LINES).forEach((l, i) => L.push(`${i + 1}. ${l.name}\n    ${qtyLabel(l)} × ₹${rs2(l.rate)} = *₹${rs2(l.amount)}*`));
   if (b.items.length > MAX_LINES) L.push(`… +${b.items.length - MAX_LINES} more products`);
   L.push('');
-  L.push(`Items: ${b.items.length} · ${b.items.reduce((t, l) => t + l.qty, 0)} pcs`);
+  L.push(`Items: ${b.items.length} · ${piecesOf(b.items)} pcs`);
   for (const [k, v] of gstRows(b)) L.push(`${k}: ₹${rs2(v)}`);
   L.push(`*TOTAL: ₹${rs2(b.total)}*`);
   if (hasBalance(b)) {

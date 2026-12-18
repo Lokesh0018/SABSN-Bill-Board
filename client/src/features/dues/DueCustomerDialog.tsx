@@ -46,6 +46,10 @@ export function DueCustomerDialog({ id, shop }: { id: number; shop?: string }) {
   };
   const save = async () => {
     if (!c) return;
+    // checked here too, so a wrong amount is told before anything is sent
+    const amt = amount === null ? c.due : Number(String(amount).replace(/[^\d.]/g, ''));
+    if (!(amt > 0)) return setErr('Type the amount received.');
+    if (Math.round(amt * 100) > Math.round(c.due * 100)) return setErr(`This is more than ${c.name} owes (${rs(c.due)}).`);
     setBusy(true); setErr('');
     try {
       const r = await apiPost<{ due: number }>('dues/pay', { customer_id: c.id, amount: amount ?? String(c.due), method });

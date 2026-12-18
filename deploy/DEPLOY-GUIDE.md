@@ -40,7 +40,7 @@ Never set `SHM_PLAN_TEST_PRICES` on the live server (it is ignored there anyway 
 (Instead of variables you can put a filled-in `shm-config.json` in the folder above the app, `chmod 600`.)
 
 ## 5. First start / every update
-1. Over SSH in the app folder: `npm run backup:db` (a full .sql copy in `.dev/`), then `npm run migrate`.
+1. The app upgrades its database by itself on every start (the same safe steps as `npm run migrate`; set `SHM_AUTO_MIGRATE=false` to turn that off). Before a big update, a backup over SSH is still wise: `npm run backup:db` (a compressed .sql.gz copy in `shm-data/backups/` next to `shm-config.json`).
 2. Restart the app. Open `https://billing.yourdomain.com/`:
    - new database → the **first-run screen** asks for the shop name, login email, mobile, password and address;
    - existing data → the login page: owner email + password.
@@ -63,6 +63,8 @@ Over SSH: `npm run set-login -- --password=NEW_PASSWORD` (and/or `--email=...`).
 - [ ] `http://` jumps to `https://`
 - [ ] No `shm-config.json` inside the website folder
 - [ ] hPanel → Backups: daily backups on (and Settings → Backup in the app for your own copy)
+- [ ] hPanel → Cron jobs: daily `cd <app folder> && npm run backup:db -- --keep=30`, and copy `shm-data/backups/` off the server now and then
+- [ ] An uptime monitor on `https://billing.yourdomain.com/api/health` (answers `{"ok":true}`)
 - [ ] `/admin` UPI ID is configured and admin password is strong
 - [ ] `npm run subscription` → the shop has a plan (otherwise the owner sees only the plan screen)
 

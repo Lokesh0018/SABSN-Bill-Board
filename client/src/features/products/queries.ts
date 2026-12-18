@@ -11,7 +11,8 @@ const KEY = ['products'];
 export function useProducts() {
   const owner = useIsOwner();
   return useQuery({
-    queryKey: KEY,
+    // owner and staff get different lists (hidden products): never share one cache between them
+    queryKey: [...KEY, owner ? 'all' : 'active'],
     queryFn: () => apiGet<ProductsData>('products', owner ? { all: '1' } : {}),
     staleTime: 5 * 60_000,
   });
@@ -22,7 +23,7 @@ export const activeProducts = (d?: ProductsData) => (d?.products || []).filter(p
 const sortProducts = (list: Product[]) => [...list].sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
 
 export function putProduct(p: Product) {
-  queryClient.setQueryData<ProductsData>(KEY, d => {
+  queryClient.setQueriesData<ProductsData>({ queryKey: KEY }, d => {
     if (!d) return d;
     const exists = d.products.some(x => x.id === p.id);
     const products = sortProducts(exists ? d.products.map(x => (x.id === p.id ? p : x)) : [...d.products, p]);
@@ -32,7 +33,7 @@ export function putProduct(p: Product) {
 }
 
 export function dropProduct(id: number) {
-  queryClient.setQueryData<ProductsData>(KEY, d => (d ? { ...d, products: d.products.filter(x => x.id !== id) } : d));
+  queryClient.setQueriesData<ProductsData>({ queryKey: KEY }, d => (d ? { ...d, products: d.products.filter(x => x.id !== id) } : d));
 }
 
 export const reloadProducts = () => queryClient.invalidateQueries({ queryKey: KEY });

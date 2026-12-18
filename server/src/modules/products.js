@@ -47,7 +47,7 @@ export async function categoryId(name) {
 
 function productOut(p) {
   return { id: int(p.id), name: p.name, details: p.details, category: p.category,
-    price: Number(p.price), hsn: p.hsn, barcode: p.barcode,
+    price: Number(p.price), hsn: p.hsn, unit: String(p.unit ?? ''), barcode: p.barcode,
     photo: p.photo ? 'uploads/products/s' + int(shopId()) + '/' + p.photo : null, photo_name: p.photo_name, active: !!int(p.active) };
 }
 
@@ -59,19 +59,27 @@ export async function rProductsList() {
   out({ products: rows.map(productOut), categories: [...new Set([...DEFAULT_CATS, ...cats.map(String)])] });
 }
 
+/** Unit a product is sold in: '' = pieces; kg, bag, L, m … (letters, a dot or a space) */
+function vUnit(v) {
+  const u = vStr(v ?? '', 'Unit', 12);
+  if (u !== '' && !/^[\p{L}][\p{L}. ]*$/u.test(u)) fail('Unit: use letters only, like kg or bag');
+  return u;
+}
+
 export async function rProductsSave() {
   const o = await needOwner();
   const b = body();
   const id = b.id !== undefined && b.id !== null && b.id !== '' ? vInt(b.id, 'id', 1, Number.MAX_SAFE_INTEGER) : null;
-  const old = id ? (await q('SELECT hsn, barcode, details, price FROM {products} WHERE id = ?', [id])).row : null;
+  const old = id ? (await q('SELECT hsn, unit, barcode, details, price FROM {products} WHERE id = ?', [id])).row : null;
   const has = k => Object.prototype.hasOwnProperty.call(b, k);
   const d = [
     vStr(b.name ?? '', 'Product name', 120, true),
     has('details') || !old ? vStr(b.details ?? '', 'Details', 160) : String(old.details ?? ''),   // the edit form sends no details: keep them
     (cat => (falsyStr(cat) ? 'Other' : cat))(vStr(b.category ?? 'Other', 'Category', 60)),   // validated after name/details, like the PHP array
     has('price') || !old ? money((b.price ?? '') === '' || (b.price ?? null) === null ? 0 : vMoney(b.price, 'Price')) : Number(old.price ?? 0).toFixed(2),   // price is typed on every bill now (optional here; kept on edit)
-    has('hsn') ? vHsn(b.hsn) : String(old?.hsn ?? ''),          // hidden in the app: kept as it is
+    has('hsn') ? vHsn(b.hsn) : String(old?.hsn ?? ''),          // not sent = kept as it is
     has('barcode') ? vBarcode(b.barcode) : (old?.barcode ?? null),
+    has('unit') ? vUnit(b.unit) : String(old?.unit ?? ''),
   ];
   if (d[5] !== null) {
     const dup = (await q('SELECT id, name FROM {products} WHERE barcode = ? AND id <> ?', [d[5], id ?? 0])).row;
@@ -79,11 +87,11 @@ export async function rProductsSave() {
   }
   let pid = id;
   if (pid) {
-    await q('UPDATE {products} SET name=?, details=?, category_id=?, price=?, hsn=?, barcode=? WHERE id = ?', [d[0], d[1], await categoryId(d[2]), d[3], d[4], d[5], pid]);
+    await q('UPDATE {products} SET name=?, details=?, category_id=?, price=?, hsn=?, barcode=?, unit=? WHERE id = ?', [d[0], d[1], await categoryId(d[2]), d[3], d[4], d[5], d[6], pid]);
     if (!(await q('SELECT id FROM {products} WHERE id = ?', [pid])).col) fail('Product not found.', 404);
     await audit(int(o.id), 'product_edit', `#${pid} ${d[0]} ₹${d[3]}`);
   } else {
-    const r = await q('INSERT INTO {products} (name, details, category_id, price, hsn, barcode) VALUES (?, ?, ?, ?, ?, ?)', [d[0], d[1], await categoryId(d[2]), d[3], d[4], d[5]]);
+    const r = await q('INSERT INTO {products} (name, details, category_id, price, hsn, barcode, unit) VALUES (?, ?, ?, ?, ?, ?, ?)', [d[0], d[1], await categoryId(d[2]), d[3], d[4], d[5], d[6]]);
     pid = int(r.insertId);
     await audit(int(o.id), 'product_add', `#${pid} ${d[0]} ₹${d[3]}`);
   }
@@ -217,10 +225,14 @@ export async function setPhoto(id, file) {
 export async function rProductsSales() {
   await needOwner();
   const id = vInt(qs('id') ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
+  // lines linked to the product, and older lines typed by the same name (they were saved without a product id)
+  const name = (await q('SELECT name FROM {products} WHERE id = ?', [id])).col;
+  if (name === null) fail('Product not found.', 404);
   const get = async from => (await q(`SELECT COALESCE(SUM(i.qty),0) qty, COALESCE(SUM(i.amount),0) amount, COUNT(DISTINCT b.id) bills, MAX(b.bill_date) last
-        FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id WHERE i.product_id = ? AND b.status = 'ok' AND b.bill_date >= ?`, [id, from])).row;
+        FROM {bill_items} i JOIN {bills} b ON b.id = i.bill_id
+       WHERE (i.product_id = ? OR (i.product_id IS NULL AND i.name = ?)) AND b.status = 'ok' AND b.bill_date >= ?`, [id, name, from])).row;
   const m = await get(date('Y-m-01')), all = await get('2000-01-01');
-  out({ month: { qty: int(m.qty), amount: Number(m.amount), bills: int(m.bills) }, all: { qty: int(all.qty), amount: Number(all.amount), bills: int(all.bills), last: all.last } });
+  out({ month: { qty: Number(m.qty), amount: Number(m.amount), bills: int(m.bills) }, all: { qty: Number(all.qty), amount: Number(all.amount), bills: int(all.bills), last: all.last } });
 }
 
 export async function rProductsPhoto() {

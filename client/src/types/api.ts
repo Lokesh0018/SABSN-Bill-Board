@@ -43,6 +43,8 @@ export interface Product {
   category: string;
   price: number;
   hsn: string;
+  /** '' = pieces; kg, bag, L … (decimal quantities) */
+  unit?: string;
   barcode: string | null;
   photo: string | null;
   photo_name: string | null;
@@ -61,10 +63,14 @@ export interface BillGst {
 }
 
 export interface BillItem {
+  product_id?: number | null;
   name: string;
   details?: string;
   hsn?: string;
+  /** can have decimals: 2.5 (kg) */
   qty: number;
+  /** '' = pieces */
+  unit?: string;
   rate: number;
   amount: number;
 }
@@ -89,6 +95,8 @@ export interface Bill {
   status: 'ok' | 'cancelled';
   cancel_reason?: string | null;
   device?: string;
+  /** +1 on every edit / cancel: an edit made on an older copy is refused */
+  version?: number;
   items: BillItem[];
 }
 

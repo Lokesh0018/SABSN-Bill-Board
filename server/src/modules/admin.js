@@ -7,7 +7,7 @@
  *   - Manual access grant / lock, shop usage overview, device management, audit log, CSV export
  */
 import {
-  addDays, audit, begin, body, clientIp, commit, date, fail, kvPut, needAdmin, adminMe, now, out,
+  addDays, audit, begin, body, clientIp, commit, date, fail, getLock, kvPut, needAdmin, adminMe, now, out,
   passwordHash, passwordVerify, q, qr, qs, randomHex, randomInt, rollback, sendCsv,
   session, sessionRegenerate, sessionSet, sleep, strOf, today, vDate, vInt, vPhone, vStr, vEmail,
 } from '../core.js';
@@ -32,14 +32,14 @@ function vAdminPassword(v, field = 'Password') {
 
 async function adminLoginBlocked(dev, ip) {
   if (dev) {
-    const n = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE device_id = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [Number(dev)])).col);
+    const n = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE kind = "admin" AND device_id = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [Number(dev)])).col);
     if (n >= 5) return 'Too many wrong passwords. Try again in 15 minutes.';
   }
-  const known = dev ? !!(await q('SELECT 1 FROM {login_attempts} WHERE device_id = ? AND success = 1 LIMIT 1', [Number(dev)])).col : false;
+  const known = dev ? !!(await q('SELECT 1 FROM {login_attempts} WHERE kind = "admin" AND device_id = ? AND success = 1 LIMIT 1', [Number(dev)])).col : false;
   if (!known) {
-    const ipn = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE ip = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [ip])).col);
+    const ipn = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE kind = "admin" AND ip = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [ip])).col);
     if (ipn >= 10) return 'Too many wrong passwords. Try again in 15 minutes.';
-    const all = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE success = 0 AND at > NOW() - INTERVAL 1 HOUR')).col);
+    const all = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE kind = "admin" AND success = 0 AND at > NOW() - INTERVAL 1 HOUR')).col);
     if (all >= 30) return 'Too many failed logins from new devices. Try again later.';
   }
   return null;
@@ -87,7 +87,7 @@ export async function rAdminMe() {
 export async function rAdminSetup() {
   const b = body();
   const ip = clientIp();
-  await q("SELECT GET_LOCK('sabsn_admin_setup', 10)");
+  await getLock('sabsn_admin_setup');
   if (await adminRow()) fail('Admin account is already set up. Please log in.', 409);
   const dev = await trustedDeviceId();
   const why = await adminLoginBlocked(dev, ip);
@@ -100,7 +100,7 @@ export async function rAdminSetup() {
   if (dup) fail('This email is already used by the shop login. Use a separate admin email.', 409);
   const pass = vAdminPassword(b.password ?? null);
 
-  const res = await q("INSERT INTO {users} (name, role, email, phone, password_hash) VALUES (?, 'admin', ?, '', ?)", [name, email, passwordHash(pass)]);
+  const res = await q("INSERT INTO {users} (name, role, email, phone, password_hash) VALUES (?, 'admin', ?, '', ?)", [name, email, await passwordHash(pass)]);
   const id = Number(res.insertId);
   if (!dev) await deviceAdd(strOf(b.install ?? '', 'Install'));
   await audit(id, 'admin_setup', `Admin account created (${email})`);
@@ -116,15 +116,15 @@ export async function rAdminLogin() {
   if (!email || !pass) fail('Please enter your admin email and password.');
 
   let dev = await trustedDeviceId();
-  await q("SELECT GET_LOCK('sabsn_admin_login', 10)");
+  await getLock('sabsn_admin_login');
   const why = await adminLoginBlocked(dev, ip);
   if (why) fail(why, 429);
 
   const u = email.length <= 120
     ? (await q("SELECT id, name, email, role, password_hash, login_ver FROM {users} WHERE email = ? AND active = 1 AND role = 'admin'", [email])).row
     : null;
-  const ok = !!u && passwordVerify(pass, u.password_hash ?? DUMMY_HASH);
-  await q('INSERT INTO {login_attempts} (ip, device_id, success, at) VALUES (?, ?, ?, NOW())', [ip, dev, ok ? 1 : 0]);
+  const ok = (await passwordVerify(pass, u?.password_hash ?? DUMMY_HASH)) && !!u;   // always one hash check: the time taken does not tell whether the email is an admin
+  await q('INSERT INTO {login_attempts} (kind, ip, device_id, success, at) VALUES ("admin", ?, ?, ?, NOW())', [ip, dev, ok ? 1 : 0]);
   if (Math.random() < 0.01) await q('DELETE FROM {login_attempts} WHERE at < NOW() - INTERVAL 30 DAY');
   if (!ok) {
     await sleep(randomInt(250, 450));
@@ -153,9 +153,9 @@ export async function rAdminPassword() {
   const oldPass = typeof b.old === 'string' ? b.old : '';
   if (!oldPass) fail('Please enter your current password.');
   const row = (await q("SELECT id, password_hash FROM {users} WHERE id = ? AND role = 'admin' AND active = 1", [a.id])).row;
-  if (!row || !passwordVerify(oldPass, row.password_hash)) await adminPinGuardFail(a.id, 'admin password change');
+  if (!row || !(await passwordVerify(oldPass, row.password_hash))) await adminPinGuardFail(a.id, 'admin password change');
   const nw = vAdminPassword(b.new ?? null, 'New password');
-  await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [passwordHash(nw), a.id]);
+  await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [await passwordHash(nw), a.id]);
   const newVer = Number((await q('SELECT login_ver FROM {users} WHERE id = ?', [a.id])).col);
   session().admin_ver = newVer;
   await audit(a.id, 'admin_password_change');
@@ -168,7 +168,7 @@ export async function rAdminEmail() {
   const pass = typeof b.password === 'string' ? b.password : '';
   if (!pass) fail('Please enter your password.');
   const row = (await q("SELECT id, email, password_hash FROM {users} WHERE id = ? AND role = 'admin' AND active = 1", [a.id])).row;
-  if (!row || !passwordVerify(pass, row.password_hash)) await adminPinGuardFail(a.id, 'admin email change');
+  if (!row || !(await passwordVerify(pass, row.password_hash))) await adminPinGuardFail(a.id, 'admin email change');
   const email = vEmail(b.email ?? '');
   if (!email) fail('Please enter a valid email address.');
   const taken = (await q('SELECT 1 FROM {users} WHERE email = ? AND id <> ? LIMIT 1', [email, a.id])).col;
@@ -875,7 +875,7 @@ export async function rAdminUserCreate() {
 
   const res = await q(
     'INSERT INTO {users} (name, role, email, phone, password_hash, active, billing_allowed, plan, plan_started_at, plan_expires_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?)',
-    [name, role, email, phone, passwordHash(pass), billingAllowed ? 1 : 0, win?.plan ?? null, win?.started_at ?? null, win?.expires_at ?? null],
+    [name, role, email, phone, await passwordHash(pass), billingAllowed ? 1 : 0, win?.plan ?? null, win?.started_at ?? null, win?.expires_at ?? null],
   );
   if (win && role === 'owner') {
     await q('UPDATE {settings} SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
@@ -923,7 +923,7 @@ export async function rAdminUserUpdate() {
   if (typeof b.password === 'string' && b.password !== '') {
     const pw = vAdminPassword(b.password, 'Password');
     passSql += ', password_hash = ?, login_ver = login_ver + 1';
-    args.push(passwordHash(pw));
+    args.push(await passwordHash(pw));
   }
   args.push(id);
   await q(`UPDATE {users} SET name = ?, role = ?, email = ?, phone = ?, active = ?, billing_allowed = ?${passSql} WHERE id = ?`, args);
@@ -1063,7 +1063,7 @@ export async function rAdminResetRequestResolve() {
       : (await q("SELECT id, email, name FROM {users} WHERE email = ? AND role IN ('owner','staff') FOR UPDATE", [reqRow.email])).row;
     if (!targetUser) { await rollback(); fail('No user account matches this email. Create the user first or dismiss this request.', 404); }
 
-    await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [passwordHash(newPass), Number(targetUser.id)]);
+    await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [await passwordHash(newPass), Number(targetUser.id)]);
     await q('UPDATE {devices} SET login_hash = NULL, login_uid = NULL, login_ver = NULL WHERE login_uid = ?', [Number(targetUser.id)]);
     await q(
       "UPDATE {password_reset_requests} SET user_id = ?, status = 'resolved', admin_note = ?, resolved_by = ?, resolved_at = NOW() WHERE id = ?",

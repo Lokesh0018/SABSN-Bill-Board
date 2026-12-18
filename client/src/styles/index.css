@@ -19,7 +19,7 @@
 
   --color-ink: #12261D;
   --color-ink-2: #3F5148;
-  --color-ink-3: #66776D;
+  --color-ink-3: #5A6B61;   /* ≥ 4.5:1 on the panel background too (was #66776D, 4.4:1) */
 
   --color-brand-50: #EEF6F1;
   --color-brand-100: #D8ECE1;

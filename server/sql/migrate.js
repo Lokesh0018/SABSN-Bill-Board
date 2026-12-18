@@ -14,7 +14,7 @@ import mysql from 'mysql2';
 import { ROOT, SERVER_DIR, UPLOADS_DIR, cfg, closePool, date, newContext, q, withContext } from '../src/core.js';
 
 const { values: opt } = parseArgs({ strict: false, options: { shop: { type: 'string' }, 'dry-run': { type: 'boolean' }, 'drop-old-data': { type: 'boolean' }, help: { type: 'boolean' } } });
-if (opt.help) { console.log('npm run migrate [-- --shop=ID] [-- --dry-run]'); process.exit(0); }
+if (opt.help && process.argv[1]?.endsWith('migrate.js')) { console.log('npm run migrate [-- --shop=ID] [-- --dry-run]'); process.exit(0); }
 const DRY = !!opt['dry-run'];
 
 const tablesOf = async () => new Set((await q('SHOW TABLES')).cols.map(String));
@@ -389,8 +389,54 @@ async function schemaOptimizations() {
   }
 }
 
-try {
-  await withContext(newContext(), async () => {
+const hasIndex = async (t, name) => Number((await q('SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?', [t, name])).col) > 0;
+const colInfo = async (t, c) => (await q('SELECT DATA_TYPE t, NUMERIC_PRECISION p, NUMERIC_SCALE s FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?', [t, c])).row;
+/** One ALTER, printed (or only told in a dry run). */
+async function alter(sql, what) {
+  if (DRY) return console.log(`would ${what}`);
+  await q(sql);
+  console.log(what);
+}
+
+/**
+ * v4: decimal quantities + units, product price / HSN on bill lines, customer GSTIN + IGST, bill versions and revision
+ * history, separate admin login limits, leaner indexes. Safe to run again.
+ */
+async function v4Upgrade() {
+  // decimal quantities (2.5 kg) and a unit per product / bill line
+  const qty = await colInfo('bill_items', 'qty');
+  if (qty && String(qty.t).toLowerCase() !== 'decimal') await alter("ALTER TABLE `bill_items` MODIFY `qty` DECIMAL(10,3) NOT NULL", 'bill_items.qty: whole numbers → DECIMAL(10,3) (kg, litres …)');
+  if (!(await hasCol('bill_items', 'unit'))) await alter("ALTER TABLE `bill_items` ADD COLUMN `unit` VARCHAR(12) NOT NULL DEFAULT '' AFTER `qty`", 'added bill_items.unit');
+  if (!(await hasCol('products', 'unit'))) await alter("ALTER TABLE `products` ADD COLUMN `unit` VARCHAR(12) NOT NULL DEFAULT '' AFTER `hsn`", 'added products.unit');
+  // GST % up to 100 fits (was DECIMAL(4,2): 100 % made saving a bill fail)
+  const rate = await colInfo('bills', 'gst_rate');
+  if (rate && Number(rate.p) < 5) await alter('ALTER TABLE `bills` MODIFY `gst_rate` DECIMAL(5,2) NOT NULL DEFAULT 0', 'bills.gst_rate widened to DECIMAL(5,2)');
+  // edit safety: a version per bill (+ when it was last changed)
+  if (!(await hasCol('bills', 'version'))) await alter("ALTER TABLE `bills` ADD COLUMN `version` INT UNSIGNED NOT NULL DEFAULT 0 AFTER `client_ref`, ADD COLUMN `updated_at` DATETIME NULL AFTER `created_at`", 'added bills.version, bills.updated_at');
+  // admin logins counted apart from shop logins
+  if (!(await hasCol('login_attempts', 'kind'))) await alter("ALTER TABLE `login_attempts` ADD COLUMN `kind` ENUM('shop','admin') NOT NULL DEFAULT 'shop' AFTER `id`", 'added login_attempts.kind (admin logins limited separately)');
+  // indexes: add the new ones first (the customer foreign key needs one at all times), then drop what they replace
+  const add = [
+    ['login_attempts', 'idx_kind_success_at', '(`kind`, `success`, `at`)'],
+    ['bills', 'idx_cust_dues', '(`customer_id`, `paid_by`, `status`)'],
+    ['bills', 'idx_status_cust_date', '(`status`, `customer_id`, `bill_date`)'],
+    ['audit_log', 'idx_user_at', '(`user_id`, `at`)'],
+  ];
+  for (const [t, name, cols] of add) if (!(await hasIndex(t, name))) await alter(`ALTER TABLE \`${t}\` ADD INDEX \`${name}\` ${cols}`, `added index ${t}.${name}`);
+  const drop = [
+    ['login_attempts', 'idx_success_at'],   // → idx_kind_success_at
+    ['bills', 'idx_dues'],                  // → idx_cust_dues (per-customer lookups)
+    ['bills', 'idx_customer'],              // a prefix of idx_cust_dues
+    ['users', 'idx_role_active'],           // a prefix of idx_billing_plan
+  ];
+  for (const [t, name] of drop) if (await hasIndex(t, name)) await alter(`ALTER TABLE \`${t}\` DROP INDEX \`${name}\``, `dropped index ${t}.${name} (covered by a newer one)`);
+}
+
+/**
+ * Every step above, in order. Safe to run again (each step checks first). Used by `npm run migrate` and by the server
+ * itself on every start, so a deploy brings the database up to date on its own.
+ */
+export async function runMigrations() {
     console.log(`Database: ${cfg().db_name}`);
     await createSchema();
     await convertOldLayout();
@@ -403,9 +449,16 @@ try {
     await duesColumn();
     await subscriptionColumns();
     await schemaOptimizations();
+    await v4Upgrade();
     const owner = (await q("SELECT email FROM users WHERE role = 'owner' AND active = 1 LIMIT 1")).row;
     console.log(owner ? `owner login: ${owner.email || '(no email yet: npm run set-login -- --email=...)'}` : 'no owner login yet: open the app to set it up (or npm run seed:demo)');
-  });
-} catch (e) { console.error('✗ ' + (e?.message || e)); process.exitCode = 1; }
-await closePool();
-console.log(process.exitCode ? 'Stopped.' : 'Done.');
+}
+
+const isCli = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.dirname, 'migrate.js');
+if (isCli) {
+  try {
+    await withContext(newContext(), runMigrations);
+  } catch (e) { console.error('✗ ' + (e?.message || e)); process.exitCode = 1; }
+  await closePool();
+  console.log(process.exitCode ? 'Stopped.' : 'Done.');
+}

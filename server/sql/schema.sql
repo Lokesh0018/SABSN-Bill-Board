@@ -43,7 +43,6 @@ CREATE TABLE IF NOT EXISTS users (
   created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   last_login    DATETIME     NULL,
   UNIQUE KEY uq_email (email),
-  KEY idx_role_active (role, active),
   KEY idx_billing_plan (role, active, billing_allowed, plan_expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -68,13 +67,14 @@ CREATE TABLE IF NOT EXISTS devices (
 -- Every login try (wrong passwords lock a device / an IP for a while).
 CREATE TABLE IF NOT EXISTS login_attempts (
   id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  kind        ENUM('shop','admin') NOT NULL DEFAULT 'shop',   -- shop and /admin logins are limited separately
   ip          VARCHAR(45)  NOT NULL,
   device_id   INT UNSIGNED NULL,
   success     TINYINT(1)   NOT NULL,
   at          DATETIME     NOT NULL,
   KEY idx_ip_at (ip, at),
   KEY idx_dev_at (device_id, at),
-  KEY idx_success_at (success, at)
+  KEY idx_kind_success_at (kind, success, at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Server sessions (the id is stored hashed).
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS categories (
   UNIQUE KEY uq_name (name)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Plants, pots, supplies and services. The price is typed on every bill, so it is optional here.
+-- Plants, pots, supplies and services. Price / HSN / unit fill in on New Bill when the product is picked (all optional).
 CREATE TABLE IF NOT EXISTS products (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name        VARCHAR(120) NOT NULL,
@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS products (
   category_id INT UNSIGNED  NOT NULL,                -- categories.id
   price       DECIMAL(12,2) NOT NULL DEFAULT 0.00,
   hsn         VARCHAR(8)   NOT NULL DEFAULT '',
+  unit        VARCHAR(12)  NOT NULL DEFAULT '',   -- '' = pieces; kg, bag, L, m … (decimal quantities)
   barcode     VARCHAR(40)  NULL,
   photo       VARCHAR(40)  NULL,                  -- <24 hex>.jpg in uploads/products/s1/
   photo_name  VARCHAR(120) NULL,                  -- the photo's original file name (bulk photo upload matches on it)
@@ -144,17 +145,17 @@ CREATE TABLE IF NOT EXISTS bills (
   customer_id    INT UNSIGNED NULL,
   customer_name  VARCHAR(80)  NOT NULL,
   customer_phone VARCHAR(16)  NOT NULL DEFAULT '',
-  customer_gstin VARCHAR(15)  NOT NULL DEFAULT '',
+  customer_gstin VARCHAR(15)  NOT NULL DEFAULT '',             -- buyer's GSTIN (B2B); another state than seller_gstin = IGST
   seller_gstin   VARCHAR(15)  NULL,                         -- the shop GSTIN picked on this bill ('' = No GST, NULL = older bill: the Settings GSTIN)
   total          DECIMAL(12,2) NOT NULL,                    -- what the customer pays
   gst_mode       ENUM('none','add','incl') NOT NULL DEFAULT 'none',   -- frozen per bill
-  gst_rate       DECIMAL(4,2) NOT NULL DEFAULT 0,
+  gst_rate       DECIMAL(5,2) NOT NULL DEFAULT 0,
   taxable        DECIMAL(12,2) NOT NULL DEFAULT 0,
   cgst           DECIMAL(12,2) NOT NULL DEFAULT 0,
   sgst           DECIMAL(12,2) NOT NULL DEFAULT 0,
   igst           DECIMAL(12,2) NOT NULL DEFAULT 0,
   round_off      DECIMAL(6,2)  NOT NULL DEFAULT 0,
-  items_count    INT UNSIGNED NOT NULL,
+  items_count    INT UNSIGNED NOT NULL,                     -- pieces: whole quantities added up, a line sold by weight counts 1
   paid_by        ENUM('Cash','UPI','Later') NOT NULL,       -- Later = Pay later (see dues_payments)
   kind           ENUM('normal','custom') NOT NULL DEFAULT 'normal',
   advance        DECIMAL(12,2) NOT NULL DEFAULT 0,          -- Custom Bill: paid now; the rest is owed like Pay later
@@ -166,14 +167,16 @@ CREATE TABLE IF NOT EXISTS bills (
   created_by     INT UNSIGNED NOT NULL,
   device_name    VARCHAR(100) NOT NULL DEFAULT '',
   client_ref     CHAR(32)     NOT NULL,                     -- one tap = one bill (a double tap returns the same bill)
+  version        INT UNSIGNED NOT NULL DEFAULT 0,           -- +1 on every edit / cancel: an edit made on an older copy is refused
   created_at     TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     DATETIME     NULL,
   UNIQUE KEY uq_bill_no (bill_no),
   UNIQUE KEY uq_client_ref (client_ref),
   KEY idx_date (bill_date),
   KEY idx_status_date (status, bill_date),                                              -- reports + dashboard (date ranges of valid bills)
-  KEY idx_dues (paid_by, status, customer_id),                                         -- Pay later totals
+  KEY idx_cust_dues (customer_id, paid_by, status),                                   -- one customer's Pay later bills (dues), also the customer FK
+  KEY idx_status_cust_date (status, customer_id, bill_date),                          -- new customers report
   KEY idx_phone (customer_phone),
-  KEY idx_customer (customer_id),
   KEY idx_sl_no (sl_no),                                                               -- next Sl. No. + search by bill-book number
   KEY idx_seller_gstin (seller_gstin),                                                 -- bills per GST number (GST page)
   KEY idx_created_by (created_by),
@@ -192,7 +195,8 @@ CREATE TABLE IF NOT EXISTS bill_items (
   name        VARCHAR(120) NOT NULL,
   details     VARCHAR(160) NOT NULL DEFAULT '',
   hsn         VARCHAR(8)   NOT NULL DEFAULT '',
-  qty         INT UNSIGNED NOT NULL,
+  qty         DECIMAL(10,3) NOT NULL,              -- 2, 2.5 (kg) …
+  unit        VARCHAR(12)  NOT NULL DEFAULT '',   -- '' = pieces
   rate        DECIMAL(12,2) NOT NULL,
   amount      DECIMAL(12,2) NOT NULL,
   taxable     DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -222,7 +226,6 @@ CREATE TABLE IF NOT EXISTS dues_payments (
   CONSTRAINT chk_due_amount CHECK (amount > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- GST returns marked as filed.
 -- The shop's GST numbers (GST page). Picked per bill on New Bill and printed on that bill.
 CREATE TABLE IF NOT EXISTS gst_numbers (
   id         INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -233,7 +236,6 @@ CREATE TABLE IF NOT EXISTS gst_numbers (
   UNIQUE KEY uq_gstin (gstin)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Who did what (logins, bills cancelled, settings changed …).
 -- Subscription payments via Admin UPI ID (billboard user pays & submits UTR -> Admin verifies & approves)
 CREATE TABLE IF NOT EXISTS plan_payments (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -297,6 +299,7 @@ CREATE TABLE IF NOT EXISTS password_reset_requests (
   KEY idx_user_status (user_id, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Who did what (logins, bills cancelled, settings changed …).
 CREATE TABLE IF NOT EXISTS audit_log (
   id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id     INT UNSIGNED NULL,
@@ -305,7 +308,21 @@ CREATE TABLE IF NOT EXISTS audit_log (
   ip          VARCHAR(45)  NOT NULL DEFAULT '',
   at          DATETIME     NOT NULL,
   KEY idx_at (at),
-  KEY idx_action_at (action, at)
+  KEY idx_action_at (action, at),
+  KEY idx_user_at (user_id, at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Every bill as it was BEFORE an edit / cancel / delete (the bill with its lines as JSON): nothing is lost for good.
+CREATE TABLE IF NOT EXISTS bill_revisions (
+  id          BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  bill_id     INT UNSIGNED NOT NULL,                -- no foreign key: the record stays when the bill is deleted
+  bill_no     INT UNSIGNED NOT NULL,
+  version     INT UNSIGNED NOT NULL,
+  action      ENUM('edit','cancel','delete') NOT NULL,
+  snapshot    MEDIUMTEXT   NOT NULL,                -- JSON: the bill row + its lines
+  user_id     INT UNSIGNED NULL,
+  at          DATETIME     NOT NULL,
+  KEY idx_bill (bill_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- The one settings row (the owner fills in the rest on the first-run screen).

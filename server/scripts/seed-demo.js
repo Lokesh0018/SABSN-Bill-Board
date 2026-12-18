@@ -131,13 +131,13 @@ async function run() {
   const emailTaken = async id => !!(await q('SELECT 1 FROM {users} WHERE email = ? AND id <> ?', [EMAIL, id])).col;
   if (!owner) {
     const email = (await emailTaken(0)) ? null : EMAIL;
-    const r = await q("INSERT INTO {users} (name, role, email, phone, password_hash) VALUES ('Owner', 'owner', ?, ?, ?)", [email, OWNER_PHONE, passwordHash(PASSWORD)]);
+    const r = await q("INSERT INTO {users} (name, role, email, phone, password_hash) VALUES ('Owner', 'owner', ?, ?, ?)", [email, OWNER_PHONE, await passwordHash(PASSWORD)]);
     owner = { id: r.insertId, email };
     passNote = PASSWORD;
     console.log(`3. owner login made (user #${owner.id})`);
   } else {
     if (opt.password !== undefined) {
-      await q("UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1, phone = IF(phone = '', ?, phone) WHERE id = ?", [passwordHash(PASSWORD), OWNER_PHONE, owner.id]);
+      await q("UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1, phone = IF(phone = '', ?, phone) WHERE id = ?", [await passwordHash(PASSWORD), OWNER_PHONE, owner.id]);
       passNote = PASSWORD;
       console.log(`3. owner #${owner.id}: password changed (other devices log in again)`);
     } else {

@@ -1,8 +1,8 @@
 /** Bills: create (atomic numbering, the owner types every price), history, view, edit, cancel, delete, Excel export; customers + Pay later dues. (port of api/lib/bills.php) */
 import {
   Reply, q, qr, out, fail, body, qs, needAuth, needOwner, me, pinGuardFail, audit, kvPut, shopId, begin, commit, rollback,
-  strOf, vStr, vInt, vMoney, vCustPhone, vDate, money, toPaise, date, strtotime, mbLen, mbSubstr, numberFormat, phpRound,
-  shopFileName,
+  strOf, vStr, vInt, vMoney, vCustPhone, vDate, vGstin, vHsn, money, toPaise, date, strtotime, mbLen, mbSubstr, numberFormat, phpRound,
+  shopFileName, isRetryable, sleep,
 } from '../core.js';
 import { deviceLabel, passwordOk, trustedDeviceId } from './auth.js';
 import { sendXlsx, xFloat } from './xlsx.js';
@@ -10,7 +10,36 @@ import { dateRange } from './settings.js';
 import { vBillGstin, gstinRate } from './gstnumbers.js';
 
 const MAX_LINES = 200;
-const MAX_RATE = 99999999;                    // ₹9,99,999.99 for one piece
+const MAX_RATE = 99999999;                    // ₹9,99,999.99 for one piece / kg
+const MAX_QTY = 99_999_000;                   // 99,999 (in thousandths)
+
+/**
+ * Quantity in thousandths (int): 2 → 2000, 2.5 → 2500, 0.25 → 250. Whole numbers or up to 3 decimals (kg, litres).
+ * Kept as an integer so line amounts never pick up floating-point dust.
+ */
+export function vQty(v, field = 'Quantity') {
+  const t = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
+  if (!/^\d{1,5}(\.\d{1,3})?$/.test(t)) fail(`${field}: type a number like 2 or 2.5`);
+  const [i, f = ''] = t.split('.');
+  const m = Number(i) * 1000 + Number(f.padEnd(3, '0'));
+  if (m <= 0) fail(`${field} must be more than zero`);
+  if (m > MAX_QTY) fail(`${field} is too large`);
+  return m;
+}
+/** thousandths → "2", "2.5", "0.25" (for the DECIMAL column and for text) */
+export const qtyText = m => (m / 1000).toFixed(3).replace(/\.?0+$/, '');
+/** price (paise) × quantity (thousandths) → line amount in paise, rounded half up like the app */
+export const lineAmount = (ratePaise, qtyMilli) => Math.trunc(phpRound(ratePaise * qtyMilli / 1000));
+/** Pieces on a bill: whole quantities are added up; a line sold by weight / length counts as 1 */
+const piecesOf = asked => asked.reduce((t, x) => t + (x.qty % 1000 === 0 ? x.qty / 1000 : 1), 0);
+/** SQL: a DECIMAL qty as short text (2.500 → 2.5, 3.000 → 3) */
+const QTY_TXT = "TRIM(TRAILING '.' FROM TRIM(TRAILING '0' FROM qty))";
+/** Unit names: letters, a dot or a space (kg, bag, L, sq.ft) */
+function vUnit(v) {
+  const u = vStr(v ?? '', 'Unit', 12);
+  if (u !== '' && !/^[\p{L}][\p{L}. ]*$/u.test(u)) fail('Unit: use letters only, like kg or bag');
+  return u;
+}
 
 /* ---- small PHP-like helpers (local) ---- */
 /** (int)$v */
@@ -31,7 +60,7 @@ const likeEsc = s => s.replace(/[%_\\]/g, '\\$&');
  *  none → no GST (switch OFF or 0%): Bill of Supply, taxable = price
  * Inter-state (customer GSTIN from another state than the shop's) → IGST, else half CGST + half SGST.
  */
-function billGst(amounts, mode, rate, inter) {
+export function billGst(amounts, mode, rate, inter) {
   const lines = []; let taxable = 0, tax = 0;
   for (const amt of amounts) {
     let lt, lx;
@@ -58,7 +87,7 @@ async function billFull(id) {
   const b = (await q('SELECT * FROM {bills} WHERE id = ?', [id])).row;
   if (!b) return null;
   const [items, by] = await Promise.all([
-    qr('SELECT product_id, name, details, hsn, qty, rate, amount, taxable, tax FROM {bill_items} WHERE bill_id = ? ORDER BY sort', [id]).then(r => r.rows),
+    qr('SELECT product_id, name, details, hsn, qty, unit, rate, amount, taxable, tax FROM {bill_items} WHERE bill_id = ? ORDER BY sort', [id]).then(r => r.rows),
     qr('SELECT name FROM {users} WHERE id = ?', [int(b.created_by)]).then(r => r.col),
   ]);
   return {
@@ -73,7 +102,8 @@ async function billFull(id) {
     kind: str(b.kind ?? 'normal'), advance: Number(b.advance ?? 0), advance_by: str(b.advance_by ?? ''),
     balance: (b.kind ?? '') === 'custom' && b.paid_by === 'Later' ? phpRound(Number(b.total) - Number(b.advance), 2) : 0.0,
     status: b.status, cancel_reason: b.cancel_reason, cancelled_at: b.cancelled_at, created_by: truthy(by) ? by : '', device: str(b.device_name ?? ''),
-    items: items.map(i => ({ name: i.name, details: i.details, hsn: i.hsn, qty: int(i.qty),
+    version: int(b.version ?? 0),
+    items: items.map(i => ({ product_id: i.product_id === null ? null : int(i.product_id), name: i.name, details: i.details, hsn: i.hsn, qty: Number(i.qty), unit: str(i.unit ?? ''),
       rate: Number(i.rate), amount: Number(i.amount), taxable: Number(i.taxable), tax: Number(i.tax) })),
   };
 }
@@ -100,12 +130,19 @@ async function customInput(b, keepDate = '') {
     if (!isArr(it)) fail('Bad request');
     const pn = vStr(it.name ?? '', 'Product name', 120);
     if (pn === '') fail('Type the product name.');
-    const qty = vInt(it.qty ?? null, 'Quantity', 1, 9999);
+    const qty = vQty(it.qty ?? null, `Quantity of "${pn}"`);
     if (it.rate === undefined || it.rate === '' || it.rate === null) fail(`Type the price of "${pn}".`);
     const rate = vMoney(it.rate, 'Price');
     if (rate <= 0) fail(`Type the price of "${pn}".`);
     if (rate > MAX_RATE) fail('Price: the amount is too large.');
-    asked.push([pn, qty, rate]);
+    const pid = it.product_id === undefined || it.product_id === null || it.product_id === '' ? null : vInt(it.product_id, 'Product', 1, 4294967295);
+    asked.push({ name: pn, qty, rate, unit: vUnit(it.unit), hsn: vHsn(it.hsn ?? ''), pid, amount: lineAmount(rate, qty) });
+  }
+  // product ids that no longer exist (deleted meanwhile) are simply not linked
+  const ids = [...new Set(asked.map(x => x.pid).filter(Boolean))];
+  if (ids.length) {
+    const have = new Set((await q(`SELECT id FROM {products} WHERE id IN (${ids.map(() => '?').join(',')})`, ids)).cols.map(int));
+    for (const x of asked) if (x.pid && !have.has(x.pid)) x.pid = null;
   }
   const paidBy = b.paid_by === undefined || b.paid_by === '' || b.paid_by === null ? 'Later' : b.paid_by;
   if (!['Cash', 'UPI', 'Later'].includes(paidBy)) fail('Choose how the bill is paid: Cash, UPI or Pay later.');
@@ -117,19 +154,60 @@ async function customInput(b, keepDate = '') {
   if (adv > 0 && !['Cash', 'UPI'].includes(advBy)) fail('Choose how the advance was paid: Cash or UPI.');
   // GST on this bill: one of the saved GST numbers ('' or not sent = No GST); its own GST % is added
   const sellerGstin = await vBillGstin(b.gstin ?? '');
+  // the buyer's GSTIN (business customer, optional): printed on the bill; another state than ours = IGST
+  const custGstin = vGstin(b.customer_gstin ?? '');
 
-  return { name, phone, dt, sl, asked, paidBy, adv, advBy, sellerGstin };
+  return { name, phone, dt, sl, asked, paidBy, adv, advBy, sellerGstin, custGstin };
 }
 
 /** GST + totals for typed products, the same for a new bill and an edited one (inside the transaction). */
-async function customTotals(asked, adv, sellerGstin) {
+/** Inter-state supply: the buyer's GSTIN is from another state (first 2 digits) than the shop GSTIN on the bill. */
+export const isInterState = (sellerGstin, custGstin) => !!sellerGstin && !!custGstin && sellerGstin.slice(0, 2) !== custGstin.slice(0, 2);
+
+async function customTotals(asked, adv, sellerGstin, custGstin) {
   // the picked GST number's own GST % decides; 0 % (or No GST) = no GST added
   const grate = await gstinRate(sellerGstin);
   const gmode = sellerGstin && grate > 0 ? (str((await q('SELECT bill_gst_mode FROM {settings} WHERE id = 1')).col) || 'add') : 'none';
-  const g = billGst(asked.map(x => x[2] * x[1]), gmode, grate, false);
+  const g = billGst(asked.map(x => x.amount), gmode, grate, isInterState(sellerGstin, custGstin));
   if (g.total > 99_999_999_999) { await rollback(); fail('Bill total is too large.'); }
   if (adv > g.total) { await rollback(); fail('The advance is more than the bill total (₹' + money(g.total) + ').'); }
   return { g, gmode, grate };
+}
+
+/** The customer row (by phone): made on the first bill; a GSTIN typed on a bill is remembered for next time. Returns its id. */
+async function upsertCustomer(name, phone, custGstin, touch) {
+  await q(`INSERT INTO {customers} (name, phone, gstin, last_bill_at) VALUES (?, ?, ?, NOW())
+         ON DUPLICATE KEY UPDATE name = VALUES(name), gstin = IF(VALUES(gstin) <> '', VALUES(gstin), gstin)${touch ? ', last_bill_at = NOW()' : ''}`, [name, phone, custGstin]);
+  return int((await q('SELECT id FROM {customers} WHERE phone = ?', [phone])).col);
+}
+/** Bill lines (inside the caller's transaction) */
+async function insertLines(bid, asked, g) {
+  for (let k = 0; k < asked.length; k++) {
+    const x = asked[k];
+    await q('INSERT INTO {bill_items} (bill_id, product_id, name, details, hsn, qty, unit, rate, amount, taxable, tax, sort) VALUES (?, ?, ?, "", ?, ?, ?, ?, ?, ?, ?, ?)',
+      [bid, x.pid, x.name, x.hsn, qtyText(x.qty), x.unit, money(x.rate), money(x.amount), money(g.lines[k][0]), money(g.lines[k][1]), k]);
+  }
+}
+/** Keeps the bill (row + lines) as it is now, before it is edited / cancelled / deleted. The row must be locked. */
+async function saveRevision(bill, action, uid) {
+  const lines = (await q('SELECT product_id, name, details, hsn, qty, unit, rate, amount, taxable, tax, sort FROM {bill_items} WHERE bill_id = ? ORDER BY sort', [bill.id])).rows;
+  await q('INSERT INTO {bill_revisions} (bill_id, bill_no, version, action, snapshot, user_id, at) VALUES (?, ?, ?, ?, ?, ?, NOW())',
+    [int(bill.id), int(bill.bill_no), int(bill.version ?? 0), action, JSON.stringify({ bill, lines }), uid]);
+}
+/** Runs a write transaction, trying again (up to 3 times) when MySQL reports a deadlock / lock wait timeout. */
+async function inTransaction(fn) {
+  for (let attempt = 1; ; attempt++) {
+    await begin();
+    try {
+      const r = await fn();
+      await commit();
+      return r;
+    } catch (e) {
+      await rollback();
+      if (!(e instanceof Reply) && isRetryable(e) && attempt < 3) { await sleep(50 * attempt); continue; }
+      throw e;
+    }
+  }
 }
 
 /**
@@ -142,38 +220,31 @@ export async function rBillsCustom() {
   const b = body();
   const ref = strOf(b.ref ?? '', 'Reference');
   if (!/^[a-f0-9]{32}$/.test(ref)) fail('Bad request');
-  const { name, phone, dt, sl, asked, paidBy, adv, advBy, sellerGstin } = await customInput(b);
+  const { name, phone, dt, sl, asked, paidBy, adv, advBy, sellerGstin, custGstin } = await customInput(b);
 
   let rid = (await q('SELECT id FROM {bills} WHERE client_ref = ?', [ref])).col;
   if (rid) out({ bill: await billFull(int(rid)), repeat: true });   // same tap sent twice
 
+  const device = mbSubstr(await deviceLabel(await trustedDeviceId()), 0, 100);
   let no, total, bid;
-  await begin();
   try {
-    const { g, gmode, grate } = await customTotals(asked, adv, sellerGstin);
-    total = g.total;
+    await inTransaction(async () => {
+      const { g, gmode, grate } = await customTotals(asked, adv, sellerGstin, custGstin);
+      total = g.total;
 
-    no = int((await q('SELECT next_bill_no FROM {settings} WHERE id = 1 FOR UPDATE')).col);
-    await q('UPDATE {settings} SET next_bill_no = ? WHERE id = 1', [no + 1]);
-    await q(`INSERT INTO {customers} (name, phone, gstin, last_bill_at) VALUES (?, ?, "", NOW())
-           ON DUPLICATE KEY UPDATE name = VALUES(name), last_bill_at = NOW()`, [name, phone]);
-    const cid = int((await q('SELECT id FROM {customers} WHERE phone = ?', [phone])).col);
-    const pieces = asked.reduce((s, x) => s + x[1], 0);
-    const r = await q(`INSERT INTO {bills} (bill_no, sl_no, bill_date, bill_time, customer_id, customer_name, customer_phone, customer_gstin, seller_gstin, total, gst_mode, gst_rate, taxable, cgst, sgst, igst, round_off, items_count, paid_by, kind, advance, advance_by, created_by, device_name, client_ref)
-           VALUES (?, ?, ?, CURTIME(), ?, ?, ?, "", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "custom", ?, ?, ?, ?, ?)`,
-      [no, sl, dt, cid, name, phone, sellerGstin, money(total), gmode, gmode === 'none' ? '0.00' : numberFormat(grate, 2, '.', ''), money(g.taxable),
-        money(g.cgst), money(g.sgst), money(g.igst), money(g.round_off), pieces, paidBy, money(adv), advBy, int(u.id), mbSubstr(await deviceLabel(await trustedDeviceId()), 0, 100), ref]);
-    bid = int(r.insertId);
-    for (let k = 0; k < asked.length; k++) {
-      const [pn, qty, rate] = asked[k];
-      await q('INSERT INTO {bill_items} (bill_id, product_id, name, details, hsn, qty, rate, amount, taxable, tax, sort) VALUES (?, NULL, ?, "", "", ?, ?, ?, ?, ?, ?)',
-        [bid, pn, qty, money(rate), money(rate * qty), money(g.lines[k][0]), money(g.lines[k][1]), k]);
-    }
-    await syncDues(cid);   // the customer's running Pay later balance
-    await commit();
+      no = int((await q('SELECT next_bill_no FROM {settings} WHERE id = 1 FOR UPDATE')).col);
+      await q('UPDATE {settings} SET next_bill_no = ? WHERE id = 1', [no + 1]);
+      const cid = await upsertCustomer(name, phone, custGstin, true);
+      const r = await q(`INSERT INTO {bills} (bill_no, sl_no, bill_date, bill_time, customer_id, customer_name, customer_phone, customer_gstin, seller_gstin, total, gst_mode, gst_rate, taxable, cgst, sgst, igst, round_off, items_count, paid_by, kind, advance, advance_by, created_by, device_name, client_ref)
+             VALUES (?, ?, ?, CURTIME(), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "custom", ?, ?, ?, ?, ?)`,
+        [no, sl, dt, cid, name, phone, custGstin, sellerGstin, money(total), gmode, gmode === 'none' ? '0.00' : numberFormat(grate, 2, '.', ''), money(g.taxable),
+          money(g.cgst), money(g.sgst), money(g.igst), money(g.round_off), piecesOf(asked), paidBy, money(adv), advBy, int(u.id), device, ref]);
+      bid = int(r.insertId);
+      await insertLines(bid, asked, g);
+      await syncDues(cid);   // the customer's running Pay later balance
+    });
   } catch (e) {
     if (e instanceof Reply) throw e;
-    await rollback();
     if (e?.errno === 1062 && (rid = (await q('SELECT id FROM {bills} WHERE client_ref = ?', [ref])).col)) out({ bill: await billFull(int(rid)), repeat: true });
     throw e;
   }
@@ -212,7 +283,7 @@ export async function rBillsList() {
 
   const [rows, sum, custRow] = await Promise.all([
     qr(`SELECT id, bill_no, sl_no, bill_date, bill_time, customer_name, customer_phone, total, items_count, paid_by, kind, advance, status, device_name,
-               (SELECT GROUP_CONCAT(CONCAT(name, IF(qty > 1, CONCAT(' ×', qty), '')) ORDER BY sort SEPARATOR '\u001f') FROM {bill_items} WHERE bill_id = bills.id) items
+               (SELECT GROUP_CONCAT(CONCAT(name, IF(qty <> 1 OR unit <> '', CONCAT(' ×', ${QTY_TXT}, IF(unit <> '', CONCAT(' ', unit), '')), '')) ORDER BY sort SEPARATOR '\u001f') FROM {bill_items} WHERE bill_id = bills.id) items
           FROM {bills} bills WHERE ${w} ORDER BY bill_no DESC LIMIT 200 OFFSET ` + ((page - 1) * 200), a).then(r => r.rows),
     qr(`SELECT COUNT(*) n, COALESCE(SUM(CASE WHEN status='ok' THEN total END),0) total,
                COALESCE(SUM(CASE WHEN status='ok' AND paid_by='Cash' THEN total WHEN status='ok' AND advance_by='Cash' THEN advance END),0) cash,
@@ -265,11 +336,15 @@ export async function rBillsCancel() {
   if (mbLen(reason) < 3) fail('Please write the reason (at least 3 letters).');
   const row = (await q('SELECT id, password_hash FROM {users} WHERE id = ?', [int(o.id)])).row ?? null;
   if (typeof b.password !== 'string' || !(await passwordOk(row, b.password))) { await audit(int(o.id), 'cancel_pass_fail', `#${id}`); await pinGuardFail('cancel bill'); }
-  const n = (await q("UPDATE {bills} SET status = 'cancelled', cancel_reason = ?, cancelled_by = ?, cancelled_at = NOW() WHERE id = ? AND status = 'ok'", [reason, int(o.id), id])).affected;
-  if (!n) fail('Bill not found or already cancelled.', 409);
-  const cb = (await q('SELECT bill_no, customer_id FROM {bills} WHERE id = ?', [id])).row;
-  const no = cb.bill_no;
-  await syncDues(cb.customer_id);
+  // one transaction: the bill, its saved copy and the customer's Pay later balance change together (or not at all)
+  const no = await inTransaction(async () => {
+    const cb = (await q('SELECT * FROM {bills} WHERE id = ? FOR UPDATE', [id])).row;
+    if (!cb || cb.status !== 'ok') fail('Bill not found or already cancelled.', 409);
+    await saveRevision(cb, 'cancel', int(o.id));
+    await q("UPDATE {bills} SET status = 'cancelled', cancel_reason = ?, cancelled_by = ?, cancelled_at = NOW(), version = version + 1, updated_at = NOW() WHERE id = ?", [reason, int(o.id), id]);
+    await syncDues(cb.customer_id);
+    return cb.bill_no;
+  });
   await audit(int(o.id), 'bill_cancel', `No.${str(no)}: ${reason}`);
   out({ bill: await billFull(id) });
 }
@@ -282,38 +357,32 @@ export async function rBillsUpdate() {
   const o = await needOwner();
   const b = body();
   const id = vInt(b.id ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
-  const old = (await q('SELECT id, bill_no, bill_date, status, customer_id FROM {bills} WHERE id = ?', [id])).row;
-  if (!old) fail('Bill not found.', 404);
-  if (old.status !== 'ok') fail('A cancelled bill cannot be edited.', 409);
-  const was = str(old.bill_date).slice(0, 10);
-  const { name, phone, dt, sl, asked, paidBy, adv, advBy, sellerGstin } = await customInput(b, was);
-  let total;
-  await begin();
-  try {
-    const { g, gmode, grate } = await customTotals(asked, adv, sellerGstin);
+  // the version the form was opened with (older apps send none: then only the status check applies)
+  const seen = b.version === undefined || b.version === null || b.version === '' ? null : vInt(b.version, 'version', 0, 4294967295);
+  const first = (await q('SELECT bill_date FROM {bills} WHERE id = ?', [id])).row;
+  if (!first) fail('Bill not found.', 404);
+  const { name, phone, dt, sl, asked, paidBy, adv, advBy, sellerGstin, custGstin } = await customInput(b, str(first.bill_date).slice(0, 10));
+  let total, old;
+  await inTransaction(async () => {
+    // locked: a cancel or another edit on a second device waits for this one, and is then checked again
+    old = (await q('SELECT * FROM {bills} WHERE id = ? FOR UPDATE', [id])).row;
+    if (!old) fail('Bill not found.', 404);
+    if (old.status !== 'ok') fail('This bill was cancelled meanwhile: it cannot be edited.', 409);
+    if (seen !== null && int(old.version) !== seen) fail('This bill was changed on another device after you opened it. Open it again to see the latest version.', 409, { code: 'bill_changed' });
+    const { g, gmode, grate } = await customTotals(asked, adv, sellerGstin, custGstin);
     total = g.total;
-    await q(`INSERT INTO {customers} (name, phone, gstin, last_bill_at) VALUES (?, ?, "", NOW())
-           ON DUPLICATE KEY UPDATE name = VALUES(name)`, [name, phone]);
-    const cid = int((await q('SELECT id FROM {customers} WHERE phone = ?', [phone])).col);
-    const pieces = asked.reduce((t, x) => t + x[1], 0);
-    await q(`UPDATE {bills} SET sl_no = ?, bill_date = ?, customer_id = ?, customer_name = ?, customer_phone = ?, customer_gstin = "", seller_gstin = ?,
+    await saveRevision(old, 'edit', int(o.id));
+    const cid = await upsertCustomer(name, phone, custGstin, false);
+    await q(`UPDATE {bills} SET sl_no = ?, bill_date = ?, customer_id = ?, customer_name = ?, customer_phone = ?, customer_gstin = ?, seller_gstin = ?,
              total = ?, gst_mode = ?, gst_rate = ?, taxable = ?, cgst = ?, sgst = ?, igst = ?, round_off = ?, items_count = ?,
-             paid_by = ?, kind = "custom", advance = ?, advance_by = ? WHERE id = ?`,
-      [sl, dt, cid, name, phone, sellerGstin, money(total), gmode, gmode === 'none' ? '0.00' : numberFormat(grate, 2, '.', ''), money(g.taxable),
-        money(g.cgst), money(g.sgst), money(g.igst), money(g.round_off), pieces, paidBy, money(adv), advBy, id]);
+             paid_by = ?, kind = "custom", advance = ?, advance_by = ?, version = version + 1, updated_at = NOW() WHERE id = ? AND status = 'ok'`,
+      [sl, dt, cid, name, phone, custGstin, sellerGstin, money(total), gmode, gmode === 'none' ? '0.00' : numberFormat(grate, 2, '.', ''), money(g.taxable),
+        money(g.cgst), money(g.sgst), money(g.igst), money(g.round_off), piecesOf(asked), paidBy, money(adv), advBy, id]);
     await q('DELETE FROM {bill_items} WHERE bill_id = ?', [id]);
-    for (let k = 0; k < asked.length; k++) {
-      const [pn, qty, rate] = asked[k];
-      await q('INSERT INTO {bill_items} (bill_id, product_id, name, details, hsn, qty, rate, amount, taxable, tax, sort) VALUES (?, NULL, ?, "", "", ?, ?, ?, ?, ?, ?)',
-        [id, pn, qty, money(rate), money(rate * qty), money(g.lines[k][0]), money(g.lines[k][1]), k]);
-    }
+    await insertLines(id, asked, g);
     await syncDues(old.customer_id, cid);   // old and new customer (the bill may have moved)
-    await commit();
-  } catch (e) {
-    if (e instanceof Reply) throw e;
-    await rollback();
-    throw e;
-  }
+  });
+  const was = str(old.bill_date).slice(0, 10);
   await audit(int(o.id), 'bill_edit', `No.${str(old.bill_no)} Sl.${sl} ₹` + money(total) + ` ${paidBy}` + (dt !== was ? ` date ${was}→${dt}` : ''));
   out({ bill: await billFull(id) });
 }
@@ -328,15 +397,15 @@ export async function rBillsDelete() {
   const id = vInt(b.id ?? null, 'id', 1, Number.MAX_SAFE_INTEGER);
   const row = (await q('SELECT id, password_hash FROM {users} WHERE id = ?', [int(o.id)])).row ?? null;
   if (typeof b.password !== 'string' || !(await passwordOk(row, b.password))) { await audit(int(o.id), 'delete_pass_fail', `#${id}`); await pinGuardFail('delete bill'); }
-  const bill = (await q('SELECT bill_no, sl_no, bill_date, customer_name, total, customer_id FROM {bills} WHERE id = ?', [id])).row;
-  if (!bill) fail('Bill not found.', 404);
-  await begin();
-  try {
+  const bill = await inTransaction(async () => {
+    const row = (await q('SELECT * FROM {bills} WHERE id = ? FOR UPDATE', [id])).row;
+    if (!row) fail('Bill not found.', 404);
+    await saveRevision(row, 'delete', int(o.id));   // a full copy stays in bill_revisions
     await q('DELETE FROM {bill_items} WHERE bill_id = ?', [id]);
     await q('DELETE FROM {bills} WHERE id = ?', [id]);
-    await syncDues(bill.customer_id);
-    await commit();
-  } catch (e) { await rollback(); throw e; }
+    await syncDues(row.customer_id);
+    return row;
+  });
   await audit(int(o.id), 'bill_delete', `No.${str(bill.bill_no)} Sl.${str(bill.sl_no)} ${str(bill.customer_name)} ₹${money(Number(bill.total))} ${str(bill.bill_date).slice(0, 10)}`);
   out({ ok: true });
 }
@@ -350,7 +419,7 @@ export async function rBillsExport() {
   const u = await needOwner();   // customer list is sensitive: owner only
   const [w, a, from, to] = await billWhere();
   const shopGstin = str((await q('SELECT gstin FROM {settings} WHERE id = 1')).col ?? '');
-  const list = (await q(`SELECT b.*, (SELECT GROUP_CONCAT(CONCAT(name, ' x', qty, ' @ ', rate) ORDER BY sort SEPARATOR '; ') FROM {bill_items} WHERE bill_id = b.id) items
+  const list = (await q(`SELECT b.*, (SELECT GROUP_CONCAT(CONCAT(name, ' x', ${QTY_TXT}, IF(unit <> '', CONCAT(' ', unit), ''), ' @ ', rate) ORDER BY sort SEPARATOR '; ') FROM {bill_items} WHERE bill_id = b.id) items
              FROM {bills} b WHERE ${w} ORDER BY b.bill_date, b.bill_time, b.bill_no`, a)).rows;
   const withCustGstin = list.some(r => str(r.customer_gstin) !== '');
   const B = t => ['b', t];
@@ -380,12 +449,13 @@ export async function rBillsExport() {
       xFloat(gst), xFloat(r.total),
       ok ? 'OK' : 'Cancelled', r.cancel_reason ?? '',
     ]);
-    if (ok) { sum.pcs += int(r.items_count); sum.adv += adv; sum.bal += bal; sum.taxable += Number(r.taxable); sum.gst += gst; sum.total += Number(r.total); }
+    // totals added up in paise (whole numbers): no floating-point drift over thousands of bills
+    if (ok) { sum.pcs += int(r.items_count); sum.adv += toPaise(adv); sum.bal += Math.round(bal * 100); sum.taxable += toPaise(r.taxable); sum.gst += Math.round(gst * 100); sum.total += toPaise(r.total); }
   }
   const lead = withCustGstin ? 7 : 6;   // columns before "Items"
   rows.push([]);
   rows.push([B(`Total · ${list.filter(r => r.status === 'ok').length} bills (cancelled not counted)`), ...Array(lead - 1).fill(''), '', sum.pcs, '',
-    xFloat(sum.adv), xFloat(sum.bal), xFloat(sum.taxable), '', xFloat(sum.gst), xFloat(sum.total)]);
+    xFloat(sum.adv / 100), xFloat(sum.bal / 100), xFloat(sum.taxable / 100), '', xFloat(sum.gst / 100), xFloat(sum.total / 100)]);
   await audit(int(u.id), 'bills_export', `${from}..${to} ` + list.length + ' bills');
   sendXlsx(await shopFileName() + '-Bills-' + date('d-M-Y', strtotime(from)) + '-to-' + date('d-M-Y', strtotime(to)) + '.xlsx', { Bills: rows });
 }

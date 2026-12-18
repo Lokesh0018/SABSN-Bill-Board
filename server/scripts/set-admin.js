@@ -30,7 +30,7 @@ try {
     if (!existing) {
       if (!email || !opt.password) throw new Error('Creating a new admin requires both --email and --password');
       const name = String(opt.name || 'Admin').trim().slice(0, 60) || 'Admin';
-      const r = await q("INSERT INTO {users} (name, role, email, phone, password_hash) VALUES (?, 'admin', ?, '', ?)", [name, email, passwordHash(String(opt.password))]);
+      const r = await q("INSERT INTO {users} (name, role, email, phone, password_hash) VALUES (?, 'admin', ?, '', ?)", [name, email, await passwordHash(String(opt.password))]);
       await q("INSERT INTO {audit_log} (user_id, action, detail, ip, at) VALUES (?, 'admin_setup', ?, 'cli', NOW())", [Number(r.insertId), email]);
       console.log(`✓ admin created: ${email}`);
     } else {
@@ -43,7 +43,7 @@ try {
         console.log('✓ admin name updated');
       }
       if (opt.password) {
-        await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [passwordHash(String(opt.password)), existing.id]);
+        await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [await passwordHash(String(opt.password)), existing.id]);
         console.log('✓ admin password updated');
       }
       await q("INSERT INTO {audit_log} (user_id, action, detail, ip, at) VALUES (?, 'admin_cli_update', ?, 'cli', NOW())", [existing.id, email]);

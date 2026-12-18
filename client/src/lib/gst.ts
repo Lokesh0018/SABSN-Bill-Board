@@ -16,11 +16,12 @@ export interface GstTotals extends BillGst {
  * GST on bills: the same maths as the server (bills.php bill_gst), so the live total
  * on screen always equals the saved bill. Works in paise to avoid rounding drift.
  */
-export function gstCalc(s: Pick<Partial<Settings>, 'gstin' | 'bill_gst_mode'>, amounts: number[], gstRate = 0, customerGstin = ''): GstTotals {
+export function gstCalc(s: Pick<Partial<Settings>, 'gstin' | 'bill_gst_mode'>, amounts: number[], gstRate = 0, customerGstin = '', sellerGstin?: string): GstTotals {
   // gstRate: the picked GST number's %, 0 = no GST added
   const rate = Number(gstRate) || 0;
   const mode: GstMode = rate > 0 ? (s.bill_gst_mode as GstMode) || 'add' : 'none';
-  const shop = String(s.gstin || '');
+  // inter-state = the buyer's state (first 2 digits of their GSTIN) differs from the GST number on THIS bill
+  const shop = String(sellerGstin ?? s.gstin ?? '');
   const inter = /^\d{2}/.test(customerGstin) && shop.length === 15 && customerGstin.slice(0, 2) !== shop.slice(0, 2);
   let taxable = 0;
   let tax = 0;

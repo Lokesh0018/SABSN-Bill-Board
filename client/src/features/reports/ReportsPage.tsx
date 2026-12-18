@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { apiGet, download } from '@/api/client';
 import { Avatar, Card, DateRange, Empty, ErrorState, IconBadge, Kpi, type KpiTone, PageHeader } from '@/components/ui';
-import { WEEKDAYS, daysAgo, dmy, hourName, plural, prettyPhone, rs, today } from '@/lib/format';
+import { WEEKDAYS, daysAgo, dmy, fmtQty, hourName, plural, prettyPhone, rs, today } from '@/lib/format';
 import { toast } from '@/lib/notify';
 import { cn } from '@/lib/cn';
 import { Bar, ColumnChart, PAY_COLORS, SegmentedBar, SeriesTable, TrendChart, ViewToggle, type Point } from './charts';
@@ -218,7 +218,7 @@ function ReportBody({ d }: { d: Report }) {
                     <tr key={t.name} className="transition-colors duration-150 hover:bg-soft">
                       <td className="py-3 pl-5 pr-2 md:pl-6"><Rank n={i + 1} /></td>
                       <td className="max-w-0 px-2 py-2.5"><b className="block truncate text-[13px]" title={t.name}>{t.name}</b></td>
-                      <td className="tnum px-2 py-2.5 text-right text-ink-2">{t.qty}</td>
+                      <td className="tnum px-2 py-2.5 text-right text-ink-2">{fmtQty(t.qty)}</td>
                       <td className="px-2 py-2.5"><Share value={t.amount} max={topMax} total={s.total} /></td>
                       <td className="tnum py-3 pl-2 pr-5 text-right font-bold md:pr-6">{rs(t.amount)}</td>
                     </tr>

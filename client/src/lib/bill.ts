@@ -1,5 +1,18 @@
-import type { Bill, PayMode } from '@/types/api';
-import { dateForFile, fileSafe } from './format';
+import type { Bill, BillItem, PayMode } from '@/types/api';
+import { dateForFile, fileSafe, fmtQty } from './format';
+
+/** "2.5 kg", "3" (no unit = pieces) */
+export const qtyLabel = (l: Pick<BillItem, 'qty' | 'unit'>) => fmtQty(l.qty) + (l.unit ? ` ${l.unit}` : '');
+
+/** Pieces on a bill, like the server: whole quantities added up, a line sold by weight / length counts 1 */
+export const piecesOf = (items: Pick<BillItem, 'qty'>[]) => items.reduce((t, l) => t + (Number.isInteger(Math.round(l.qty * 1000) / 1000) ? l.qty : 1), 0);
+
+/**
+ * Line amount in rupees, exactly like the server: price in paise × quantity in thousandths, rounded half up to a paisa.
+ * (Plain rate × qty in floating point can land a paisa off: 333.33 × 0.75.)
+ */
+export const lineAmount = (rate: number, qty: number) =>
+  Math.round((Math.round(rate * 100) * Math.round(qty * 1000)) / 1000) / 100;
 
 /** The shop's Sl. No. is the bill number (old bills: their old number) */
 export const billNo = (b: Pick<Bill, 'sl_no' | 'bill_no'> | null | undefined) =>

@@ -71,6 +71,17 @@ export const cleanMoney = (v: string, maxInt = 9) => {
   return s.slice(0, maxInt + 3);
 };
 
+/** Quantity box typing: digits + one dot + up to 3 decimals (2.5 kg, 0.25 L) */
+export const cleanQty = (v: string) => {
+  let s = String(v).replace(/[^\d.]/g, '');
+  const dot = s.indexOf('.');
+  if (dot >= 0) s = s.slice(0, dot + 1) + s.slice(dot + 1).replace(/\./g, '').slice(0, 3);
+  return s.slice(0, 9);
+};
+
+/** 2.5 → "2.5", 3 → "3", 0.250 → "0.25" */
+export const fmtQty = (q: number) => String(Math.round(Number(q || 0) * 1000) / 1000);
+
 export const toNum = (v: string | number | null | undefined) => {
   const n = parseFloat(String(v ?? '').replace(/[^\d.]/g, ''));
   return Number.isFinite(n) ? n : 0;

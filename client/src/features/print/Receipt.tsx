@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import qrcode from 'qrcode-generator';
 import type { Bill, Settings } from '@/types/api';
 import { billTitle, gstRows, gstScheme, isTaxBill } from '@/lib/gst';
-import { billNo, hasBalance, payLabel } from '@/lib/bill';
+import { billNo, hasBalance, payLabel, piecesOf, qtyLabel } from '@/lib/bill';
 import { dmy, pct, prettyPhone, rs2 } from '@/lib/format';
 import { amountInWords } from '@/lib/words';
 import { LOGO, LOGO_ALT } from '@/lib/logo';
@@ -19,7 +19,7 @@ export function Receipt({ bill: b, settings: shop }: { bill: Bill; settings: Set
   const s = settingsForBill(b, shop);   // this bill's own GST number
   const tax = isTaxBill(b);
   const scheme = gstScheme(s);
-  const pieces = b.items.reduce((t, l) => t + l.qty, 0);
+  const pieces = piecesOf(b.items);
   const phones = [s.phone1, s.phone2].filter(Boolean).join(' · ');
   const qr = useMemo(() => {
     const q = qrcode(0, 'M');
@@ -62,7 +62,7 @@ export function Receipt({ bill: b, settings: shop }: { bill: Bill; settings: Set
           <li key={i}>
             <div className="nm"><span className="n">{i + 1}.</span><span>{l.name}</span></div>
             <div className="rw sub">
-              <span>{l.qty} × {rs2(l.rate)}{l.hsn ? ` · HSN ${l.hsn}` : ''}</span>
+              <span>{qtyLabel(l)} × {rs2(l.rate)}{l.hsn ? ` · HSN ${l.hsn}` : ''}</span>
               <b>{rs2(l.amount)}</b>
             </div>
           </li>

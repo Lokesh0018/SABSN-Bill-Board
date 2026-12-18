@@ -4,7 +4,7 @@
  * in Settings → Devices on the first right password.
  */
 import {
-  audit, begin, body, clientIp, commit, ctx, fail, me, needOwner, now, out, passwordHash, passwordVerify,
+  audit, begin, body, clientIp, commit, ctx, fail, getLock, me, needOwner, now, out, passwordHash, passwordVerify,
   pinGuardFail, q, randomHex, randomInt, rememberClear, rememberSet, rollback, session, sessionRegenerate, sessionSet, sleep, strOf,
   vEmail, vGstin, vPhone, vStr,
 } from '../core.js';
@@ -51,23 +51,23 @@ async function shopInitialized() {
 }
 const DUMMY = '$2y$10$rfOeKfShlN6JoZ6y/n.zcu3oGDTPKDBPxqYWJhu.C7Uec/3dr/NeO';
 /** True when password is right (always runs one hash check, so the time taken tells nothing). */
-export function passwordOk(u, password) { return passwordVerify(password, u?.password_hash ?? DUMMY) && !!u; }
+export async function passwordOk(u, password) { return (await passwordVerify(password, u?.password_hash ?? DUMMY)) && !!u; }
 async function checkOwnPassword(u, password, why) {
   if (typeof password !== 'string' || password === '') fail('Please type your password.', 400);
   if ([...password].length < 6 || [...password].length > 64) { await sleep(300); fail('Wrong password.', 403); }   // can never be right: not counted
   const row = (await q('SELECT id, password_hash FROM {users} WHERE id = ? AND active = 1', [Number(u.id)])).row;
-  if (!passwordOk(row, password)) await pinGuardFail(why);
+  if (!(await passwordOk(row, password))) await pinGuardFail(why);
 }
 
 /** 5 wrong passwords lock a device for 15 minutes; new devices are also limited per IP and all together per hour. */
 async function loginBlocked(dev, ip) {
-  const n = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE device_id = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [Number(dev || 0)])).col);
+  const n = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE kind = "shop" AND device_id = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [Number(dev || 0)])).col);
   if (n >= FAILS_PER_DEVICE) return 'Too many wrong passwords. Try again in 15 minutes.';
-  const known = dev ? !!(await q('SELECT 1 FROM {login_attempts} WHERE device_id = ? AND success = 1 LIMIT 1', [Number(dev)])).col : false;
+  const known = dev ? !!(await q('SELECT 1 FROM {login_attempts} WHERE kind = "shop" AND device_id = ? AND success = 1 LIMIT 1', [Number(dev)])).col : false;
   if (!known) {
-    const ipn = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE ip = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [ip])).col);
+    const ipn = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE kind = "shop" AND ip = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [ip])).col);
     if (ipn >= FAILS_PER_IP) return 'Too many wrong passwords. Try again in 15 minutes.';
-    const all = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE success = 0 AND at > NOW() - INTERVAL 1 HOUR')).col);
+    const all = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE kind = "shop" AND success = 0 AND at > NOW() - INTERVAL 1 HOUR')).col);
     if (all >= FAILS_ALL_HOUR) return 'New devices are blocked for a while because of many wrong passwords. Use a device that logged in before.';
   }
   return null;
@@ -87,7 +87,7 @@ export async function rAuthMe() {
 export async function rAuthSetup() {
   const b = body();
   const ip = clientIp();
-  await q("SELECT GET_LOCK('sabsn_setup', 10)");
+  await getLock('sabsn_setup');
   if (await shopInitialized()) fail('Login is already set up. Please log in.', 409);
   const why = await loginBlocked(await trustedDeviceId(), ip); if (why) fail(why, 429);
   const shopName = vStr(b.shop_name ?? '', 'Shop name', 120, true);
@@ -101,7 +101,7 @@ export async function rAuthSetup() {
   await begin();
   let id;
   try {
-    id = (await q("INSERT INTO {users} (name, role, email, phone, password_hash) VALUES ('Owner', 'owner', ?, ?, ?)", [email, phone, passwordHash(pass)])).insertId;
+    id = (await q("INSERT INTO {users} (name, role, email, phone, password_hash) VALUES ('Owner', 'owner', ?, ?, ?)", [email, phone, await passwordHash(pass)])).insertId;
     await q('UPDATE {settings} SET shop_name = ?, address = ?, phone1 = ?, gstin = ?, gst_scheme = ? WHERE id = 1', [shopName, address, phone, gstin, gstin === '' ? 'none' : 'composition']);
     await commit();
   } catch (e) { await rollback(); throw e; }
@@ -122,11 +122,11 @@ export async function rAuthLogin() {
   const ip = clientIp();
   if (email === '' || pass === '') fail('Please type your email and password.');
   let dev = await trustedDeviceId();
-  await q("SELECT GET_LOCK('sabsn_login', 10)");   // released when the request ends
+  await getLock('sabsn_login');   // released when the request ends
   const why = await loginBlocked(dev, ip); if (why) fail(why, 429);
   const u = email.length <= 120 ? (await q("SELECT id, name, role, active, billing_allowed, password_hash, login_ver FROM {users} WHERE email = ? AND role IN ('owner','staff')", [email])).row : null;
-  const ok = passwordOk(u, pass);
-  await q('INSERT INTO {login_attempts} (ip, device_id, success, at) VALUES (?, ?, ?, NOW())', [ip, dev, ok && u?.active ? 1 : 0]);
+  const ok = await passwordOk(u, pass);
+  await q('INSERT INTO {login_attempts} (kind, ip, device_id, success, at) VALUES ("shop", ?, ?, ?, NOW())', [ip, dev, ok && u?.active ? 1 : 0]);
   if (!ok) { await sleep(randomInt(250, 450)); await audit(null, 'login_fail', ip); fail('Wrong email or password.', 401); }
   if (!u.active) { await audit(Number(u.id), 'login_disabled', ip); fail('This account has been disabled by the administrator.', 403); }
   if (!dev) [dev] = await deviceAdd(strOf(b.install ?? '', 'Install'));
@@ -167,7 +167,7 @@ export async function rAuthPassword() {
   const b = body();
   await checkOwnPassword(u, b.old ?? null, 'old password');
   const nw = vPassword(b.new ?? null, 'New password');
-  await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [passwordHash(nw), Number(u.id)]);
+  await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [await passwordHash(nw), Number(u.id)]);
   session().ver = Number((await q('SELECT login_ver FROM {users} WHERE id = ?', [Number(u.id)])).col);
   await rememberSet(Number(session().dev), Number(u.id), session().ver);
   await audit(Number(u.id), 'password_change');

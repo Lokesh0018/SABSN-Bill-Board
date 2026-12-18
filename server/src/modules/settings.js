@@ -1,7 +1,7 @@
 /** Shop settings (owner) + reports + backup + dashboard + menu badges. (Port of settings.php) */
 import mysql from 'mysql2';
 import {
-  audit, begin, body, commit, date, fail, kvRead, needOwner, out, q, qr, qs, rollback, sendRaw,
+  audit, begin, beginSnapshot, body, commit, date, fail, kvRead, needOwner, out, q, qr, qs, rollback, sendRaw,
   shopFileName, shopId, strOf, strtotime, today, vDate, vGstin, vInt, vStr, vText,
 } from '../core.js';
 import { publicSettings } from './auth.js';
@@ -124,7 +124,7 @@ export async function rReports() {
   const num = (list, ints, floats) => list.map(r => { const x = { ...r }; for (const k of ints) x[k] = Math.trunc(Number(x[k])); for (const k of floats) x[k] = Number(x[k]); return x; });
   out({
     from, to, days: len, by_month: byMonth, summary: sum, prev, trend,
-    cats: num(cats, ['qty'], ['amount']), top: num(top, ['qty'], ['amount']),
+    cats: num(cats, [], ['qty', 'amount']), top: num(top, [], ['qty', 'amount']),   // qty can be 2.5 (kg)
     hours: num(hours, ['h', 'n'], ['t']), week: num(week, ['w', 'n'], ['t']),
     customers: { unique: sum.customers, new: newCust, returning: Math.max(0, sum.customers - newCust), walkin },
     top_customers: num(topCust, ['bills'], ['amount']),
@@ -138,16 +138,20 @@ export async function rReports() {
 export async function rBackup() {
   const o = await needOwner();
   await audit(Number(o.id), 'backup');
-  const tables = ['settings', 'users', 'categories', 'products', 'customers', 'bills', 'bill_items', 'dues_payments', 'gst_numbers', 'plan_payments'];
+  const tables = ['settings', 'users', 'categories', 'products', 'customers', 'bills', 'bill_items', 'bill_revisions', 'dues_payments', 'gst_numbers', 'plan_payments'];
   const parts = [`-- SABSN Billing backup ${date('c')}\n-- Restore: mysql <database> < this file (or phpMyAdmin → Import), then: npm run set-login\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS=0;\n`];
-  for (const t of tables) {
-    parts.push(`\nDELETE FROM \`${t}\`;\n`);
-    for (const r of (await q(`SELECT * FROM {${t}}`)).rows) {
-      if (t === 'users') r.password_hash = '!';   // passwords are never put in a backup file (nobody can log in with '!')
-      const vals = Object.values(r).map(v => (v === null ? 'NULL' : mysql.escape(String(v))));
-      parts.push(`INSERT INTO \`${t}\` (\`${Object.keys(r).join('`,`')}\`) VALUES (${vals.join(',')});\n`);
+  // every table read at the SAME moment: a bill saved while the backup runs is either fully in it or not at all
+  await beginSnapshot();
+  try {
+    for (const t of tables) {
+      parts.push(`\nDELETE FROM \`${t}\`;\n`);
+      for (const r of (await q(`SELECT * FROM {${t}}`)).rows) {
+        if (t === 'users') r.password_hash = '!';   // passwords are never put in a backup file (nobody can log in with '!')
+        const vals = Object.values(r).map(v => (v === null ? 'NULL' : mysql.escape(String(v))));
+        parts.push(`INSERT INTO \`${t}\` (\`${Object.keys(r).join('`,`')}\`) VALUES (${vals.join(',')});\n`);
+      }
     }
-  }
+  } finally { await commit(); }
   parts.push('SET FOREIGN_KEY_CHECKS=1;\n');
   sendRaw(Buffer.from(parts.join(''), 'utf8'), 'application/sql; charset=utf-8', { filename: `${await shopFileName()}-Backup-${date('d-M-Y-His')}.sql` });
 }
@@ -169,26 +173,25 @@ export async function rDashboard() {
   const lmTo = lmFrom.slice(0, 8) + date('d') <= lmEnd ? lmFrom.slice(0, 8) + date('d') : lmEnd;
 
   // independent reads, all at once
-  const [today_, yesterday, month, lastMonth, days, recent, dueAll] = await Promise.all([
+  const [today_, yesterday, month, lastMonth, days, recent, dueSum, dueTop] = await Promise.all([
     span(t, t), span(yday, yday), span(date('Y-m-01'), t), span(lmFrom, lmTo),
     qr("SELECT bill_date k, SUM(total) t, COUNT(*) n FROM {bills} WHERE status='ok' AND bill_date BETWEEN ? AND ? GROUP BY k", [from14, t]).then(r => r.rows),
     qr('SELECT id, bill_no, sl_no, bill_date, bill_time, customer_name, total, items_count, paid_by, kind, status FROM {bills} ORDER BY id DESC LIMIT 8').then(r => r.rows),
-    duesByCustomer(),
+    // money to collect: totals and the top 5 straight from customers.due_paise (indexed), not every customer into memory
+    qr('SELECT COUNT(*) n, COALESCE(SUM(due_paise), 0) t FROM {customers} WHERE due_paise > 0').then(r => r.row),
+    qr('SELECT id, name, phone, due_paise FROM {customers} WHERE due_paise > 0 ORDER BY due_paise DESC LIMIT 5').then(r => r.rows),
   ]);
   const got = {}; for (const r of days) got[r.k] = [Number(r.t), Number(r.n)];
   const trend = [];
   for (let d = strtotime(from14); d <= strtotime(t); d = strtotime(date('Y-m-d', d) + ' +1 day')) { const k = date('Y-m-d', d); trend.push({ k, t: got[k]?.[0] ?? 0, n: got[k]?.[1] ?? 0 }); }
-  const dueMap = Object.entries(dueAll).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  const topIds = dueMap.slice(0, 5).map(([id]) => Number(id));
-  const names = topIds.length ? (await qr(`SELECT id, name, phone FROM {customers} WHERE id IN (${topIds.map(() => '?').join(',')})`, topIds)).rows : [];
   out({
     today: today_, yesterday, month, last_month: lastMonth,
     trend,
     recent: recent.map(r => ({ id: Number(r.id), bill_no: Number(r.bill_no), sl_no: String(r.sl_no), date: r.bill_date, time: String(r.bill_time).slice(0, 5),
       customer: String(r.customer_name), total: Number(r.total), items: Number(r.items_count), paid_by: r.paid_by, kind: r.kind, status: r.status })),
     dues: {
-      total: dueMap.reduce((a, [, v]) => a + v, 0) / 100, customers: dueMap.length,
-      top: topIds.map(id => { const c = names.find(n => Number(n.id) === id) || {}; return { id, name: String(c.name || 'Customer'), phone: String(c.phone || ''), due: dueMap.find(([k]) => Number(k) === id)[1] / 100 }; }),
+      total: Number(dueSum.t) / 100, customers: Number(dueSum.n),
+      top: dueTop.map(c => ({ id: Number(c.id), name: String(c.name || 'Customer'), phone: String(c.phone || ''), due: Number(c.due_paise) / 100 })),
     },
   });
 }

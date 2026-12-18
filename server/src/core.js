@@ -165,27 +165,38 @@ export function dbAuthOptions(host, c = {}) {
     ...(c.db_ssl ? { ssl: c.db_ssl === true ? {} : c.db_ssl } : {}),
   };
 }
-let POOL = null;
-function pool() {
-  if (POOL) return POOL;
+let POOL = null, READ_POOL = null;
+function makePool(limit) {
   const c = cfg();
-  POOL = mysql.createPool({
+  const p = mysql.createPool({
     host: c.db_host, port: Number(c.db_port), user: c.db_user, password: c.db_pass, database: c.db_name, charset: 'utf8mb4',
-    decimalNumbers: true, dateStrings: true, supportBigNumbers: true, connectionLimit: Number(c.db_pool || 20),
+    decimalNumbers: true, dateStrings: true, supportBigNumbers: true, connectionLimit: limit,
+    connectTimeout: 10_000,
     flags: ['-FOUND_ROWS'],       // UPDATE … tells the rows really CHANGED (same as PHP PDO)
     timezone: '+05:30',
     ...dbAuthOptions(c.db_host, c),
   });
-  // every pooled connection works in shop time (also the ones used by qr() below)
-  POOL.pool.on('connection', cn => { cn.query("SET time_zone = '+05:30'"); cn.__tz = true; });
-  return POOL;
+  // every pooled connection works in shop time; GROUP_CONCAT (bill item lists) is not cut at MySQL's 1024-byte default
+  p.pool.on('connection', cn => { cn.query("SET time_zone = '+05:30', SESSION group_concat_max_len = 1000000"); cn.__tz = true; });
+  return p;
 }
-export async function closePool() { if (POOL) { await POOL.end(); POOL = null; } }
+/** Request connections: one per request, held until the request ends (transactions, FOR UPDATE, GET_LOCK). */
+function pool() { return (POOL ??= makePool(Number(cfg().db_pool || 20))); }
+/**
+ * Read connections for qr(): a SEPARATE pool. A read connection is only ever held for one query and never waits for
+ * anything else, so requests that hold a request connection and fan out reads can never starve each other (with one
+ * shared pool, 20 requests each holding a connection and waiting for a second one would wait forever).
+ */
+function readPool() { return (READ_POOL ??= makePool(Number(cfg().db_read_pool || 8))); }
+export async function closePool() {
+  const ps = [POOL, READ_POOL].filter(Boolean); POOL = null; READ_POOL = null;
+  await Promise.all(ps.map(p => p.end().catch(() => {})));
+}
 async function conn() {
   const c = ctx();
   if (!c.conn) {
     c.conn = await pool().getConnection();
-    if (!c.conn.__tz) { await c.conn.query("SET time_zone = '+05:30'"); c.conn.__tz = true; }
+    if (!c.conn.__tz) { await c.conn.query("SET time_zone = '+05:30', SESSION group_concat_max_len = 1000000"); c.conn.__tz = true; }
   }
   return c.conn;
 }
@@ -202,7 +213,7 @@ async function releaseConn(c) {
 
 /* One shop (SABSN), one set of tables. Queries may still name tables as {bills}: q() checks the name is a known table,
    which catches typos early. shopId() is always 1 (used in folder names such as uploads/products/s1/). */
-const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'categories', 'products', 'customers', 'bills', 'bill_items', 'gst_numbers', 'dues_payments', 'plan_payments', 'admin_notifications', 'password_reset_requests', 'audit_log'];
+const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'categories', 'products', 'customers', 'bills', 'bill_items', 'gst_numbers', 'dues_payments', 'plan_payments', 'admin_notifications', 'password_reset_requests', 'audit_log', 'bill_revisions'];
 const SHOP_ID = 1;
 export const shopId = () => SHOP_ID;
 function shopSql(sql) {
@@ -240,21 +251,44 @@ export async function q(sql, args = []) {
  */
 export async function qr(sql, args = []) {
   if (ctx().inTx) return q(sql, args);
-  const [rows] = await pool().query(shopSql(sql), sqlArgs(args));
+  const [rows] = await readPool().query(shopSql(sql), sqlArgs(args));
   return new Result(rows);
+}
+/** MySQL deadlock (1213) / lock wait timeout (1205): the whole transaction may simply be tried again. */
+export const isRetryable = e => e?.errno === 1213 || e?.errno === 1205;
+/** Named MySQL lock for this request (released when the request ends). Gives up with "busy" instead of going on unlocked. */
+export async function getLock(name, seconds = 10) {
+  const r = (await q('SELECT GET_LOCK(?, ?)', [name, seconds])).col;
+  if (Number(r) !== 1) fail('The server is busy. Please try again in a moment.', 503);
 }
 /** Like PDO: starting a transaction while one is open is a bug (MySQL would silently COMMIT the open one). */
 export async function begin() {
   if (ctx().inTx) throw new Error('A transaction is already open');
   await q('START TRANSACTION'); ctx().inTx = true;
 }
+/** A read-only transaction that sees the whole database at one moment (consistent backup). */
+export async function beginSnapshot() {
+  if (ctx().inTx) throw new Error('A transaction is already open');
+  await q('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY'); ctx().inTx = true;
+}
 export async function commit() { await q('COMMIT'); ctx().inTx = false; }
 export async function rollback() { if (ctx().inTx) { await q('ROLLBACK'); ctx().inTx = false; } }
 
 /* ---------------- request basics ---------------- */
+/** The connection comes from this machine or a private network (a reverse proxy in front of the app). */
+export const fromPrivateNet = ip => /^(::ffff:)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(String(ip || '')) || ip === '::1' || /^f[cd][0-9a-f]{2}:/i.test(String(ip || ''));
+/**
+ * X-Forwarded-Proto is only believed from a proxy: when a proxy header is configured (trust_proxy_header, as on the
+ * live server) or the request comes from this machine / a private network. Anyone else could simply send the header.
+ */
+export function proxyTrusted(c = ctx()) {
+  let trust = false;
+  try { trust = !!cfg().trust_proxy_header; } catch { /* no config yet */ }
+  return trust || fromPrivateNet(c.ip);
+}
 export function isHttps() {
-  const h = ctx().reqHeaders;
-  return ctx().https === true || h['x-forwarded-proto'] === 'https';
+  const c = ctx();
+  return c.https === true || (c.reqHeaders['x-forwarded-proto'] === 'https' && proxyTrusted(c));
 }
 export function clientIp() {
   const h = cfg().trust_proxy_header;
@@ -429,8 +463,9 @@ export function csrfCheck() {
     if (host.toLowerCase() !== String(c.reqHeaders.host || '').toLowerCase()) fail('Request blocked.', 403);
   }
 }
-export const passwordHash = p => bcrypt.hashSync(p, 10);
-export const passwordVerify = (p, h) => { try { return !!h && bcrypt.compareSync(p, h); } catch { return false; } };
+/** bcrypt (async: the hashing runs in small slices, so one login does not stop every other request for ~100 ms) */
+export const passwordHash = p => bcrypt.hash(p, 10);
+export const passwordVerify = async (p, h) => { try { return !!h && await bcrypt.compare(p, h); } catch { return false; } };
 
 /* ---------------- validation (same messages as before) ---------------- */
 /** Scalar → string; arrays/objects are refused. */

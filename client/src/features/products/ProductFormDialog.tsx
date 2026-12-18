@@ -5,7 +5,7 @@ import { apiGet, apiPost, apiUpload } from '@/api/client';
 import { Button, Field, FormError, IconBadge, Modal, Pill, Spacer } from '@/components/ui';
 import { closeDialog } from '@/stores/dialogs';
 import { shrinkPhoto } from '@/lib/image';
-import { dmy, plural, rs } from '@/lib/format';
+import { cleanMoney, dmy, fmtQty, plural, rs } from '@/lib/format';
 import { errorText, toast } from '@/lib/notify';
 import type { Product } from '@/types/api';
 import { dropProduct, putProduct } from './queries';
@@ -17,6 +17,10 @@ interface Sales { month: { qty: number; amount: number }; all: { qty: number; am
 export function ProductFormDialog({ product: p }: { product: Product | null }) {
   const [name, setName] = useState(p?.name || '');
   const [category, setCategory] = useState(p?.category || '');
+  // filled in on New Bill when this product is picked (all optional)
+  const [price, setPrice] = useState(p && p.price > 0 ? String(p.price) : '');
+  const [unit, setUnit] = useState(p?.unit || '');
+  const [hsn, setHsn] = useState(p?.hsn || '');
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState('');
   const small = useRef<Promise<Blob | null> | null>(null);
@@ -37,7 +41,8 @@ export function ProductFormDialog({ product: p }: { product: Product | null }) {
   const save = async () => {
     setBusy('save'); setErr('');
     try {
-      const d = await apiPost<{ product: Product }>('products/save', { id: p?.id ?? null, name, category });
+      if (hsn && !/^\d{4,8}$/.test(hsn)) { setErr('HSN must be 4 to 8 digits (or leave it empty).'); setBusy(''); return; }
+      const d = await apiPost<{ product: Product }>('products/save', { id: p?.id ?? null, name, category, price, unit: unit.trim(), hsn });
       let prod = d.product;
       if (file) {
         const fd = new FormData();
@@ -109,6 +114,21 @@ export function ProductFormDialog({ product: p }: { product: Product | null }) {
         <CategoryInput id="product-category" value={category} onChange={setCategory} />
         <span className="mt-1 block text-[12px] text-ink-3">Tap to pick a category you already use, or type a new one.</span>
       </div>
+      <div className="grid grid-cols-3 gap-3">
+        <Field label="Price (optional)" hint="Fills in on New Bill">
+          <span className="relative block">
+            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-bold text-ink-3">₹</span>
+            <input className="input pl-7 tnum" inputMode="decimal" maxLength={12} placeholder="0" value={price} onChange={e => setPrice(cleanMoney(e.target.value))} />
+          </span>
+        </Field>
+        <Field label="Sold per" hint="Empty = pieces">
+          <input className="input" list="product-units" maxLength={12} placeholder="piece" value={unit} onChange={e => setUnit(e.target.value.replace(/[^\p{L}. ]/gu, ''))} />
+          <datalist id="product-units">{['kg', 'g', 'bag', 'L', 'ml', 'm', 'ft', 'sq.ft', 'tray', 'bundle', 'dozen'].map(u => <option key={u} value={u} />)}</datalist>
+        </Field>
+        <Field label="HSN (optional)" hint="Printed on GST bills">
+          <input className="input tnum" inputMode="numeric" maxLength={8} placeholder="e.g. 0602" value={hsn} onChange={e => setHsn(e.target.value.replace(/\D/g, ''))} />
+        </Field>
+      </div>
       {p && (
         <section>
           <div className="mb-2 flex items-center gap-2">
@@ -117,8 +137,8 @@ export function ProductFormDialog({ product: p }: { product: Product | null }) {
           </div>
           {sales.data ? (
             <div className="grid grid-cols-2 gap-2.5">
-              <SaleTile label="This month" amount={sales.data.month.amount} line={`${sales.data.month.qty} sold`} />
-              <SaleTile label="All time" amount={sales.data.all.amount} line={`${sales.data.all.qty} sold · ${plural(sales.data.all.bills, 'bill')}`} />
+              <SaleTile label="This month" amount={sales.data.month.amount} line={`${fmtQty(sales.data.month.qty)}${p.unit ? ` ${p.unit}` : ''} sold`} />
+              <SaleTile label="All time" amount={sales.data.all.amount} line={`${fmtQty(sales.data.all.qty)}${p.unit ? ` ${p.unit}` : ''} sold · ${plural(sales.data.all.bills, 'bill')}`} />
               {sales.data.all.last && <p className="col-span-2 text-[12px] text-ink-3">Last sold on {dmy(sales.data.all.last)}</p>}
             </div>
           ) : sales.isError ? (

@@ -12,7 +12,8 @@ interface PrintOptions {
   title?: string;
 }
 
-let busy: Promise<void> | null = null;
+/** Prints run one after another: each call is chained after the previous one (two taps never share #print-root). */
+let queue: Promise<void> = Promise.resolve();
 
 /** Wait (max 3 s) until every image in the document has loaded or failed. */
 function imagesReady(host: HTMLElement) {
@@ -28,8 +29,13 @@ function imagesReady(host: HTMLElement) {
  * Renders a document into #print-root, opens the browser print window and cleans up afterwards.
  * One print at a time: a second call waits for the first window to close.
  */
-export async function printElement(el: ReactElement, { kind, page, title }: PrintOptions): Promise<void> {
-  if (busy) await busy;
+export function printElement(el: ReactElement, opts: PrintOptions): Promise<void> {
+  const job = queue.then(() => printNow(el, opts));
+  queue = job.catch(() => undefined);
+  return job;
+}
+
+async function printNow(el: ReactElement, { kind, page, title }: PrintOptions): Promise<void> {
   const host = document.getElementById('print-root')!;
   // Render laid out (off-screen), not display:none: the A4 bill measures its rows to split pages and the receipt
   // measures its length. Hidden elements measure 0 px, which made the print differ from the on-screen preview.
@@ -53,18 +59,28 @@ export async function printElement(el: ReactElement, { kind, page, title }: Prin
     const oldTitle = document.title;
     if (title) document.title = title;
 
+    let finished = false;
     const done = () => {
+      if (finished) return;
+      finished = true;
       window.removeEventListener('afterprint', done);
+      window.removeEventListener('focus', later);
+      clearTimeout(safety);
       root.unmount();
       host.className = '';
       style.remove();
       document.title = oldTitle;
       resolve();
     };
+    // some phone browsers / WebViews never fire "afterprint": the app getting focus back (or 2 minutes) also ends it,
+    // so one missed event can never block every later print
+    const later = () => setTimeout(done, 1000);
+    const safety = setTimeout(done, 120_000);
     window.addEventListener('afterprint', done);
-    setTimeout(() => window.print(), 60);
+    setTimeout(() => {
+      window.print();
+      window.addEventListener('focus', later);
+    }, 60);
   });
-  busy = run;
   await run;
-  busy = null;
 }

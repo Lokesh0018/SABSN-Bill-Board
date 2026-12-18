@@ -11,11 +11,15 @@ import type { Product } from '@/types/api';
 import { activeProducts, putProduct, useProducts } from '@/features/products/queries';
 import { ProductThumb } from '@/features/products/ProductThumb';
 
-/** What goes on the bill line: a saved product, or a name typed for this bill only. */
-export interface Picked { name: string; price: number }
+/** What goes on the bill line: a saved product (id, its price / HSN / unit), or a name typed for this bill only. */
+export interface Picked { id?: number; name: string; price: number; hsn?: string; unit?: string }
 
-/** A ticked entry: a saved product (by id) or a name typed for this bill only */
-interface Sel { key: string; pick: Picked }
+/** A ticked entry: a saved product (by id) or a name typed for this bill only. count > 1 = scanned more than once */
+interface Sel { key: string; pick: Picked; count: number }
+
+const pickOf = (p: Product): Picked => ({ id: p.id, name: p.name, price: p.price, hsn: p.hsn || '', unit: p.unit || '' });
+/** every pick once per count (the bill adds +1 quantity for a product already on it) */
+const expand = (sel: Sel[]) => sel.flatMap(s => Array.from({ length: s.count }, () => s.pick));
 
 /**
  * Search the shop's products and add them to the bill.
@@ -52,15 +56,32 @@ export function ProductPickerDialog({ onPick, multiple = false }: { onPick: (pic
   /** tap on a product: single → add now; multiple → tick / untick */
   const choose = (key: string, pick: Picked) => {
     if (!multiple) return finish([pick]);
-    setSel(x => (x.some(s => s.key === key) ? x.filter(s => s.key !== key) : [...x, { key, pick }]));
+    setSel(x => (x.some(s => s.key === key) ? x.filter(s => s.key !== key) : [...x, { key, pick, count: 1 }]));
   };
 
   /** created / typed entries are ticked and the search clears for the next one */
   const addExtra = (key: string, pick: Picked) => {
     if (!multiple) return finish([pick]);
-    setSel(x => (x.some(s => s.key === key) ? x : [...x, { key, pick }]));
+    setSel(x => (x.some(s => s.key === key) ? x : [...x, { key, pick, count: 1 }]));
     setSearch(''); setActive(0);
     searchBox.current?.focus();
+  };
+
+  /**
+   * A barcode scanner types the code and presses Enter. An exact barcode match is added at once (scanning the same
+   * product again adds one more) and the box clears for the next scan.
+   */
+  const scan = (code: string) => {
+    const c = code.trim().toLowerCase();
+    if (!c) return false;
+    const p = activeProducts(q.data).find(x => (x.barcode ?? '').toLowerCase() === c);
+    if (!p) return false;
+    if (!multiple) { finish([pickOf(p)]); return true; }
+    const key = `p${p.id}`;
+    setSel(x => (x.some(s => s.key === key) ? x.map(s => (s.key === key ? { ...s, count: s.count + 1 } : s)) : [...x, { key, pick: pickOf(p), count: 1 }]));
+    setSearch(''); setActive(0);
+    toast.success(`Scanned: ${p.name}`, { duration: 1200 });
+    return true;
   };
 
   const create = async () => {
@@ -70,7 +91,7 @@ export function ProductPickerDialog({ onPick, multiple = false }: { onPick: (pic
       const d = await apiPost<{ product: Product }>('products/save', { id: null, name: typed });
       putProduct(d.product);
       toast.success(`Product created: ${d.product.name}`);
-      addExtra(`p${d.product.id}`, { name: d.product.name, price: d.product.price });
+      addExtra(`p${d.product.id}`, pickOf(d.product));
     } catch (e) { setErr(errorText(e)); }
     finally { setBusy(false); }
   };
@@ -89,7 +110,7 @@ export function ProductPickerDialog({ onPick, multiple = false }: { onPick: (pic
       footer={multiple ? <>
         <Button onClick={() => closeDialog()}>Cancel</Button>
         <Spacer />
-        <Button variant="primary" disabled={!sel.length} onClick={() => finish(sel.map(s => s.pick))}>
+        <Button variant="primary" disabled={!sel.length} onClick={() => finish(expand(sel))}>
           {sel.length ? `Add ${plural(sel.length, 'product')}` : 'Tick products to add'}
         </Button>
       </> : undefined}>
@@ -101,9 +122,10 @@ export function ProductPickerDialog({ onPick, multiple = false }: { onPick: (pic
             else if (e.key === 'ArrowUp') { e.preventDefault(); move(-1); }
             else if (e.key === 'Enter') {
               e.preventDefault();
-              if (multiple && (e.ctrlKey || e.metaKey)) return finish(sel.map(s => s.pick));
+              if (multiple && (e.ctrlKey || e.metaKey)) return finish(expand(sel));
+              if (scan(typed)) return;
               const p = hits[active];
-              if (p) choose(`p${p.id}`, { name: p.name, price: p.price });
+              if (p) choose(`p${p.id}`, pickOf(p));
               else if (typed && owner) create();
               else if (typed) addExtra(`t${typed.toLowerCase()}`, { name: typed, price: 0 });
             }
@@ -113,7 +135,7 @@ export function ProductPickerDialog({ onPick, multiple = false }: { onPick: (pic
           <div className="flex max-h-[68px] flex-wrap gap-1.5 overflow-y-auto">
             {sel.map(s => (
               <span key={s.key} className="inline-flex max-w-full items-center gap-1 rounded-full bg-leaf-500/15 py-0.5 pl-2.5 pr-1 text-[12px] font-semibold text-brand-800">
-                <span className="truncate">{s.pick.name}</span>
+                <span className="truncate">{s.pick.name}{s.count > 1 ? ` ×${s.count}` : ''}</span>
                 <button type="button" aria-label={`Remove ${s.pick.name}`} onClick={() => setSel(x => x.filter(y => y.key !== s.key))}
                   className="grid size-5 cursor-pointer place-items-center rounded-full hover:bg-leaf-500/25"><X className="size-3" /></button>
               </span>
@@ -133,7 +155,7 @@ export function ProductPickerDialog({ onPick, multiple = false }: { onPick: (pic
               const ticked = isSel(`p${p.id}`);
               return (
                 <button key={p.id} type="button" role="option" aria-selected={multiple ? ticked : i === active} data-i={i}
-                  onMouseEnter={() => setActive(i)} onClick={() => choose(`p${p.id}`, { name: p.name, price: p.price })}
+                  onMouseEnter={() => setActive(i)} onClick={() => choose(`p${p.id}`, pickOf(p))}
                   className={cn('flex w-full cursor-pointer items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors duration-150',
                     ticked ? 'bg-leaf-500/15' : i === active ? 'bg-soft' : 'hover:bg-soft')}>
                   {multiple && (
@@ -147,7 +169,7 @@ export function ProductPickerDialog({ onPick, multiple = false }: { onPick: (pic
                     <b className="block truncate text-[14px]">{p.name}</b>
                     <span className="block truncate text-[12px] text-ink-3">{[p.category, p.details].filter(Boolean).join(' · ')}</span>
                   </span>
-                  {p.price > 0 && <span className="tnum shrink-0 text-[13.5px] font-semibold">{rs(p.price)}</span>}
+                  {p.price > 0 && <span className="tnum shrink-0 text-[13.5px] font-semibold">{rs(p.price)}{p.unit ? <span className="font-normal text-ink-3"> /{p.unit}</span> : null}</span>}
                   {!multiple && i === active && <Check className="size-4 shrink-0 text-brand-700" aria-hidden />}
                 </button>
               );
