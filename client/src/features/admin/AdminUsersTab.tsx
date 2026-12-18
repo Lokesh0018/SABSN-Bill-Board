@@ -391,16 +391,87 @@ function ResolveResetModal({ req }: { req: PasswordResetRequest }) {
   );
 }
 
+function userPlanWindowStatus(expiresAt: string | null): { label: string; tone: 'ok' | 'warn' | 'danger' | 'off' } | null {
+  if (!expiresAt) return null;
+  const ms = new Date(expiresAt.replace(' ', 'T')).getTime() - Date.now();
+  if (!Number.isFinite(ms)) return null;
+  const days = Math.ceil(ms / 86_400_000);
+  if (ms <= 0) return { label: 'Plan Expired', tone: 'danger' };
+  if (days <= 7) return { label: `${days}d left`, tone: 'warn' };
+  return { label: `${days}d active`, tone: 'ok' };
+}
+
+function DeleteUserModal({ user, isOnlyOwner }: { user: ShopUser; isOnlyOwner: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const confirmDelete = async () => {
+    if (busy) return;
+    setBusy(true); setErr('');
+    try {
+      await adminDeleteUser(user.id);
+      closeDialog();
+      toast.success(`Deleted user ${user.name}`);
+    } catch (e) {
+      setErr(errorText(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Delete user · ${user.name}`}
+      subtitle="Permanently remove this shop login from the system."
+      size="sm"
+      locked={busy}
+      onClose={() => { if (!busy) closeDialog(); }}
+      footer={
+        <>
+          <Button onClick={() => closeDialog()} disabled={busy}>Cancel</Button>
+          <Spacer />
+          <Button variant="danger" loading={busy} icon={<Trash2 className="size-4" />} onClick={confirmDelete}>
+            Delete User
+          </Button>
+        </>
+      }
+    >
+      <div className="flex items-center gap-3 rounded-2xl border border-line-soft bg-panel px-4 py-3">
+        <Avatar name={user.name} className="size-10" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <b className="truncate text-[14.5px] text-ink">{user.name}</b>
+            <Pill tone={user.role === 'owner' ? 'brand' : 'info'}>{user.role === 'owner' ? 'Owner' : 'Staff'}</Pill>
+          </div>
+          <div className="truncate text-[12px] text-ink-3">{user.email}</div>
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[12.5px] leading-relaxed text-danger">
+        This user login and all remembered sessions will be permanently removed. Any existing bills created by this user will remain safely preserved in shop records.
+      </div>
+
+      {isOnlyOwner && (
+        <div className="rounded-2xl border border-warn/25 bg-warn-soft px-4 py-3 text-[12.5px] leading-relaxed text-warn">
+          <b className="block text-ink">Last Owner Account</b>
+          <span>Deleting this account leaves no active Owner login until you create a new Owner account here.</span>
+        </div>
+      )}
+
+      <FormError>{err}</FormError>
+    </Modal>
+  );
+}
+
 export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plans: AdminPlan[] }) {
   const q = useAdminUsers();
   const resetQ = useAdminResetRequests();
   const [filter, setFilter] = useState<'all' | 'allowed' | 'disallowed' | 'disabled'>('all');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [deletingId, setDeletingId] = useState<number | null>(null);
   const [dismissingId, setDismissingId] = useState<number | null>(null);
 
   const users = q.data?.users || [];
+  const activeOwners = users.filter(u => u.role === 'owner' && u.active).length;
   const filtered = users.filter(u => {
     if (filter === 'allowed' && (!u.active || !u.billing_allowed)) return false;
     if (filter === 'disallowed' && u.billing_allowed) return false;
@@ -424,13 +495,8 @@ export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plan
     setBusyId(null);
   };
 
-  const remove = async (u: ShopUser) => {
-    setDeletingId(u.id);
-    try {
-      await adminDeleteUser(u.id);
-      toast.success(`Deleted user ${u.name}`);
-    } catch (e) { toast.error(errorText(e)); }
-    setDeletingId(null);
+  const remove = (u: ShopUser) => {
+    openDialog(<DeleteUserModal user={u} isOnlyOwner={u.role === 'owner' && activeOwners <= 1} />);
   };
 
   const dismissReset = async (r: PasswordResetRequest) => {
@@ -457,7 +523,57 @@ export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plan
         }
       />
 
-      {resetRequests.length > 0 && (
+      {/* User Access Summary Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <button type="button" onClick={() => setFilter('all')}
+          className={cn('card cursor-pointer p-4 text-left transition-all', filter === 'all' && 'ring-2 ring-brand-700/40')}>
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Total Accounts</span>
+            <span className="grid size-7 place-items-center rounded-full bg-brand-700/10 text-brand-700"><Users className="size-3.5" aria-hidden /></span>
+          </div>
+          <div className="tnum mt-1.5 text-[22px] font-extrabold text-ink">{users.length}</div>
+          <div className="text-[11.5px] text-ink-3">{users.filter(u => u.role === 'owner').length} owner · {users.filter(u => u.role === 'staff').length} staff</div>
+        </button>
+
+        <button type="button" onClick={() => setFilter('allowed')}
+          className={cn('card cursor-pointer p-4 text-left transition-all', filter === 'allowed' && 'ring-2 ring-ok/50')}>
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Billing Allowed</span>
+            <span className="grid size-7 place-items-center rounded-full bg-ok-soft text-ok"><CheckCircle2 className="size-3.5" aria-hidden /></span>
+          </div>
+          <div className="tnum mt-1.5 text-[22px] font-extrabold text-ink">{users.filter(u => u.active && u.billing_allowed).length}</div>
+          <div className="text-[11.5px] font-medium text-ok">Active access enabled</div>
+        </button>
+
+        <button type="button" onClick={() => setFilter('disallowed')}
+          className={cn('card cursor-pointer p-4 text-left transition-all', filter === 'disallowed' && 'ring-2 ring-warn/50')}>
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Disallowed / Disabled</span>
+            <span className="grid size-7 place-items-center rounded-full bg-warn-soft text-warn"><Ban className="size-3.5" aria-hidden /></span>
+          </div>
+          <div className="tnum mt-1.5 text-[22px] font-extrabold text-ink">{users.filter(u => !u.billing_allowed || !u.active).length}</div>
+          <div className="text-[11.5px] text-ink-3">{users.filter(u => !u.active).length} account disabled</div>
+        </button>
+
+        <div className="card p-4 text-left">
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Password Resets</span>
+            <span className={cn('grid size-7 place-items-center rounded-full', pendingResets.length ? 'bg-warn-soft text-warn' : 'bg-ok-soft text-ok')}>
+              <KeyRound className="size-3.5" aria-hidden />
+            </span>
+          </div>
+          <div className="tnum mt-1.5 text-[22px] font-extrabold text-ink">{pendingResets.length}</div>
+          <div className="text-[11.5px] text-ink-3">
+            {pendingResets.length > 0
+              ? 'Awaiting admin reset'
+              : resetRequests.length > 0
+                ? `${resetRequests.filter(r => r.status === 'resolved').length} resolved · All caught up`
+                : 'No reset requests'}
+          </div>
+        </div>
+      </div>
+
+      {pendingResets.length > 0 && (
         <section className="card overflow-hidden border border-warn/25">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft bg-[#FFF8EB] px-5 py-3.5">
             <div className="flex items-center gap-2.5">
@@ -467,10 +583,10 @@ export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plan
                 <p className="text-[12px] text-ink-3">Messages sent by users from the login screen.</p>
               </div>
             </div>
-            {pendingResets.length > 0 && <Pill tone="warn">{pendingResets.length} pending</Pill>}
+            <Pill tone="warn">{pendingResets.length} pending</Pill>
           </div>
           <div className="divide-y divide-line-soft">
-            {resetRequests.slice(0, 10).map(r => (
+            {pendingResets.map(r => (
               <div key={r.id} className="flex flex-wrap items-center gap-3.5 px-5 py-3.5">
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
@@ -480,9 +596,7 @@ export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plan
                     ) : (
                       <Pill tone="danger">No matching account</Pill>
                     )}
-                    <Pill tone={r.status === 'pending' ? 'warn' : r.status === 'resolved' ? 'ok' : 'off'}>
-                      {r.status === 'pending' ? 'Pending' : r.status === 'resolved' ? 'Reset Done' : 'Dismissed'}
-                    </Pill>
+                    <Pill tone="warn">Pending</Pill>
                   </div>
                   <div className="flex items-start gap-1.5 text-[12.5px] text-ink-2">
                     <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden />
@@ -490,23 +604,20 @@ export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plan
                   </div>
                   <div className="text-[11.5px] text-ink-3">
                     {r.user_name ? `From: ${r.user_name} · ` : ''}Requested {formatDateTime(r.created_at)}
-                    {r.resolved_at ? ` · Handled ${formatDateTime(r.resolved_at)}` : ''}
                   </div>
                 </div>
-                {r.status === 'pending' && (
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {r.matched_role && (
-                      <Button variant="primary" size="sm" icon={<KeyRound className="size-3.5" />}
-                        onClick={() => openDialog(<ResolveResetModal req={r} />)}>
-                        Reset Password
-                      </Button>
-                    )}
-                    <Button variant="danger" size="sm" loading={dismissingId === r.id} icon={<XCircle className="size-3.5" />}
-                      onClick={() => dismissReset(r)}>
-                      Dismiss
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {r.matched_role && (
+                    <Button variant="primary" size="sm" icon={<KeyRound className="size-3.5" />}
+                      onClick={() => openDialog(<ResolveResetModal req={r} />)}>
+                      Reset Password
                     </Button>
-                  </div>
-                )}
+                  )}
+                  <Button variant="danger" size="sm" loading={dismissingId === r.id} icon={<XCircle className="size-3.5" />}
+                    onClick={() => dismissReset(r)}>
+                    Dismiss
+                  </Button>
+                </div>
               </div>
             ))}
           </div>
@@ -544,7 +655,9 @@ export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plan
       ) : (
         <div className="card overflow-hidden">
           <div className="divide-y divide-line-soft">
-            {filtered.map(u => (
+            {filtered.map(u => {
+              const win = userPlanWindowStatus(u.plan_expires_at);
+              return (
               <div key={u.id} className="flex flex-wrap items-center gap-3.5 px-5 py-4 transition-colors hover:bg-soft/60">
                 <Avatar name={u.name} className="size-10" />
                 <div className="min-w-0 flex-1 space-y-1">
@@ -563,6 +676,7 @@ export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plan
                         <Crown className="size-3" aria-hidden /> {plans.find(p => p.id === u.plan)?.label || u.plan}
                       </Pill>
                     )}
+                    {win && <Pill tone={win.tone}>{win.label}</Pill>}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[12.5px] text-ink-2">
                     <span>{u.email}</span>
@@ -592,15 +706,14 @@ export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plan
                     onClick={() => openDialog(<UserFormModal user={u} plans={plans} />)}>
                     Edit
                   </Button>
-                  {u.role !== 'owner' && (
-                    <Button variant="danger" size="sm" loading={deletingId === u.id} aria-label={`Delete ${u.name}`}
-                      icon={<Trash2 className="size-3.5" />} onClick={() => remove(u)}>
-                      Delete
-                    </Button>
-                  )}
+                  <Button variant="danger" size="sm" aria-label={`Delete ${u.name}`}
+                    icon={<Trash2 className="size-3.5" />} onClick={() => remove(u)}>
+                    Delete
+                  </Button>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

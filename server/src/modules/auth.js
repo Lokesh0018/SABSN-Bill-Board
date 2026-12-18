@@ -43,6 +43,12 @@ function vPassword(v, field = 'Password') {
 /** The email already belongs to another login. */
 async function emailTaken(email, userId = 0) { return !!(await q('SELECT 1 FROM {users} WHERE email = ? AND id <> ? LIMIT 1', [email, userId])).col; }
 async function ownerRow() { return (await q("SELECT id, name, role, email, phone, password_hash, login_ver FROM {users} WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1")).row; }
+async function shopInitialized() {
+  if (await ownerRow()) return true;
+  if ((await q("SELECT 1 FROM {users} WHERE role IN ('owner','staff') LIMIT 1")).col) return true;
+  if ((await q('SELECT 1 FROM {bills} LIMIT 1')).col) return true;
+  return !!(await q("SELECT 1 FROM {audit_log} WHERE action IN ('setup','admin_user_create','admin_user_delete') LIMIT 1")).col;
+}
 const DUMMY = '$2y$10$rfOeKfShlN6JoZ6y/n.zcu3oGDTPKDBPxqYWJhu.C7Uec/3dr/NeO';
 /** True when password is right (always runs one hash check, so the time taken tells nothing). */
 export function passwordOk(u, password) { return passwordVerify(password, u?.password_hash ?? DUMMY) && !!u; }
@@ -69,20 +75,20 @@ async function loginBlocked(dev, ip) {
 
 export async function rAuthMe() {
   const u = await me();
-  const owner = await ownerRow();
+  const initialized = await shopInitialized();
   const s = await publicSettings();
   out({
-    user: u, csrf: session().csrf, setup: !owner,
+    user: u, csrf: session().csrf, setup: !initialized,
     settings: u ? s : { shop_name: s.shop_name, tagline: s.tagline, bill_header: s.bill_header },
   });
 }
 
-/** First run only (no owner yet): the owner's login + the shop details printed on bills. */
+/** First run only (no owner/shop activity yet): the owner's login + the shop details printed on bills. */
 export async function rAuthSetup() {
   const b = body();
   const ip = clientIp();
   await q("SELECT GET_LOCK('sabsn_setup', 10)");
-  if (await ownerRow()) fail('Login is already set up. Please log in.', 409);
+  if (await shopInitialized()) fail('Login is already set up. Please log in.', 409);
   const why = await loginBlocked(await trustedDeviceId(), ip); if (why) fail(why, 429);
   const shopName = vStr(b.shop_name ?? '', 'Shop name', 120, true);
   const email = vEmail(b.email ?? '');

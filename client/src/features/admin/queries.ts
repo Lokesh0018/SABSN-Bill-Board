@@ -70,6 +70,9 @@ export interface AdminOverview {
     approved_count: number;
     approved_amount: number;
     rejected_count: number;
+    rejected_amount?: number;
+    cancelled_count?: number;
+    cancelled_amount?: number;
     unread_notifications: number;
     pending_resets?: number;
   };
@@ -84,8 +87,36 @@ export interface AdminOverview {
     products_active: number;
     customers_total: number;
     devices_active: number;
+    devices_revoked?: number;
     users_total?: number;
     users_allowed?: number;
+    users_disallowed?: number;
+    users_disabled?: number;
+    users_owners?: number;
+    users_staff?: number;
+    users_plan_healthy?: number;
+    users_expiring_soon?: number;
+    users_expired?: number;
+    users_no_plan?: number;
+  };
+  analytics?: {
+    upi_revenue_trend: { k: string; t: number; n: number }[];
+    upi_submission_trend: { k: string; t: number; n: number }[];
+    admin_activity_trend: { k: string; t: number; n: number }[];
+    today_approved_amount: number;
+    today_approved_count: number;
+    today_submissions: number;
+    month_approved_amount: number;
+    month_approved_count: number;
+    reset_breakdown: { pending: number; resolved: number; dismissed: number };
+    login_security: { success_14d: number; failed_14d: number };
+    plan_breakdown: {
+      id: PlanId;
+      label: string;
+      submissions: number;
+      approved_count: number;
+      approved_amount: number;
+    }[];
   };
   pending_payments: PlanPayment[];
   recent_notifications: AdminNotification[];

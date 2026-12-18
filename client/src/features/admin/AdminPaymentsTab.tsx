@@ -1,14 +1,15 @@
 import { useState } from 'react';
-import { Check, CheckCircle2, Copy, Download, RotateCcw, RotateCw, Search, ShieldCheck, XCircle } from 'lucide-react';
+import { Check, CheckCircle2, Clock4, Copy, Download, IndianRupee, RotateCcw, RotateCw, Search, ShieldCheck, XCircle } from 'lucide-react';
 import { download } from '@/api/client';
 import { Button, Chips, Empty, ErrorState, Field, FormError, ListSkeleton, Modal, PageHeader, Pill, SearchInput, Spacer } from '@/components/ui';
 import { closeDialog, openDialog } from '@/stores/dialogs';
 import { useDebounced } from '@/hooks/useDebounced';
+import { cn } from '@/lib/cn';
 import { rs } from '@/lib/format';
 import { errorText, toast } from '@/lib/notify';
 import { formatDateTime } from '@/features/subscription/SubscriptionSection';
 import type { PlanPayment } from '@/features/subscription/queries';
-import { adminApprovePayment, adminCancelVerification, adminRejectPayment, adminReverifyPayment, useAdminPayments } from './queries';
+import { adminApprovePayment, adminCancelVerification, adminRejectPayment, adminReverifyPayment, useAdminPayments, type AdminOverview } from './queries';
 
 export function openApproveDialog(p: PlanPayment, isCurrentlyActive: boolean, currentExpiresAt: string | null, reverify = false) {
   openDialog(<ApproveModal payment={p} isCurrentlyActive={isCurrentlyActive} currentExpiresAt={currentExpiresAt} reverify={reverify} />);
@@ -242,7 +243,10 @@ function CancelVerificationModal({ payment: p }: { payment: PlanPayment }) {
   );
 }
 
-export function AdminPaymentsTab({ isActive, expiresAt }: { isActive: boolean; expiresAt: string | null }) {
+export function AdminPaymentsTab({ overview }: { overview: AdminOverview }) {
+  const isActive = overview.subscription.active;
+  const expiresAt = overview.subscription.expires_at;
+  const { stats } = overview;
   const [status, setStatus] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'cancelled'>('all');
   const [search, setSearch] = useState('');
   const [copiedId, setCopiedId] = useState<number | null>(null);
@@ -272,6 +276,49 @@ export function AdminPaymentsTab({ isActive, expiresAt }: { isActive: boolean; e
           </Button>
         }
       />
+
+      {/* Interactive Status KPI Dashboard Strip */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <button type="button" onClick={() => setStatus('pending')}
+          className={cn('card cursor-pointer p-4 text-left transition-all hover:border-warn/40', status === 'pending' && 'ring-2 ring-warn/50')}>
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Pending Review</span>
+            <span className="grid size-7 place-items-center rounded-full bg-warn-soft text-warn"><Clock4 className="size-3.5" aria-hidden /></span>
+          </div>
+          <div className="tnum mt-1.5 text-[22px] font-extrabold text-ink">{stats.pending_count}</div>
+          <div className="tnum text-[11.5px] font-medium text-warn">{rs(stats.pending_amount)} awaiting check</div>
+        </button>
+
+        <button type="button" onClick={() => setStatus('approved')}
+          className={cn('card cursor-pointer p-4 text-left transition-all hover:border-ok/40', status === 'approved' && 'ring-2 ring-ok/50')}>
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Verified &amp; Approved</span>
+            <span className="grid size-7 place-items-center rounded-full bg-ok-soft text-ok"><IndianRupee className="size-3.5" aria-hidden /></span>
+          </div>
+          <div className="tnum mt-1.5 text-[22px] font-extrabold text-ink">{rs(stats.approved_amount)}</div>
+          <div className="tnum text-[11.5px] font-medium text-ok">{stats.approved_count} verified receipts</div>
+        </button>
+
+        <button type="button" onClick={() => setStatus('rejected')}
+          className={cn('card cursor-pointer p-4 text-left transition-all hover:border-danger/40', status === 'rejected' && 'ring-2 ring-danger/50')}>
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Rejected</span>
+            <span className="grid size-7 place-items-center rounded-full bg-danger-soft text-danger"><XCircle className="size-3.5" aria-hidden /></span>
+          </div>
+          <div className="tnum mt-1.5 text-[22px] font-extrabold text-ink">{stats.rejected_count}</div>
+          <div className="tnum text-[11.5px] text-ink-3">{rs(stats.rejected_amount ?? 0)} declined</div>
+        </button>
+
+        <button type="button" onClick={() => setStatus('cancelled')}
+          className={cn('card cursor-pointer p-4 text-left transition-all hover:border-line', status === 'cancelled' && 'ring-2 ring-brand-700/40')}>
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Cancelled / Reverify</span>
+            <span className="grid size-7 place-items-center rounded-full bg-soil-100 text-soil-600"><RotateCcw className="size-3.5" aria-hidden /></span>
+          </div>
+          <div className="tnum mt-1.5 text-[22px] font-extrabold text-ink">{stats.cancelled_count ?? 0}</div>
+          <div className="tnum text-[11.5px] text-ink-3">{rs(stats.cancelled_amount ?? 0)} reversed</div>
+        </button>
+      </div>
 
       <div className="card flex flex-wrap items-center gap-3 p-4">
         <Chips

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, Crown, QrCode, Save } from 'lucide-react';
 import { Button, Field, FormError, PageHeader, Pill } from '@/components/ui';
+import { cn } from '@/lib/cn';
 import { errorText, toast } from '@/lib/notify';
 import { rs } from '@/lib/format';
 import { UpiQr, buildUpiUri } from '@/features/subscription/SubscriptionSection';
@@ -14,6 +15,7 @@ export function AdminUpiPlansTab({ overview }: { overview: AdminOverview }) {
   const [upiErr, setUpiErr] = useState('');
 
   const [plans, setPlans] = useState<AdminPlan[]>(overview.plans);
+  const [previewPlanId, setPreviewPlanId] = useState(overview.plans.find(p => p.active)?.id || overview.plans[0]?.id || 'monthly');
   const [planBusy, setPlanBusy] = useState(false);
   const [planErr, setPlanErr] = useState('');
 
@@ -43,10 +45,11 @@ export function AdminUpiPlansTab({ overview }: { overview: AdminOverview }) {
     setPlanBusy(false);
   };
 
-  const samplePrice = plans.find(p => p.active)?.price || 999;
+  const previewPlan = plans.find(p => p.id === previewPlanId) || plans.find(p => p.active) || plans[0];
+  const samplePrice = previewPlan?.price || 999;
   const previewValid = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/.test(upiId.trim());
   const previewUri = previewValid
-    ? buildUpiUri({ upi_id: upiId.trim(), upi_name: upiName.trim() || 'SABSN Billing', pay_note: payNote.trim(), configured: true }, samplePrice, 'SABSN Plan')
+    ? buildUpiUri({ upi_id: upiId.trim(), upi_name: upiName.trim() || 'SABSN Billing', pay_note: payNote.trim(), configured: true }, samplePrice, previewPlan?.label || 'SABSN Plan')
     : '';
 
   return (
@@ -93,6 +96,17 @@ export function AdminUpiPlansTab({ overview }: { overview: AdminOverview }) {
         {/* Live QR Preview */}
         <aside className="card flex flex-col items-center justify-center p-6 text-center">
           <span className="text-[11px] font-semibold uppercase tracking-[.14em] text-ink-3">Live User QR Preview</span>
+          <div className="mt-2.5 inline-flex flex-wrap justify-center gap-1 rounded-full bg-panel p-1">
+            {plans.map(p => (
+              <button key={p.id} type="button" onClick={() => setPreviewPlanId(p.id)}
+                className={cn(
+                  'cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors',
+                  previewPlan?.id === p.id ? 'bg-brand-800 text-white shadow-sm' : 'text-ink-3 hover:text-ink',
+                )}>
+                {p.label}
+              </button>
+            ))}
+          </div>
           <div className="mt-3">
             {previewValid ? (
               <UpiQr uri={previewUri} size={172} />
@@ -103,7 +117,7 @@ export function AdminUpiPlansTab({ overview }: { overview: AdminOverview }) {
             )}
           </div>
           <div className="mt-3 font-mono text-[13px] font-bold text-ink">{upiId.trim() || 'No UPI ID yet'}</div>
-          <div className="text-[12px] text-ink-3">{upiName.trim() || 'SABSN Billing'} · Sample {rs(samplePrice)}</div>
+          <div className="text-[12px] text-ink-3">{upiName.trim() || 'SABSN Billing'} · <b className="tnum text-brand-800">{rs(samplePrice)}</b></div>
         </aside>
       </div>
 
@@ -118,36 +132,45 @@ export function AdminUpiPlansTab({ overview }: { overview: AdminOverview }) {
         </div>
 
         <div className="grid gap-4 md:grid-cols-3">
-          {plans.map((p, idx) => (
-            <div key={p.id} className="rounded-2xl border border-line-soft bg-panel/60 p-4 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[12px] font-bold uppercase tracking-wider text-ink-3">{p.id}</span>
-                <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] font-semibold text-ink">
-                  <input type="checkbox" className="size-4 accent-brand-700" checked={p.active}
-                    onChange={e => updatePlan(idx, { active: e.target.checked })} />
-                  Enabled
-                </label>
-              </div>
-              <Field label="Display Label">
-                <input className="input" maxLength={40} value={p.label} onChange={e => updatePlan(idx, { label: e.target.value })} />
-              </Field>
-              <div className="grid grid-cols-2 gap-2.5">
-                <Field label="Price (₹)">
-                  <input className="input tnum" type="number" min={1} max={1000000} value={p.price}
-                    onChange={e => updatePlan(idx, { price: Math.max(1, parseInt(e.target.value || '0', 10) || 0) })} />
-                </Field>
-                <Field label="Months">
-                  <input className="input tnum" type="number" min={1} max={36} value={p.months}
-                    onChange={e => updatePlan(idx, { months: Math.max(1, parseInt(e.target.value || '1', 10) || 1) })} />
-                </Field>
-              </div>
-              {p.test && (
-                <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-warn">
-                  <CheckCircle2 className="size-3.5" aria-hidden /> Local test price override active
+          {plans.map((p, idx) => {
+            const perMonth = p.months > 0 ? Math.round(p.price / p.months) : p.price;
+            return (
+              <div key={p.id} className={cn(
+                'rounded-2xl border p-4 space-y-3 transition-colors',
+                p.active ? 'border-brand-700/25 bg-panel/70' : 'border-line-soft bg-soft/60 opacity-75',
+              )}>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-[12px] font-bold uppercase tracking-wider text-ink-3">{p.id}</span>
+                    <Pill tone={p.active ? 'ok' : 'off'}>{p.active ? `${rs(perMonth)}/mo` : 'Disabled'}</Pill>
+                  </div>
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] font-semibold text-ink">
+                    <input type="checkbox" className="size-4 accent-brand-700" checked={p.active}
+                      onChange={e => updatePlan(idx, { active: e.target.checked })} />
+                    Enabled
+                  </label>
                 </div>
-              )}
-            </div>
-          ))}
+                <Field label="Display Label">
+                  <input className="input" maxLength={40} value={p.label} onChange={e => updatePlan(idx, { label: e.target.value })} />
+                </Field>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Field label="Price (₹)">
+                    <input className="input tnum" type="number" min={1} max={1000000} value={p.price}
+                      onChange={e => updatePlan(idx, { price: Math.max(1, parseInt(e.target.value || '0', 10) || 0) })} />
+                  </Field>
+                  <Field label="Months">
+                    <input className="input tnum" type="number" min={1} max={36} value={p.months}
+                      onChange={e => updatePlan(idx, { months: Math.max(1, parseInt(e.target.value || '1', 10) || 1) })} />
+                  </Field>
+                </div>
+                {p.test && (
+                  <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-warn">
+                    <CheckCircle2 className="size-3.5" aria-hidden /> Local test price override active
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
 
         <FormError>{planErr}</FormError>

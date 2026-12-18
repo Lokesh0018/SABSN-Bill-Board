@@ -7,7 +7,7 @@
  *   - Manual access grant / lock, shop usage overview, device management, audit log, CSV export
  */
 import {
-  audit, begin, body, clientIp, commit, date, fail, kvPut, needAdmin, adminMe, now, out,
+  addDays, audit, begin, body, clientIp, commit, date, fail, kvPut, needAdmin, adminMe, now, out,
   passwordHash, passwordVerify, q, qr, qs, randomHex, randomInt, rollback, sendCsv,
   session, sessionRegenerate, sessionSet, sleep, strOf, today, vDate, vInt, vPhone, vStr, vEmail,
 } from '../core.js';
@@ -199,11 +199,17 @@ const mapPayment = r => ({
 
 export async function rAdminOverview() {
   await needAdmin();
+  const t = today();
+  const from14 = addDays(t, -13);
+  const from14Ts = `${from14} 00:00:00`;
+  const monthStart = `${t.slice(0, 8)}01 00:00:00`;
+  const todayStart = `${t} 00:00:00`;
+
   const [
     sub, upi, plans,
-    payStats, unreadNotifs,
-    shopRow, ownerUser, billStats, prodCount, custCount, devCount, userStats, pendingResets,
-    pendingRows, notifRows, auditRows,
+    payStats, payPeriods, upiApprovedDaily, upiSubmittedDaily, planBreakdownRows, unreadNotifs,
+    shopRow, ownerUser, billStats, prodCount, custCount, devStats, userStats, resetStats,
+    auditDailyRows, loginStats, pendingRows, notifRows, auditRows,
   ] = await Promise.all([
     subscriptionState(),
     upiConfig(),
@@ -213,23 +219,109 @@ export async function rAdminOverview() {
           COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) AS pending_amount,
           COALESCE(SUM(status = 'approved'), 0) AS approved_count,
           COALESCE(SUM(CASE WHEN status = 'approved' THEN amount ELSE 0 END), 0) AS approved_amount,
-          COALESCE(SUM(status = 'rejected'), 0) AS rejected_count
+          COALESCE(SUM(status = 'rejected'), 0) AS rejected_count,
+          COALESCE(SUM(CASE WHEN status = 'rejected' THEN amount ELSE 0 END), 0) AS rejected_amount,
+          COALESCE(SUM(status = 'cancelled'), 0) AS cancelled_count,
+          COALESCE(SUM(CASE WHEN status = 'cancelled' THEN amount ELSE 0 END), 0) AS cancelled_amount
         FROM {plan_payments}`).then(r => r.row || {}),
+    qr(`SELECT
+          COALESCE(SUM(CASE WHEN status = 'approved' AND COALESCE(reviewed_at, created_at) >= ? THEN amount ELSE 0 END), 0) AS today_approved_amount,
+          COALESCE(SUM(CASE WHEN status = 'approved' AND COALESCE(reviewed_at, created_at) >= ? THEN 1 ELSE 0 END), 0) AS today_approved_count,
+          COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS today_submissions,
+          COALESCE(SUM(CASE WHEN status = 'approved' AND COALESCE(reviewed_at, created_at) >= ? THEN amount ELSE 0 END), 0) AS month_approved_amount,
+          COALESCE(SUM(CASE WHEN status = 'approved' AND COALESCE(reviewed_at, created_at) >= ? THEN 1 ELSE 0 END), 0) AS month_approved_count
+        FROM {plan_payments}`, [todayStart, todayStart, todayStart, monthStart, monthStart]).then(r => r.row || {}),
+    qr(`SELECT DATE_FORMAT(COALESCE(reviewed_at, created_at), '%Y-%m-%d') AS k,
+               COALESCE(SUM(amount), 0) AS t,
+               COUNT(*) AS n
+          FROM {plan_payments}
+         WHERE status = 'approved' AND COALESCE(reviewed_at, created_at) >= ?
+         GROUP BY k`, [from14Ts]).then(r => r.rows || []),
+    qr(`SELECT DATE_FORMAT(created_at, '%Y-%m-%d') AS k,
+               COALESCE(SUM(amount), 0) AS t,
+               COUNT(*) AS n
+          FROM {plan_payments}
+         WHERE created_at >= ?
+         GROUP BY k`, [from14Ts]).then(r => r.rows || []),
+    qr(`SELECT plan,
+               MAX(plan_label) AS plan_label,
+               COUNT(*) AS submissions,
+               COALESCE(SUM(status = 'approved'), 0) AS approved_count,
+               COALESCE(SUM(CASE WHEN status = 'approved' THEN amount ELSE 0 END), 0) AS approved_amount
+          FROM {plan_payments}
+         GROUP BY plan`).then(r => r.rows || []),
     qr('SELECT COUNT(*) FROM {admin_notifications} WHERE is_read = 0').then(r => Number(r.col)),
     qr('SELECT shop_name, phone1 FROM {settings} WHERE id = 1').then(r => r.row || {}),
     qr("SELECT email, phone, last_login FROM {users} WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1").then(r => r.row || {}),
-    qr("SELECT COUNT(*) AS bills_total, COALESCE(SUM(total), 0) AS sales_total, COALESCE(SUM(bill_date = CURDATE()), 0) AS bills_today FROM {bills} WHERE status = 'ok'").then(r => r.row || {}),
+    qr("SELECT COUNT(*) AS bills_total, COALESCE(SUM(total), 0) AS sales_total, COALESCE(SUM(bill_date = ?), 0) AS bills_today FROM {bills} WHERE status = 'ok'", [t]).then(r => r.row || {}),
     qr('SELECT COUNT(*) FROM {products} WHERE active = 1').then(r => Number(r.col)),
     qr('SELECT COUNT(*) FROM {customers}').then(r => Number(r.col)),
-    qr('SELECT COUNT(*) FROM {devices} WHERE revoked = 0').then(r => Number(r.col)),
-    qr("SELECT COUNT(*) AS total, COALESCE(SUM(active = 1 AND billing_allowed = 1), 0) AS allowed FROM {users} WHERE role IN ('owner','staff')").then(r => r.row || {}),
-    qr("SELECT COUNT(*) FROM {password_reset_requests} WHERE status = 'pending'").then(r => Number(r.col)),
+    qr(`SELECT COALESCE(SUM(revoked = 0), 0) AS active_count,
+               COALESCE(SUM(revoked = 1), 0) AS revoked_count
+          FROM {devices}`).then(r => r.row || {}),
+    qr(`SELECT COUNT(*) AS total,
+               COALESCE(SUM(active = 1 AND billing_allowed = 1), 0) AS allowed,
+               COALESCE(SUM(active = 1 AND billing_allowed = 0), 0) AS disallowed,
+               COALESCE(SUM(active = 0), 0) AS disabled,
+               COALESCE(SUM(role = 'owner' AND active = 1), 0) AS owners,
+               COALESCE(SUM(role = 'staff' AND active = 1), 0) AS staff,
+               COALESCE(SUM(active = 1 AND billing_allowed = 1 AND plan IS NOT NULL AND (plan_expires_at IS NULL OR plan_expires_at > DATE_ADD(NOW(), INTERVAL 7 DAY))), 0) AS plan_healthy,
+               COALESCE(SUM(active = 1 AND billing_allowed = 1 AND plan_expires_at IS NOT NULL AND plan_expires_at BETWEEN NOW() AND DATE_ADD(NOW(), INTERVAL 7 DAY)), 0) AS expiring_soon,
+               COALESCE(SUM(active = 1 AND billing_allowed = 1 AND plan_expires_at IS NOT NULL AND plan_expires_at <= NOW()), 0) AS expired_users,
+               COALESCE(SUM(active = 1 AND plan IS NULL), 0) AS no_plan
+          FROM {users} WHERE role IN ('owner','staff')`).then(r => r.row || {}),
+    qr(`SELECT COALESCE(SUM(status = 'pending'), 0) AS pending,
+               COALESCE(SUM(status = 'resolved'), 0) AS resolved,
+               COALESCE(SUM(status = 'dismissed'), 0) AS dismissed
+          FROM {password_reset_requests}`).then(r => r.row || {}),
+    qr(`SELECT DATE_FORMAT(at, '%Y-%m-%d') AS k,
+               COUNT(*) AS n,
+               COALESCE(SUM(action LIKE '%approve%' OR action LIKE '%grant%' OR action LIKE '%upi%' OR action LIKE '%plan%'), 0) AS admin_n
+          FROM {audit_log}
+         WHERE at >= ?
+         GROUP BY k`, [from14Ts]).then(r => r.rows || []),
+    qr(`SELECT COALESCE(SUM(success = 1), 0) AS ok_count,
+               COALESCE(SUM(success = 0), 0) AS fail_count
+          FROM {login_attempts}
+         WHERE at >= ?`, [from14Ts]).then(r => r.row || {}),
     qr("SELECT * FROM {plan_payments} WHERE status = 'pending' ORDER BY id DESC LIMIT 10").then(r => r.rows),
     qr('SELECT id, type, title, message, payment_id, reset_id, is_read, created_at FROM {admin_notifications} ORDER BY id DESC LIMIT 8').then(r => r.rows),
     qr(`SELECT a.id, a.action, a.detail, a.ip, a.at, u.name AS user_name, u.role AS user_role
           FROM {audit_log} a LEFT JOIN {users} u ON u.id = a.user_id
          ORDER BY a.id DESC LIMIT 12`).then(r => r.rows),
   ]);
+
+  const approvedMap = {};
+  for (const r of upiApprovedDaily) approvedMap[String(r.k).slice(0, 10)] = { t: Number(r.t || 0), n: Number(r.n || 0) };
+  const submittedMap = {};
+  for (const r of upiSubmittedDaily) submittedMap[String(r.k).slice(0, 10)] = { t: Number(r.t || 0), n: Number(r.n || 0) };
+  const auditMap = {};
+  for (const r of auditDailyRows) auditMap[String(r.k).slice(0, 10)] = { n: Number(r.n || 0), admin_n: Number(r.admin_n || 0) };
+
+  const upiRevenueTrend = [];
+  const upiSubmissionTrend = [];
+  const adminActivityTrend = [];
+  for (let i = 0; i < 14; i++) {
+    const k = addDays(from14, i);
+    upiRevenueTrend.push({ k, t: approvedMap[k]?.t ?? 0, n: approvedMap[k]?.n ?? 0 });
+    upiSubmissionTrend.push({ k, t: submittedMap[k]?.t ?? 0, n: submittedMap[k]?.n ?? 0 });
+    adminActivityTrend.push({ k, t: auditMap[k]?.admin_n ?? 0, n: auditMap[k]?.n ?? 0 });
+  }
+
+  const planMap = {};
+  for (const r of planBreakdownRows) planMap[r.plan] = r;
+  const planBreakdown = plans.map(p => {
+    const row = planMap[p.id] || {};
+    return {
+      id: p.id,
+      label: p.label || row.plan_label || p.id,
+      submissions: Number(row.submissions || 0),
+      approved_count: Number(row.approved_count || 0),
+      approved_amount: Number(row.approved_amount || 0),
+    };
+  });
+
+  const pendingResets = Number(resetStats.pending || 0);
 
   out({
     subscription: sub,
@@ -241,6 +333,9 @@ export async function rAdminOverview() {
       approved_count: Number(payStats.approved_count || 0),
       approved_amount: Number(payStats.approved_amount || 0),
       rejected_count: Number(payStats.rejected_count || 0),
+      rejected_amount: Number(payStats.rejected_amount || 0),
+      cancelled_count: Number(payStats.cancelled_count || 0),
+      cancelled_amount: Number(payStats.cancelled_amount || 0),
       unread_notifications: unreadNotifs,
       pending_resets: pendingResets,
     },
@@ -254,9 +349,38 @@ export async function rAdminOverview() {
       sales_total: Number(billStats.sales_total || 0),
       products_active: prodCount,
       customers_total: custCount,
-      devices_active: devCount,
+      devices_active: Number(devStats.active_count || 0),
+      devices_revoked: Number(devStats.revoked_count || 0),
       users_total: Number(userStats.total || 0),
       users_allowed: Number(userStats.allowed || 0),
+      users_disallowed: Number(userStats.disallowed || 0),
+      users_disabled: Number(userStats.disabled || 0),
+      users_owners: Number(userStats.owners || 0),
+      users_staff: Number(userStats.staff || 0),
+      users_plan_healthy: Number(userStats.plan_healthy || 0),
+      users_expiring_soon: Number(userStats.expiring_soon || 0),
+      users_expired: Number(userStats.expired_users || 0),
+      users_no_plan: Number(userStats.no_plan || 0),
+    },
+    analytics: {
+      upi_revenue_trend: upiRevenueTrend,
+      upi_submission_trend: upiSubmissionTrend,
+      admin_activity_trend: adminActivityTrend,
+      today_approved_amount: Number(payPeriods.today_approved_amount || 0),
+      today_approved_count: Number(payPeriods.today_approved_count || 0),
+      today_submissions: Number(payPeriods.today_submissions || 0),
+      month_approved_amount: Number(payPeriods.month_approved_amount || 0),
+      month_approved_count: Number(payPeriods.month_approved_count || 0),
+      reset_breakdown: {
+        pending: pendingResets,
+        resolved: Number(resetStats.resolved || 0),
+        dismissed: Number(resetStats.dismissed || 0),
+      },
+      login_security: {
+        success_14d: Number(loginStats.ok_count || 0),
+        failed_14d: Number(loginStats.fail_count || 0),
+      },
+      plan_breakdown: planBreakdown,
     },
     pending_payments: pendingRows.map(mapPayment),
     recent_notifications: notifRows.map(n => ({
@@ -848,19 +972,31 @@ export async function rAdminUserToggleBilling() {
 export async function rAdminUserDelete() {
   const a = await needAdmin();
   const id = vInt(body().id ?? 0, 'User ID', 1, 999999999);
-  const cur = (await q("SELECT id, name, role, email FROM {users} WHERE id = ? AND role IN ('owner','staff')", [id])).row;
-  if (!cur) fail('User not found.', 404);
-  if (cur.role === 'owner') {
-    const otherOwners = Number((await q("SELECT COUNT(*) FROM {users} WHERE role = 'owner' AND active = 1 AND id <> ?", [id])).col);
-    if (otherOwners === 0) fail('Cannot delete the only Owner account.');
-  }
-  const hasBills = Number((await q('SELECT COUNT(*) FROM {bills} WHERE created_by = ? OR cancelled_by = ?', [id, id])).col);
-  if (hasBills > 0) fail('This user has existing bills and cannot be deleted. Disable their account or disallow billing instead.', 409);
-  await q('UPDATE {devices} SET login_hash = NULL, login_uid = NULL, login_ver = NULL WHERE login_uid = ?', [id]);
-  await q('DELETE FROM {users} WHERE id = ?', [id]);
-  await audit(a.id, 'admin_user_delete', `#${id} ${cur.name} (${cur.email})`);
-  emitSubscription('user_updated', { user_id: id, deleted: true });
-  out({ ok: true });
+  await begin();
+  try {
+    const cur = (await q("SELECT id, name, role, email FROM {users} WHERE id = ? AND role IN ('owner','staff') FOR UPDATE", [id])).row;
+    if (!cur) { await rollback(); fail('User not found.', 404); }
+
+    const fallbackRow = (await q(
+      "SELECT id FROM {users} WHERE active = 1 AND role IN ('owner','staff') AND id <> ? ORDER BY FIELD(role,'owner','staff'), id ASC LIMIT 1",
+      [id],
+    )).row;
+    const fallbackUid = fallbackRow ? Number(fallbackRow.id) : Number(a.id);
+
+    await q('UPDATE {bills} SET created_by = ? WHERE created_by = ?', [fallbackUid, id]);
+    await q('UPDATE {bills} SET cancelled_by = ? WHERE cancelled_by = ?', [fallbackUid, id]);
+    await q('UPDATE {dues_payments} SET created_by = NULL WHERE created_by = ?', [id]);
+    await q('UPDATE {plan_payments} SET created_by = NULL WHERE created_by = ?', [id]);
+    await q('UPDATE {password_reset_requests} SET user_id = NULL WHERE user_id = ?', [id]);
+    await q('UPDATE {audit_log} SET user_id = NULL WHERE user_id = ?', [id]);
+    await q('UPDATE {devices} SET login_hash = NULL, login_uid = NULL, login_ver = NULL WHERE login_uid = ?', [id]);
+    await q('DELETE FROM {users} WHERE id = ?', [id]);
+    await commit();
+
+    await audit(a.id, 'admin_user_delete', `#${id} ${cur.name} (${cur.role}, ${cur.email})`);
+    emitSubscription('user_updated', { user_id: id, deleted: true });
+    out({ ok: true });
+  } catch (e) { await rollback(); throw e; }
 }
 
 /* ---------------- Password Reset Requests ---------------- */

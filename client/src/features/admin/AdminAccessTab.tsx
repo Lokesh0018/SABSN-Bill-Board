@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { CalendarPlus, KeyRound, Laptop, Lock, Mail, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { Activity, CalendarPlus, KeyRound, Laptop, Lock, Mail, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
 import { apiPost } from '@/api/client';
-import { Button, Empty, Field, FormError, ListSkeleton, Modal, PageHeader, PasswordInput, Pill, Spacer } from '@/components/ui';
+import { Button, Chips, Empty, Field, FormError, ListSkeleton, Modal, PageHeader, PasswordInput, Pill, Spacer } from '@/components/ui';
 import { closeDialog, openDialog } from '@/stores/dialogs';
 import { errorText, toast } from '@/lib/notify';
 import type { PlanId } from '@/features/subscription/queries';
@@ -85,6 +85,7 @@ export function AdminAccessTab({ overview }: { overview: AdminOverview }) {
   const [revokeReason, setRevokeReason] = useState('');
   const [revokeBusy, setRevokeBusy] = useState(false);
   const [revokingDev, setRevokingDev] = useState<number | null>(null);
+  const [auditFilter, setAuditFilter] = useState<'all' | 'payments' | 'security'>('all');
 
   const grant = async (e: FormEvent) => {
     e.preventDefault();
@@ -124,12 +125,53 @@ export function AdminAccessTab({ overview }: { overview: AdminOverview }) {
     setRevokingDev(null);
   };
 
+  const allLogs = audit.data?.logs || [];
+  const filteredLogs = allLogs.filter(l => {
+    if (auditFilter === 'payments') return /pay|approve|reject|plan|upi|grant|revoke|cancel|reverify/i.test(l.action);
+    if (auditFilter === 'security') return /login|fail|password|email|device|reset|pin|admin/i.test(l.action);
+    return true;
+  });
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="Access Control, Devices & Logs"
         subtitle="Manage manual access overrides, connected shop devices, admin account, and audit history."
       />
+
+      {/* Access & Security Summary Strip */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <div className="card p-4">
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Shop Subscription Gate</span>
+            <span className="grid size-7 place-items-center rounded-full bg-brand-700/10 text-brand-700"><ShieldCheck className="size-3.5" aria-hidden /></span>
+          </div>
+          <div className="mt-1.5 text-[20px] font-extrabold text-ink">
+            {overview.subscription.active ? 'Unlocked (Active)' : 'Locked'}
+          </div>
+          <div className="tnum text-[11.5px] text-ink-3">
+            {overview.subscription.active ? `Expires ${formatDateTime(overview.subscription.expires_at)}` : 'Requires payment verification or manual grant'}
+          </div>
+        </div>
+
+        <div className="card p-4">
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Trusted Devices</span>
+            <span className="grid size-7 place-items-center rounded-full bg-info/10 text-info"><Laptop className="size-3.5" aria-hidden /></span>
+          </div>
+          <div className="tnum mt-1.5 text-[20px] font-extrabold text-ink">{overview.shop.devices_active} active</div>
+          <div className="tnum text-[11.5px] text-ink-3">{overview.shop.devices_revoked ?? 0} revoked devices</div>
+        </div>
+
+        <div className="card p-4">
+          <div className="flex items-center justify-between text-[12px] font-semibold text-ink-3">
+            <span>Audit Trail Loaded</span>
+            <span className="grid size-7 place-items-center rounded-full bg-ok/10 text-ok"><Activity className="size-3.5" aria-hidden /></span>
+          </div>
+          <div className="tnum mt-1.5 text-[20px] font-extrabold text-ink">{allLogs.length} events</div>
+          <div className="text-[11.5px] text-ink-3">Authentication, billing &amp; device history</div>
+        </div>
+      </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Manual Grant / Extend */}
@@ -244,16 +286,28 @@ export function AdminAccessTab({ overview }: { overview: AdminOverview }) {
 
       {/* Audit Log */}
       <section className="card overflow-hidden">
-        <div className="border-b border-line-soft px-5 py-3.5">
-          <h2 className="text-[16px] font-bold text-ink">Recent System &amp; Verification Audit Log</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-soft px-5 py-3.5">
+          <div className="flex items-center gap-2">
+            <Activity className="size-4 text-brand-700" aria-hidden />
+            <h2 className="text-[16px] font-bold text-ink">Recent System &amp; Verification Audit Log</h2>
+          </div>
+          <Chips
+            value={auditFilter}
+            onChange={setAuditFilter}
+            options={[
+              { value: 'all', label: `All (${allLogs.length})` },
+              { value: 'payments', label: 'Plans & Payments' },
+              { value: 'security', label: 'Auth & Security' },
+            ]}
+          />
         </div>
-        {audit.isPending ? <ListSkeleton rows={4} /> : !audit.data?.logs.length ? (
-          <Empty title="No audit logs yet" />
+        {audit.isPending ? <ListSkeleton rows={4} /> : !filteredLogs.length ? (
+          <Empty title="No audit logs match this filter" />
         ) : (
           <div className="max-h-[380px] divide-y divide-line-soft overflow-y-auto scroll-thin">
-            {audit.data.logs.map(l => (
-              <div key={l.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5 text-[12.5px]">
-                <Pill tone={l.action.includes('approve') || l.action.includes('grant') ? 'ok' : l.action.includes('reject') || l.action.includes('fail') || l.action.includes('revoke') ? 'danger' : 'brand'}>
+            {filteredLogs.map(l => (
+              <div key={l.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5 text-[12.5px] transition-colors hover:bg-soft/60">
+                <Pill tone={l.action.includes('approve') || l.action.includes('grant') ? 'ok' : l.action.includes('reject') || l.action.includes('fail') || l.action.includes('revoke') || l.action.includes('cancel') ? 'danger' : 'brand'}>
                   {l.action}
                 </Pill>
                 <span className="min-w-0 flex-1 truncate text-ink">{l.detail || '—'}</span>
