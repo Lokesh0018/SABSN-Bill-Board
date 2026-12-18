@@ -455,10 +455,14 @@ export async function runMigrations() {
 }
 
 const isCli = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(import.meta.dirname, 'migrate.js');
+// No top-level await: the host loads the server with require(), which refuses
+// any module graph that awaits at the top level.
 if (isCli) {
-  try {
-    await withContext(newContext(), runMigrations);
-  } catch (e) { console.error('✗ ' + (e?.message || e)); process.exitCode = 1; }
-  await closePool();
-  console.log(process.exitCode ? 'Stopped.' : 'Done.');
+  (async () => {
+    try {
+      await withContext(newContext(), runMigrations);
+    } catch (e) { console.error('✗ ' + (e?.message || e)); process.exitCode = 1; }
+    await closePool();
+    console.log(process.exitCode ? 'Stopped.' : 'Done.');
+  })();
 }
