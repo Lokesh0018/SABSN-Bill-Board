@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS settings (
   bill_gst_mode ENUM('add','incl') NOT NULL DEFAULT 'add',   -- GST added on top of the price, or inside it (the % comes from each GST number)
   plan          ENUM('monthly','quarterly','yearly') NULL,   -- app subscription (Settings → Subscription)
   plan_until    DATE         NULL,                        -- last day the plan covers
+  plan_started_at DATETIME   NULL,                        -- exact timestamp when approved package started
+  plan_expires_at DATETIME   NULL,                        -- exact timestamp when approved package expires
   updated_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT chk_settings_one CHECK (id = 1)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -28,7 +30,7 @@ CREATE TABLE IF NOT EXISTS settings (
 CREATE TABLE IF NOT EXISTS users (
   id            INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name          VARCHAR(60)  NOT NULL,
-  role          ENUM('owner','staff') NOT NULL,
+  role          ENUM('owner','staff','admin') NOT NULL,
   email         VARCHAR(120) NULL,                  -- login email (unique, lower case)
   phone         VARCHAR(10)  NOT NULL DEFAULT '',   -- shop mobile
   password_hash VARCHAR(255) NOT NULL,              -- bcrypt
@@ -78,10 +80,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   KEY idx_expires (expires)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Small saved values (e.g. which Pay later bills the owner has already seen).
+-- Small saved values & admin configuration (e.g. UPI ID, plans, dues seen).
 CREATE TABLE IF NOT EXISTS kv (
   k  VARCHAR(64)  NOT NULL PRIMARY KEY,
-  v  VARCHAR(255) NOT NULL
+  v  TEXT         NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Product categories (one row per name; products point to it)
@@ -225,38 +227,41 @@ CREATE TABLE IF NOT EXISTS gst_numbers (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Who did what (logins, bills cancelled, settings changed …).
--- Subscription payments made with Razorpay (Settings → Subscription / the plan screen)
+-- Subscription payments via Admin UPI ID (billboard user pays & submits UTR -> Admin verifies & approves)
 CREATE TABLE IF NOT EXISTS plan_payments (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   plan        ENUM('monthly','quarterly','yearly') NOT NULL,
+  plan_label  VARCHAR(60)  NOT NULL DEFAULT '',
+  months      TINYINT UNSIGNED NOT NULL DEFAULT 1,
   amount      DECIMAL(10,2) NOT NULL,
-  order_id    VARCHAR(40)  NULL,                    -- Razorpay order (order_…)
-  payment_id  VARCHAR(40)  NULL,                    -- Razorpay payment (pay_…), set when paid
-  status      ENUM('created','paid','refunded') NOT NULL DEFAULT 'created',
-  period_to   DATE         NULL,                    -- the plan's new end date, set when paid
-  note        VARCHAR(160) NOT NULL DEFAULT '',     -- how it was confirmed: checkout / webhook / status check
+  upi_id      VARCHAR(120) NOT NULL DEFAULT '',
+  utr         VARCHAR(60)  NULL,
+  payer_name  VARCHAR(80)  NOT NULL DEFAULT '',
+  user_note   VARCHAR(255) NOT NULL DEFAULT '',
+  status      ENUM('pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending',
+  period_from DATETIME     NULL,
+  period_to   DATETIME     NULL,
+  admin_note  VARCHAR(255) NOT NULL DEFAULT '',
   created_by  INT UNSIGNED NULL,
+  reviewed_by INT UNSIGNED NULL,
   created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  paid_at     DATETIME     NULL,
-  UNIQUE KEY uq_order (order_id),
-  UNIQUE KEY uq_payment (payment_id),
-  KEY idx_status (status, created_at)
+  reviewed_at DATETIME     NULL,
+  KEY idx_status (status, created_at),
+  KEY idx_utr (utr)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- AutoPay: a Razorpay subscription (UPI AutoPay / card / netbanking mandate) that renews the plan automatically
-CREATE TABLE IF NOT EXISTS plan_autopay (
-  id              INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  plan            ENUM('monthly','quarterly','yearly') NOT NULL,
-  subscription_id VARCHAR(40)  NOT NULL,              -- Razorpay subscription (sub_…)
-  status          VARCHAR(20)  NOT NULL DEFAULT 'created',   -- Razorpay's status: created / authenticated / active / halted / cancelled / completed
-  paid_applied    INT UNSIGNED NOT NULL DEFAULT 0,    -- charges already turned into plan time (Razorpay paid_count)
-  first_now       TINYINT(1)   NOT NULL DEFAULT 0,    -- 1 = the first charge was taken at checkout (no running plan then)
-  next_at         DATE         NULL,                  -- next automatic charge
-  method          VARCHAR(20)  NULL,                  -- upi / card / emandate
-  created_by      INT UNSIGNED NULL,
-  created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_sub (subscription_id)
+-- Notifications for Admin (/admin dashboard: payment submitted, plan expiry alerts, approvals)
+CREATE TABLE IF NOT EXISTS admin_notifications (
+  id         BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  type       VARCHAR(40)  NOT NULL,
+  title      VARCHAR(160) NOT NULL,
+  message    VARCHAR(500) NOT NULL DEFAULT '',
+  payment_id INT UNSIGNED NULL,
+  is_read    TINYINT(1)   NOT NULL DEFAULT 0,
+  created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  read_at    DATETIME     NULL,
+  KEY idx_read_at (is_read, created_at),
+  KEY idx_payment (payment_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS audit_log (

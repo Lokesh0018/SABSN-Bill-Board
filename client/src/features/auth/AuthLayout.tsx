@@ -12,7 +12,7 @@ const FEATURES: [typeof ReceiptText, string][] = [
 
 /** Public pages served by the server (server/src/pages.js): full page loads, not app screens */
 const PUBLIC_LINKS: [string, string][] = [
-  ['/pricing', 'Pricing'], ['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/refund', 'Refunds'], ['/shipping', 'Delivery'], ['/contact', 'Contact'],
+  ['/pricing', 'Pricing'], ['/terms', 'Terms'], ['/privacy', 'Privacy'], ['/refund', 'Refunds'], ['/shipping', 'Delivery'], ['/contact', 'Contact'], ['/admin', 'Admin'],
 ];
 
 /** Decorative mini dashboard on the green panel (shapes only, no real numbers) */

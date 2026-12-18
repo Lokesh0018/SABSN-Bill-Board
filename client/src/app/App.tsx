@@ -6,12 +6,25 @@ import { wireApiEvents } from './wireApiEvents';
 import { AuthGate } from '@/features/auth/AuthGate';
 import { PageLoader } from '@/components/ui';
 import { PlanScreen } from '@/features/subscription/SubscriptionSection';
-import { useSubscription } from '@/features/subscription/queries';
+import { useSubscription, useSubscriptionEvents } from '@/features/subscription/queries';
+import { AdminRoot } from '@/features/admin/AdminDashboard';
 import { DialogHost } from './DialogHost';
 
 wireApiEvents();
 
+function isAdminRoute() {
+  const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
+  const p = window.location.pathname;
+  const rel = base && p.startsWith(base) ? p.slice(base.length) || '/' : p;
+  return rel === '/admin' || rel.startsWith('/admin/');
+}
+
 export function App() {
+  if (isAdminRoute()) return <AdminRoot />;
+  return <ShopApp />;
+}
+
+function ShopApp() {
   const phase = useSession(s => s.phase);
   const boot = useSession(s => s.boot);
   useEffect(() => { boot(); }, [boot]);
@@ -27,6 +40,7 @@ export function App() {
  */
 function PlanGate() {
   const q = useSubscription();
+  useSubscriptionEvents(q.data?.expires_at, q.data?.active);
   if (q.isPending) return <PageLoader />;
   if (q.data && !q.data.active) return <><PlanScreen d={q.data} /><DialogHost /></>;
   return <RouterProvider router={router} />;

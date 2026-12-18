@@ -1,9 +1,9 @@
 /**
- * Payment security tests (subscription / Razorpay). No money moves and the real Razorpay account is never used:
- * a separate server is started on its own port with FAKE Razorpay keys and a known test webhook secret,
- * so every "is this payment real?" question to Razorpay fails, which is exactly what must block activation.
+ * UPI Subscription & Admin Verification / Approval end-to-end tests.
+ * Starts a dedicated server on port 8097 against local MySQL, verifies the full flow,
+ * and restores the original subscription/UPI/admin state in `after()`.
  *
- *   node --test tests/payments.test.mjs        (needs the local MySQL database; leaves the data as it was)
+ *   node --test tests/payments.test.mjs
  */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,102 +14,247 @@ import path from 'node:path';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PORT = 8097;
 const BASE = `http://127.0.0.1:${PORT}/api/`;
-const HOOK_SECRET = 'test-webhook-secret-' + crypto.randomBytes(8).toString('hex');
-const sign = body => crypto.createHmac('sha256', HOOK_SECRET).update(body).digest('hex');
+const OWNER_EMAIL = process.env.SHM_TEST_EMAIL || 'sabsnnursery@gmail.com';
+const OWNER_PASS = process.env.SHM_TEST_PASSWORD || 'sabsn@123';
+const TEST_ADMIN_EMAIL = `test-admin-${Date.now()}@example.com`;
+const TEST_ADMIN_PASS = 'AdminPass123';
+
 let srv;
+let snap = null;
+const createdPaymentIds = [];
+let createdAdminId = null;
 
 async function db(sql, args = []) {
   const { newContext, q, withContext } = await import('../server/src/core.js');
   return withContext(newContext(), () => q(sql, args));
 }
-const planNow = async () => (await db('SELECT plan, plan_until FROM settings WHERE id = 1')).row;
-const hook = (body, sig) => fetch(BASE + 'subscription/webhook', {
-  method: 'POST', headers: { 'Content-Type': 'application/json', ...(sig ? { 'X-Razorpay-Signature': sig } : {}) }, body,
-});
+
+function makeClient() {
+  const jar = new Map();
+  let csrf = '';
+  const cookieHeader = () => [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  async function call(method, route, { body, query } = {}) {
+    const url = new URL(route, BASE);
+    for (const [k, v] of Object.entries(query || {})) url.searchParams.set(k, String(v));
+    const res = await fetch(url, {
+      method,
+      redirect: 'manual',
+      headers: {
+        cookie: cookieHeader(),
+        ...(method !== 'GET' ? { 'content-type': 'application/json', 'x-csrf-token': csrf } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    for (const c of res.headers.getSetCookie()) {
+      const [kv, ...attrs] = c.split(';');
+      const i = kv.indexOf('=');
+      const k = kv.slice(0, i).trim(), v = kv.slice(i + 1).trim();
+      const exp = attrs.find(a => /^\s*expires=/i.test(a));
+      if (v === '' || (exp && new Date(exp.split('=')[1]) < new Date())) jar.delete(k);
+      else jar.set(k, v);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (data.csrf) csrf = data.csrf;
+    return { status: res.status, data };
+  }
+  return {
+    get: (r, query) => call('GET', r, { query }),
+    post: (r, body = {}) => call('POST', r, { body }),
+    setCsrf: t => { csrf = t; },
+    cookieHeader,
+  };
+}
 
 before(async () => {
+  // Snapshot original settings + kv UPI config so we restore cleanly
+  const setRow = (await db('SELECT plan, plan_until, plan_started_at, plan_expires_at FROM settings WHERE id = 1')).row;
+  const kvRows = (await db("SELECT k, v FROM kv WHERE k IN ('admin_upi_id','admin_upi_name','admin_pay_note')")).rows;
+  snap = { setRow, kvRows };
+
   srv = spawn(process.execPath, ['server/src/index.js'], {
-    cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, SHM_PORT: String(PORT), SHM_HTTPS_ONLY: 'false',
-      SHM_RAZORPAY_KEY_ID: 'rzp_test_FAKEFAKEFAKE00', SHM_RAZORPAY_KEY_SECRET: 'fake-secret-not-real', SHM_RAZORPAY_WEBHOOK_SECRET: HOOK_SECRET },
+    cwd: ROOT,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, SHM_PORT: String(PORT), SHM_HTTPS_ONLY: 'false' },
   });
-  for (let i = 0; i < 60; i++) {   // wait for it to listen
-    try { if ((await fetch(BASE + 'auth/me')).ok) return; } catch { /* not yet */ }
+  for (let i = 0; i < 60; i++) {
+    try { if ((await fetch(BASE + 'auth/me')).ok) break; } catch { /* wait */ }
     await new Promise(r => setTimeout(r, 250));
   }
-  throw new Error('test server did not start');
+  const check = await fetch(BASE + 'auth/me');
+  if (!check.ok) throw new Error('test server did not start');
 });
+
 after(async () => {
   srv?.kill();
+  if (snap) {
+    const s = snap.setRow;
+    await db('UPDATE settings SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
+      [s.plan, s.plan_until, s.plan_started_at, s.plan_expires_at]);
+    await db("DELETE FROM kv WHERE k IN ('admin_upi_id','admin_upi_name','admin_pay_note')");
+    for (const r of snap.kvRows) await db('INSERT INTO kv (k, v) VALUES (?, ?)', [r.k, r.v]);
+  }
+  if (createdPaymentIds.length) {
+    const ph = createdPaymentIds.map(() => '?').join(',');
+    await db(`DELETE FROM admin_notifications WHERE payment_id IN (${ph})`, createdPaymentIds);
+    await db(`DELETE FROM plan_payments WHERE id IN (${ph})`, createdPaymentIds);
+  }
+  if (createdAdminId) {
+    await db('DELETE FROM users WHERE id = ?', [createdAdminId]);
+  }
   const { closePool } = await import('../server/src/core.js');
   await closePool();
 });
 
-test('webhook without a signature is refused', async () => {
-  const r = await hook(JSON.stringify({ event: 'payment.captured' }));
-  assert.equal(r.status, 401);
-});
-
-test('webhook with a forged signature is refused', async () => {
-  const r = await hook(JSON.stringify({ event: 'payment.captured' }), 'a'.repeat(64));
-  assert.equal(r.status, 401);
-});
-
-test('webhook signed for a different body is refused (body tampering)', async () => {
-  const good = JSON.stringify({ event: 'order.paid', payload: { payment: { entity: { id: 'pay_AAAAAAAAAAAA', order_id: 'order_AAAAAAAAAAAA' } } } });
-  const r = await hook(good.replace('order_AAAA', 'order_BBBB'), sign(good));
-  assert.equal(r.status, 401);
-});
-
-test('validly signed webhook for an unknown order changes nothing', async () => {
-  const before_ = await planNow();
-  const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_NOPENOPENOPE', order_id: 'order_NOPENOPENOPE', amount: 99900 } } } });
-  const r = await hook(body, sign(body));
-  assert.equal(r.status, 200);
-  assert.deepEqual(await planNow(), before_);
-});
-
-test('validly signed webhook for a REAL open order does not activate without Razorpay confirming the payment', async () => {
-  const open = (await db("SELECT order_id FROM plan_payments WHERE status = 'created' AND order_id IS NOT NULL ORDER BY id DESC LIMIT 1")).row;
-  if (!open) return test.skip?.('no open order in this database');
-  const before_ = await planNow();
-  // the webhook secret is "known" here (as if it leaked): Razorpay itself must still confirm the payment
-  const body = JSON.stringify({ event: 'payment.captured', payload: { payment: { entity: { id: 'pay_FORGEDFORGED01', order_id: open.order_id, amount: 99900, status: 'captured' } } } });
-  await hook(body, sign(body));
-  assert.deepEqual(await planNow(), before_, 'plan must not change');
-  const row = (await db('SELECT status FROM plan_payments WHERE order_id = ?', [open.order_id])).row;
-  assert.equal(row.status, 'created', 'order must stay unpaid');
-});
-
-test('a replayed webhook is handled once (idempotent)', async () => {
-  const body = JSON.stringify({ event: 'order.paid', payload: { payment: { entity: { id: 'pay_REPLAYREPLAY', order_id: 'order_REPLAYREPLAY' } } } });
-  const a = await hook(body, sign(body)), b = await hook(body, sign(body));
-  assert.equal(a.status, 200); assert.equal(b.status, 200);
-});
-
-test('refund webhook for an unknown payment changes nothing', async () => {
-  const before_ = await planNow();
-  const body = JSON.stringify({ event: 'refund.processed', payload: { payment: { entity: { id: 'pay_UNKNOWNREF01', amount: 99900, amount_refunded: 99900 } } } });
-  assert.equal((await hook(body, sign(body))).status, 200);
-  assert.deepEqual(await planNow(), before_);
-});
-
-test('oversized webhook body is refused', async () => {
-  const big = JSON.stringify({ event: 'x', pad: 'x'.repeat(1_100_000) });
-  const r = await hook(big, sign(big));
-  assert.equal(r.status, 413);
-});
-
-test('payment routes need a logged-in session + CSRF token', async () => {
-  for (const route of ['subscription/order', 'subscription/verify', 'subscription/autopay', 'subscription/autopay/verify', 'subscription/autopay/cancel']) {
-    const r = await fetch(BASE + route, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ plan: 'yearly' }) });
-    assert.equal(r.status, 403, route);
+test('removed Razorpay routes return 404', async () => {
+  for (const r of ['subscription/order', 'subscription/verify', 'subscription/webhook', 'subscription/autopay', 'subscription/autopay/verify', 'subscription/autopay/cancel']) {
+    assert.equal((await fetch(BASE + r, { method: 'POST' })).status, 404, r);
+    assert.equal((await fetch(BASE + r)).status, 404, r);
   }
-  assert.equal((await fetch(BASE + 'subscription')).status, 401, 'plan status needs login');
 });
 
-test('webhook only answers POST', async () => {
-  assert.equal((await fetch(BASE + 'subscription/webhook')).status, 404);
+test('admin routes require admin authentication and CSRF token', async () => {
+  const anon = makeClient();
+  await anon.get('admin/me');
+  assert.equal((await anon.get('admin/overview')).status, 401);
+  assert.equal((await anon.get('admin/payments')).status, 401);
+  assert.equal((await anon.get('admin/notifications')).status, 401);
+
+  anon.setCsrf('');
+  assert.equal((await anon.post('admin/upi', { upi_id: 'x@upi', upi_name: 'X' })).status, 403);
+});
+
+test('full UPI payment -> notification -> reject -> resubmit -> verify & approve -> expiry lock cycle', async () => {
+  // 1. Clear plan so app starts locked
+  await db('UPDATE settings SET plan = NULL, plan_until = NULL, plan_started_at = NULL, plan_expires_at = NULL WHERE id = 1');
+
+  // 2. Owner logs in; cannot access billing or admin routes
+  const owner = makeClient();
+  await owner.get('auth/me');
+  const login = await owner.post('auth/login', { email: OWNER_EMAIL, password: OWNER_PASS, install: 'paytest' + crypto.randomBytes(5).toString('hex') });
+  assert.equal(login.status, 200, JSON.stringify(login.data));
+
+  assert.equal((await owner.get('dashboard')).status, 402, 'billing locked without active plan');
+  assert.equal((await owner.get('bills')).status, 402, 'bills locked without active plan');
+  assert.equal((await owner.get('admin/overview')).status, 401, 'owner cannot access admin APIs');
+
+  // 3. Admin logs in (create temporary admin if none exists yet, or use temporary admin)
+  const admin = makeClient();
+  const me = await admin.get('admin/me');
+  assert.equal(me.status, 200);
+  if (me.data.setup) {
+    const su = await admin.post('admin/setup', { name: 'Test Admin', email: TEST_ADMIN_EMAIL, password: TEST_ADMIN_PASS, install: 'adm' + crypto.randomBytes(5).toString('hex') });
+    assert.equal(su.status, 200, JSON.stringify(su.data));
+    createdAdminId = su.data.admin.id;
+  } else {
+    const { passwordHash } = await import('../server/src/core.js');
+    const ins = await db("INSERT INTO users (name, role, email, phone, password_hash) VALUES ('Test Admin', 'admin', ?, '', ?)", [TEST_ADMIN_EMAIL, passwordHash(TEST_ADMIN_PASS)]);
+    createdAdminId = Number(ins.insertId);
+    const al = await admin.post('admin/login', { email: TEST_ADMIN_EMAIL, password: TEST_ADMIN_PASS, install: 'adm' + crypto.randomBytes(5).toString('hex') });
+    assert.equal(al.status, 200, JSON.stringify(al.data));
+  }
+
+  // 4. Admin sets UPI ID
+  const upiRes = await admin.post('admin/upi', { upi_id: 'sabsn.test@okaxis', upi_name: 'SABSN Test Admin', pay_note: 'Verify in 5 mins' });
+  assert.equal(upiRes.status, 200, JSON.stringify(upiRes.data));
+
+  const sub1 = await owner.get('subscription');
+  assert.equal(sub1.status, 200);
+  assert.equal(sub1.data.active, false);
+  assert.equal(sub1.data.upi.configured, true);
+  assert.equal(sub1.data.upi.upi_id, 'sabsn.test@okaxis');
+
+  // 4.5 Open real-time SSE streams for Admin & Owner to verify instant push notifications
+  const readSseEvent = async (res, matchType) => {
+    const reader = res.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const { value, done } = await Promise.race([
+        reader.read(),
+        new Promise(r => setTimeout(() => r({ value: undefined, done: true }), 5000)),
+      ]);
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      for (const block of buf.split('\n\n')) {
+        const line = block.split('\n').find(l => l.startsWith('data: '));
+        if (line) {
+          const parsed = JSON.parse(line.slice(6));
+          if (parsed.type === matchType) { reader.cancel().catch(() => {}); return parsed; }
+        }
+      }
+    }
+    reader.cancel().catch(() => {});
+    throw new Error(`Timed out waiting for SSE event ${matchType}`);
+  };
+  const adminSseRes = await fetch(BASE + 'admin/events', { headers: { cookie: admin.cookieHeader() } });
+  assert.equal(adminSseRes.status, 200, 'admin SSE connected');
+  const adminEventPromise = readSseEvent(adminSseRes, 'payment_notify');
+
+  // 5. Owner submits UPI payment notification -> Admin notified in real time, billing STILL LOCKED
+  const utr1 = 'UTRTEST' + Date.now();
+  const pay1 = await owner.post('subscription/pay-notify', { plan: 'monthly', utr: utr1, payer_name: 'Test Shop', user_note: 'Paid via GPay' });
+  assert.equal(pay1.status, 200, JSON.stringify(pay1.data));
+  const pid1 = pay1.data.payment.id;
+  createdPaymentIds.push(pid1);
+  assert.equal(pay1.data.payment.status, 'pending');
+  const pushedAdminEv = await adminEventPromise;
+  assert.equal(pushedAdminEv.payment_id, pid1, 'admin SSE received payment_notify immediately');
+
+  // Duplicate pending request blocked
+  assert.equal((await owner.post('subscription/pay-notify', { plan: 'monthly', utr: utr1 })).status, 409);
+
+  // Billing MUST remain locked until Admin verifies & approves
+  assert.equal((await owner.get('dashboard')).status, 402, 'still locked while pending admin verification');
+
+  // Admin sees notification & pending payment
+  const notifs = await admin.get('admin/notifications');
+  assert.equal(notifs.status, 200);
+  assert.ok(notifs.data.unread_count >= 1, 'admin receives unread notification');
+  assert.ok(notifs.data.notifications.some(n => n.payment_id === pid1), 'notification linked to payment');
+
+  // 6. Admin rejects first payment -> user stays locked and sees rejection reason
+  const rej = await admin.post('admin/payments/reject', { id: pid1, reason: 'UTR not found in bank statement' });
+  assert.equal(rej.status, 200, JSON.stringify(rej.data));
+  assert.equal(rej.data.payment.status, 'rejected');
+  assert.equal((await owner.get('dashboard')).status, 402, 'still locked after rejection');
+  const subAfterRej = await owner.get('subscription');
+  assert.equal(subAfterRej.data.latest_rejected?.id, pid1);
+  assert.match(subAfterRej.data.latest_rejected?.admin_note || '', /not found/);
+
+  // 7. Owner submits valid payment -> Admin verifies & approves -> package starts from approval time & unlocks billing!
+  const utr2 = 'UTRGOOD' + Date.now();
+  const pay2 = await owner.post('subscription/pay-notify', { plan: 'monthly', utr: utr2, payer_name: 'Test Shop' });
+  assert.equal(pay2.status, 200, JSON.stringify(pay2.data));
+  const pid2 = pay2.data.payment.id;
+  createdPaymentIds.push(pid2);
+
+  const subSseRes = await fetch(BASE + 'subscription/events', { headers: { cookie: owner.cookieHeader() } });
+  assert.equal(subSseRes.status, 200, 'subscription SSE connected');
+  const approvedEventPromise = readSseEvent(subSseRes, 'approved');
+
+  const appRes = await admin.post('admin/payments/approve', { id: pid2, admin_note: 'Verified in UPI statement' });
+  assert.equal(appRes.status, 200, JSON.stringify(appRes.data));
+  assert.equal(appRes.data.payment.status, 'approved');
+  assert.ok(appRes.data.payment.period_from, 'period_from set at approval time');
+  assert.ok(appRes.data.payment.period_to, 'period_to set from approval time');
+  assert.equal(appRes.data.subscription.active, true);
+  const pushedApproveEv = await approvedEventPromise;
+  assert.equal(pushedApproveEv.payment_id, pid2, 'owner SSE received approved event immediately');
+
+  // Double-approval is rejected (409)
+  assert.equal((await admin.post('admin/payments/approve', { id: pid2 })).status, 409);
+
+  // Billing is now UNLOCKED!
+  const dash = await owner.get('dashboard');
+  assert.equal(dash.status, 200, 'billing unlocked immediately after admin approval');
+
+  // 8. Simulate expiry -> billing immediately locks again!
+  await db('UPDATE settings SET plan_expires_at = DATE_SUB(NOW(), INTERVAL 1 MINUTE), plan_until = DATE_SUB(CURDATE(), INTERVAL 1 DAY) WHERE id = 1');
+  const subExpired = await owner.get('subscription');
+  assert.equal(subExpired.data.active, false);
+  assert.equal(subExpired.data.state, 'ended');
+  assert.equal((await owner.get('dashboard')).status, 402, 'billing locks immediately after package expiry');
 });
 
 test('test prices are ignored on a live (https_only) server', async () => {
@@ -117,7 +262,9 @@ test('test prices are ignored on a live (https_only) server', async () => {
     const p = spawn(process.execPath, ['--input-type=module', '-e',
       "const { plansNow } = await import('./server/src/modules/subscription.js'); console.log(JSON.stringify(plansNow().map(x => x.price)));"],
     { cwd: ROOT, env: { ...process.env, SHM_PLAN_TEST_PRICES: '{"monthly":1}', ...env } });
-    let out = ''; p.stdout.on('data', d => { out += d; }); p.on('close', () => { try { resolve(JSON.parse(out.trim().split('\n').pop())); } catch (e) { reject(e); } });
+    let out = '';
+    p.stdout.on('data', d => { out += d; });
+    p.on('close', () => { try { resolve(JSON.parse(out.trim().split('\n').pop())); } catch (e) { reject(e); } });
   });
   assert.deepEqual(await run({ SHM_HTTPS_ONLY: 'true' }), [999, 2699, 9999], 'live server: real prices');
   assert.deepEqual(await run({ SHM_HTTPS_ONLY: 'false' }), [1, 2699, 9999], 'local: test price allowed');

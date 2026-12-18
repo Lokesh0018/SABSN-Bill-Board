@@ -74,7 +74,7 @@ if (!keepOld) {
   }
   const conf = {
     https_only: false, log_dir: '.dev/logs', data_dir: '.dev/data',
-    ...Object.fromEntries(Object.entries(old).filter(([k]) => !/^(tg_|rzp_|seller_|support_|key_secret|site_url|test_price)/.test(k))),   // keys of removed features
+    ...Object.fromEntries(Object.entries(old).filter(([k]) => !/^(tg_|rzp_|razorpay_|seller_|support_|key_secret|site_url|test_price)/.test(k))),   // keys of removed features
     db_host: db.host, db_port: db.port, db_name: db.name, db_user: db.user, db_pass: db.pass,
   };
   fs.writeFileSync(FILE, JSON.stringify(conf, null, 2) + '\n', { mode: 0o600 });

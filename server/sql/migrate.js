@@ -248,43 +248,92 @@ async function duesColumn() {
   }
 }
 
-/** Subscription: settings.plan + settings.plan_until (the plan_payments table comes from schema.sql). */
+/** Subscription & Admin UPI approval upgrade (safe to run repeatedly). */
 async function subscriptionColumns() {
-  // the first version of plan_payments (manual UPI reference) → the Razorpay layout, only while it is still empty
-  if (await hasCol('plan_payments', 'utr')) {
+  // 1. users.role: allow 'admin'
+  const roleType = (await q("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'role'")).col;
+  if (roleType && !String(roleType).includes("'admin'")) {
+    if (DRY) console.log("would add 'admin' to users.role");
+    else { await q("ALTER TABLE `users` MODIFY `role` ENUM('owner','staff','admin') NOT NULL"); console.log("users.role: + 'admin'"); }
+  }
+
+  // 2. kv.v: widen to TEXT for admin plans / settings JSON
+  const kvType = (await q("SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'kv' AND COLUMN_NAME = 'v'")).col;
+  if (kvType && String(kvType).toLowerCase() !== 'text') {
+    if (DRY) console.log('would widen kv.v to TEXT');
+    else { await q('ALTER TABLE `kv` MODIFY `v` TEXT NOT NULL'); console.log('kv.v widened to TEXT'); }
+  }
+
+  // 3. settings: plan, plan_until, plan_started_at, plan_expires_at
+  if (!(await hasCol('settings', 'plan_until'))) {
+    if (DRY) console.log('would add settings.plan, settings.plan_until');
+    else { await q("ALTER TABLE `settings` ADD COLUMN `plan` ENUM('monthly','quarterly','yearly') NULL AFTER `bill_gst_mode`, ADD COLUMN `plan_until` DATE NULL AFTER `plan`"); console.log('added settings.plan, settings.plan_until'); }
+  }
+  if (!(await hasCol('settings', 'plan_started_at'))) {
+    if (DRY) console.log('would add settings.plan_started_at, settings.plan_expires_at');
+    else {
+      await q("ALTER TABLE `settings` ADD COLUMN `plan_started_at` DATETIME NULL AFTER `plan_until`, ADD COLUMN `plan_expires_at` DATETIME NULL AFTER `plan_started_at`");
+      await q("UPDATE `settings` SET `plan_expires_at` = CONCAT(`plan_until`, ' 23:59:59') WHERE `plan_until` IS NOT NULL AND `plan_expires_at` IS NULL");
+      console.log('added settings.plan_started_at, settings.plan_expires_at');
+    }
+  }
+
+  // 4. plan_payments: convert legacy Razorpay columns to UPI + Admin verification layout
+  if (await hasCol('plan_payments', 'order_id') && !(await hasCol('plan_payments', 'utr'))) {
     const n = Number((await q('SELECT COUNT(*) FROM plan_payments')).col);
-    if (n) console.log(`kept plan_payments (manual UPI layout): it has ${n} rows`);
-    else if (DRY) console.log('would rebuild plan_payments for Razorpay');
-    else { await q('DROP TABLE plan_payments'); await q(`CREATE TABLE IF NOT EXISTS plan_payments (
+    if (DRY) console.log(`would upgrade plan_payments to UPI verification layout (${n} rows)`);
+    else if (n === 0) {
+      await q('DROP TABLE plan_payments');
+      await q(`CREATE TABLE IF NOT EXISTS plan_payments (
   id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   plan        ENUM('monthly','quarterly','yearly') NOT NULL,
+  plan_label  VARCHAR(60)  NOT NULL DEFAULT '',
+  months      TINYINT UNSIGNED NOT NULL DEFAULT 1,
   amount      DECIMAL(10,2) NOT NULL,
-  order_id    VARCHAR(40)  NULL,                    -- Razorpay order (order_…)
-  payment_id  VARCHAR(40)  NULL,                    -- Razorpay payment (pay_…), set when paid
-  status      ENUM('created','paid','refunded') NOT NULL DEFAULT 'created',
-  period_to   DATE         NULL,                    -- the plan's new end date, set when paid
-  note        VARCHAR(160) NOT NULL DEFAULT '',     -- how it was confirmed: checkout / webhook / status check
+  upi_id      VARCHAR(120) NOT NULL DEFAULT '',
+  utr         VARCHAR(60)  NULL,
+  payer_name  VARCHAR(80)  NOT NULL DEFAULT '',
+  user_note   VARCHAR(255) NOT NULL DEFAULT '',
+  status      ENUM('pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending',
+  period_from DATETIME     NULL,
+  period_to   DATETIME     NULL,
+  admin_note  VARCHAR(255) NOT NULL DEFAULT '',
   created_by  INT UNSIGNED NULL,
+  reviewed_by INT UNSIGNED NULL,
   created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  paid_at     DATETIME     NULL,
-  UNIQUE KEY uq_order (order_id),
-  UNIQUE KEY uq_payment (payment_id),
-  KEY idx_status (status, created_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`); console.log('plan_payments rebuilt for Razorpay'); }
+  reviewed_at DATETIME     NULL,
+  KEY idx_status (status, created_at),
+  KEY idx_utr (utr)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+      console.log('plan_payments rebuilt for UPI + Admin verification');
+    } else {
+      await q(`ALTER TABLE \`plan_payments\`
+        ADD COLUMN \`plan_label\` VARCHAR(60) NOT NULL DEFAULT '' AFTER \`plan\`,
+        ADD COLUMN \`months\` TINYINT UNSIGNED NOT NULL DEFAULT 1 AFTER \`plan_label\`,
+        ADD COLUMN \`upi_id\` VARCHAR(120) NOT NULL DEFAULT '' AFTER \`amount\`,
+        ADD COLUMN \`utr\` VARCHAR(60) NULL AFTER \`upi_id\`,
+        ADD COLUMN \`payer_name\` VARCHAR(80) NOT NULL DEFAULT '' AFTER \`utr\`,
+        ADD COLUMN \`user_note\` VARCHAR(255) NOT NULL DEFAULT '' AFTER \`payer_name\`,
+        ADD COLUMN \`period_from\` DATETIME NULL AFTER \`status\`,
+        ADD COLUMN \`admin_note\` VARCHAR(255) NOT NULL DEFAULT '' AFTER \`period_to\`,
+        ADD COLUMN \`reviewed_by\` INT UNSIGNED NULL AFTER \`created_by\`,
+        ADD COLUMN \`reviewed_at\` DATETIME NULL AFTER \`created_at\`,
+        MODIFY \`status\` ENUM('created','paid','refunded','pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending',
+        MODIFY \`period_to\` DATETIME NULL`);
+      await q("UPDATE `plan_payments` SET `utr` = COALESCE(`payment_id`, `order_id`), `admin_note` = `note`, `reviewed_at` = `paid_at`, `status` = CASE `status` WHEN 'paid' THEN 'approved' WHEN 'refunded' THEN 'rejected' ELSE 'cancelled' END");
+      await q("ALTER TABLE `plan_payments` MODIFY `status` ENUM('pending','approved','rejected','cancelled') NOT NULL DEFAULT 'pending'");
+      console.log('plan_payments upgraded to UPI + Admin verification');
+    }
   }
-  if ((await tablesOf()).has('plan_autopay') && !(await hasCol('plan_autopay', 'first_now'))) {
-    if (DRY) console.log('would add plan_autopay.first_now');
-    else { await q('ALTER TABLE `plan_autopay` ADD COLUMN `first_now` TINYINT(1) NOT NULL DEFAULT 0 AFTER `paid_applied`'); console.log('added plan_autopay.first_now'); }
+
+  // 5. Remove unused Razorpay KV keys & empty plan_autopay table
+  if (!DRY) {
+    await q("DELETE FROM `kv` WHERE `k` LIKE 'rzp\\_%'");
+    if ((await tablesOf()).has('plan_autopay')) {
+      const apCount = Number((await q('SELECT COUNT(*) FROM plan_autopay')).col);
+      if (apCount === 0) { await q('DROP TABLE plan_autopay'); console.log('dropped unused plan_autopay'); }
+    }
   }
-  const st = (await q("SELECT COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plan_payments' AND COLUMN_NAME = 'status'")).col;
-  if (st && !String(st).includes('refunded')) {
-    if (DRY) console.log("would add 'refunded' to plan_payments.status");
-    else { await q("ALTER TABLE `plan_payments` MODIFY `status` ENUM('created','paid','refunded') NOT NULL DEFAULT 'created'"); console.log("plan_payments.status: + 'refunded'"); }
-  }
-  if (await hasCol('settings', 'plan_until')) return;
-  if (DRY) return console.log('would add settings.plan, settings.plan_until (subscription)');
-  await q("ALTER TABLE `settings` ADD COLUMN `plan` ENUM('monthly','quarterly','yearly') NULL AFTER `bill_gst_mode`, ADD COLUMN `plan_until` DATE NULL AFTER `plan`");
-  console.log('added settings.plan, settings.plan_until (subscription)');
 }
 
 try {

@@ -1,5 +1,6 @@
 import { apiEvents } from '@/api/client';
 import { useSession } from '@/stores/session';
+import { useAdminSession } from '@/features/admin/adminStore';
 import { closeAllDialogs } from '@/stores/dialogs';
 import { queryClient } from './queryClient';
 
@@ -10,6 +11,10 @@ export function wireApiEvents() {
   apiEvents.onUnauthorized = msg => {
     const s = useSession.getState();
     if (s.phase === 'app') { closeAllDialogs(); queryClient.clear(); s.showLogin(msg || 'Please log in again.'); }
+  };
+  apiEvents.onAdminUnauthorized = msg => {
+    const s = useAdminSession.getState();
+    if (s.phase === 'app') { closeAllDialogs(); s.showLogin(msg || 'Please log in again.'); }
   };
   apiEvents.onPlanRequired = () => { queryClient.invalidateQueries({ queryKey: ['subscription'] }); };   // the plan ended: App shows the plan screen
   apiEvents.onMutated = () => {

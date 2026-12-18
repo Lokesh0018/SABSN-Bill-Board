@@ -1,0 +1,541 @@
+/**
+ * Admin Dashboard API (/admin):
+ *   - Separate admin authentication (role = 'admin', independent of shop owner login & plan gate)
+ *   - UPI ID & Plan configuration
+ *   - Live notifications when billboard user submits UPI payment
+ *   - Payment verification & approval (starts package time from approval timestamp) or rejection
+ *   - Manual access grant / lock, shop usage overview, device management, audit log, CSV export
+ */
+import {
+  audit, begin, body, clientIp, commit, date, fail, kvPut, needAdmin, adminMe, now, out,
+  passwordHash, passwordVerify, q, qr, qs, randomHex, randomInt, rollback, sendCsv,
+  session, sessionRegenerate, sessionSet, sleep, strOf, vInt, vStr, vEmail,
+} from '../core.js';
+import { plansConfig, subscriptionState, upiConfig, BASE_PLANS } from './subscription.js';
+import { trustedDeviceId } from './auth.js';
+import { deviceAdd } from './devices.js';
+import { emitSubscription } from './events.js';
+
+const UPI_RE = /^[a-zA-Z0-9._-]{2,64}@[a-zA-Z0-9.-]{2,64}$/;
+const DUMMY_HASH = '$2y$10$rfOeKfShlN6JoZ6y/n.zcu3oGDTPKDBPxqYWJhu.C7Uec/3dr/NeO';
+
+async function adminRow() {
+  return (await q("SELECT id, name, role, email, password_hash, login_ver FROM {users} WHERE role = 'admin' AND active = 1 ORDER BY id LIMIT 1")).row;
+}
+
+function vAdminPassword(v, field = 'Password') {
+  if (typeof v !== 'string') fail(`${field}: please type a password`);
+  if ([...v].length < 8 || !/\p{L}/u.test(v) || !/\d/.test(v)) fail(`${field} needs at least 8 characters, with letters and numbers.`);
+  if ([...v].length > 64) fail(`${field} is too long (max 64).`);
+  return v;
+}
+
+async function adminLoginBlocked(dev, ip) {
+  const ipn = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE ip = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [ip])).col);
+  if (ipn >= 10) return 'Too many wrong passwords. Try again in 15 minutes.';
+  if (dev) {
+    const n = Number((await q('SELECT COUNT(*) FROM {login_attempts} WHERE device_id = ? AND success = 0 AND at > NOW() - INTERVAL 15 MINUTE', [Number(dev)])).col);
+    if (n >= 5) return 'Too many wrong passwords. Try again in 15 minutes.';
+  }
+  return null;
+}
+
+async function finishAdminLogin(u) {
+  const cur = session();
+  await sessionRegenerate();
+  sessionSet({
+    ...(cur.uid ? { uid: cur.uid, dev: cur.dev, ver: cur.ver } : {}),
+    admin_uid: Number(u.id),
+    admin_ver: Number(u.login_ver ?? 0),
+    last: now(),
+    born: now(),
+    csrf: randomHex(32),
+  });
+  await q('UPDATE {users} SET last_login = NOW() WHERE id = ?', [Number(u.id)]);
+  out({ admin: { id: Number(u.id), name: u.name, email: u.email, role: 'admin' }, csrf: session().csrf });
+}
+
+/* ---------------- Admin Auth ---------------- */
+
+export async function rAdminMe() {
+  const [admin, hasAdmin] = await Promise.all([adminMe(), adminRow()]);
+  out({ admin, setup: !hasAdmin, csrf: session().csrf });
+}
+
+export async function rAdminSetup() {
+  const b = body();
+  const ip = clientIp();
+  await q("SELECT GET_LOCK('sabsn_admin_setup', 10)");
+  if (await adminRow()) fail('Admin account is already set up. Please log in.', 409);
+  const dev = await trustedDeviceId();
+  const why = await adminLoginBlocked(dev, ip);
+  if (why) fail(why, 429);
+
+  const name = vStr(b.name ?? 'Admin', 'Admin name', 60, true);
+  const email = vEmail(b.email ?? '');
+  if (!email) fail('Please enter an admin email address.');
+  const dup = (await q('SELECT 1 FROM {users} WHERE email = ? LIMIT 1', [email])).col;
+  if (dup) fail('This email is already used by the shop login. Use a separate admin email.', 409);
+  const pass = vAdminPassword(b.password ?? null);
+
+  const res = await q("INSERT INTO {users} (name, role, email, phone, password_hash) VALUES (?, 'admin', ?, '', ?)", [name, email, passwordHash(pass)]);
+  const id = Number(res.insertId);
+  if (!dev) await deviceAdd(strOf(b.install ?? '', 'Install'));
+  await audit(id, 'admin_setup', `Admin account created (${email})`);
+  const row = (await q('SELECT id, name, email, role, login_ver FROM {users} WHERE id = ?', [id])).row;
+  await finishAdminLogin(row);
+}
+
+export async function rAdminLogin() {
+  const b = body();
+  const email = (typeof b.email === 'string' ? b.email : '').trim().toLowerCase();
+  const pass = typeof b.password === 'string' ? b.password : '';
+  const ip = clientIp();
+  if (!email || !pass) fail('Please enter your admin email and password.');
+
+  let dev = await trustedDeviceId();
+  await q("SELECT GET_LOCK('sabsn_admin_login', 10)");
+  const why = await adminLoginBlocked(dev, ip);
+  if (why) fail(why, 429);
+
+  const u = email.length <= 120
+    ? (await q("SELECT id, name, email, role, password_hash, login_ver FROM {users} WHERE email = ? AND active = 1 AND role = 'admin'", [email])).row
+    : null;
+  const ok = !!u && passwordVerify(pass, u.password_hash ?? DUMMY_HASH);
+  await q('INSERT INTO {login_attempts} (ip, device_id, success, at) VALUES (?, ?, ?, NOW())', [ip, dev, ok ? 1 : 0]);
+  if (!ok) {
+    await sleep(randomInt(250, 450));
+    await audit(null, 'admin_login_fail', ip);
+    fail('Wrong admin email or password.', 401);
+  }
+  if (!dev) [dev] = await deviceAdd(strOf(b.install ?? '', 'Install'));
+  await audit(Number(u.id), 'admin_login', email);
+  await finishAdminLogin(u);
+}
+
+export async function rAdminLogout() {
+  const a = await adminMe();
+  if (a) await audit(Number(a.id), 'admin_logout');
+  const cur = session();
+  const next = cur.uid ? { uid: cur.uid, dev: cur.dev, ver: cur.ver, last: cur.last, born: cur.born } : {};
+  await sessionRegenerate();
+  next.csrf = randomHex(32);
+  sessionSet(next);
+  out({ ok: true, csrf: next.csrf });
+}
+
+export async function rAdminPassword() {
+  const a = await needAdmin();
+  const b = body();
+  const oldPass = typeof b.old === 'string' ? b.old : '';
+  if (!oldPass) fail('Please enter your current password.');
+  const row = (await q("SELECT id, password_hash FROM {users} WHERE id = ? AND role = 'admin' AND active = 1", [a.id])).row;
+  if (!row || !passwordVerify(oldPass, row.password_hash)) { await sleep(300); fail('Wrong current password.', 403); }
+  const nw = vAdminPassword(b.new ?? null, 'New password');
+  await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [passwordHash(nw), a.id]);
+  const newVer = Number((await q('SELECT login_ver FROM {users} WHERE id = ?', [a.id])).col);
+  session().admin_ver = newVer;
+  await audit(a.id, 'admin_password_change');
+  out({ ok: true });
+}
+
+export async function rAdminEmail() {
+  const a = await needAdmin();
+  const b = body();
+  const pass = typeof b.password === 'string' ? b.password : '';
+  if (!pass) fail('Please enter your password.');
+  const row = (await q("SELECT id, email, password_hash FROM {users} WHERE id = ? AND role = 'admin' AND active = 1", [a.id])).row;
+  if (!row || !passwordVerify(pass, row.password_hash)) { await sleep(300); fail('Wrong password.', 403); }
+  const email = vEmail(b.email ?? '');
+  if (!email) fail('Please enter a valid email address.');
+  const taken = (await q('SELECT 1 FROM {users} WHERE email = ? AND id <> ? LIMIT 1', [email, a.id])).col;
+  if (taken) fail('This email is already used by another account.', 409);
+  await q('UPDATE {users} SET email = ? WHERE id = ?', [email, a.id]);
+  await audit(a.id, 'admin_email_change', `${row.email || ''} -> ${email}`);
+  out({ ok: true, email });
+}
+
+/* ---------------- Overview ---------------- */
+
+const mapPayment = r => ({
+  id: Number(r.id),
+  plan: r.plan,
+  plan_label: r.plan_label || r.plan,
+  months: Number(r.months || 1),
+  amount: Number(r.amount),
+  upi_id: String(r.upi_id || ''),
+  utr: r.utr ? String(r.utr) : '',
+  payer_name: String(r.payer_name || ''),
+  user_note: String(r.user_note || ''),
+  status: r.status,
+  period_from: r.period_from ? String(r.period_from).slice(0, 19) : null,
+  period_to: r.period_to ? String(r.period_to).slice(0, 19) : null,
+  admin_note: String(r.admin_note || ''),
+  created_at: r.created_at ? String(r.created_at).slice(0, 19) : null,
+  reviewed_at: r.reviewed_at ? String(r.reviewed_at).slice(0, 19) : null,
+});
+
+export async function rAdminOverview() {
+  await needAdmin();
+  const [
+    sub, upi, plans,
+    payStats, unreadNotifs,
+    shopRow, ownerUser, billStats, prodCount, custCount, devCount,
+    pendingRows, notifRows, auditRows,
+  ] = await Promise.all([
+    subscriptionState(),
+    upiConfig(),
+    plansConfig(true),
+    qr(`SELECT
+          COALESCE(SUM(status = 'pending'), 0) AS pending_count,
+          COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) AS pending_amount,
+          COALESCE(SUM(status = 'approved'), 0) AS approved_count,
+          COALESCE(SUM(CASE WHEN status = 'approved' THEN amount ELSE 0 END), 0) AS approved_amount,
+          COALESCE(SUM(status = 'rejected'), 0) AS rejected_count
+        FROM {plan_payments}`).then(r => r.row || {}),
+    qr('SELECT COUNT(*) FROM {admin_notifications} WHERE is_read = 0').then(r => Number(r.col)),
+    qr('SELECT shop_name, phone1 FROM {settings} WHERE id = 1').then(r => r.row || {}),
+    qr("SELECT email, phone, last_login FROM {users} WHERE role = 'owner' AND active = 1 ORDER BY id LIMIT 1").then(r => r.row || {}),
+    qr("SELECT COUNT(*) AS bills_total, COALESCE(SUM(total), 0) AS sales_total, COALESCE(SUM(bill_date = CURDATE()), 0) AS bills_today FROM {bills} WHERE status = 'ok'").then(r => r.row || {}),
+    qr('SELECT COUNT(*) FROM {products} WHERE active = 1').then(r => Number(r.col)),
+    qr('SELECT COUNT(*) FROM {customers}').then(r => Number(r.col)),
+    qr('SELECT COUNT(*) FROM {devices} WHERE revoked = 0').then(r => Number(r.col)),
+    qr("SELECT * FROM {plan_payments} WHERE status = 'pending' ORDER BY id DESC LIMIT 10").then(r => r.rows),
+    qr('SELECT id, type, title, message, payment_id, is_read, created_at FROM {admin_notifications} ORDER BY id DESC LIMIT 8').then(r => r.rows),
+    qr(`SELECT a.id, a.action, a.detail, a.ip, a.at, u.name AS user_name, u.role AS user_role
+          FROM {audit_log} a LEFT JOIN {users} u ON u.id = a.user_id
+         ORDER BY a.id DESC LIMIT 12`).then(r => r.rows),
+  ]);
+
+  out({
+    subscription: sub,
+    upi,
+    plans,
+    stats: {
+      pending_count: Number(payStats.pending_count || 0),
+      pending_amount: Number(payStats.pending_amount || 0),
+      approved_count: Number(payStats.approved_count || 0),
+      approved_amount: Number(payStats.approved_amount || 0),
+      rejected_count: Number(payStats.rejected_count || 0),
+      unread_notifications: unreadNotifs,
+    },
+    shop: {
+      shop_name: String(shopRow.shop_name || 'SABSN Billing'),
+      owner_email: String(ownerUser.email || ''),
+      owner_phone: String(ownerUser.phone || shopRow.phone1 || ''),
+      owner_last_login: ownerUser.last_login ? String(ownerUser.last_login).slice(0, 19) : null,
+      bills_total: Number(billStats.bills_total || 0),
+      bills_today: Number(billStats.bills_today || 0),
+      sales_total: Number(billStats.sales_total || 0),
+      products_active: prodCount,
+      customers_total: custCount,
+      devices_active: devCount,
+    },
+    pending_payments: pendingRows.map(mapPayment),
+    recent_notifications: notifRows.map(n => ({
+      id: Number(n.id), type: n.type, title: n.title, message: n.message,
+      payment_id: n.payment_id ? Number(n.payment_id) : null,
+      is_read: !!n.is_read, created_at: String(n.created_at).slice(0, 19),
+    })),
+    recent_audit: auditRows.map(a => ({
+      id: Number(a.id), action: a.action, detail: a.detail, ip: a.ip,
+      at: String(a.at).slice(0, 19), user_name: a.user_name || 'System', user_role: a.user_role || '',
+    })),
+  });
+}
+
+/* ---------------- UPI & Plans Configuration ---------------- */
+
+export async function rAdminConfigGet() {
+  await needAdmin();
+  out({ upi: await upiConfig(), plans: await plansConfig(true) });
+}
+
+export async function rAdminUpiSave() {
+  const a = await needAdmin();
+  const b = body();
+  const upiId = vStr(b.upi_id ?? '', 'UPI ID', 120, true).replace(/\s+/g, '');
+  if (!UPI_RE.test(upiId)) fail('Enter a valid UPI ID (for example: name@okaxis or merchant@upi).');
+  const upiName = vStr(b.upi_name ?? 'SABSN Billing', 'Payee name', 80, true);
+  const payNote = vStr(b.pay_note ?? '', 'Payment instructions', 240);
+
+  await Promise.all([
+    kvPut('admin_upi_id', upiId),
+    kvPut('admin_upi_name', upiName),
+    kvPut('admin_pay_note', payNote),
+  ]);
+  await audit(a.id, 'admin_upi_save', `${upiId} (${upiName})`);
+  emitSubscription('config_updated');
+  out({ ok: true, upi: await upiConfig() });
+}
+
+export async function rAdminPlansSave() {
+  const a = await needAdmin();
+  const b = body();
+  const incoming = Array.isArray(b.plans) ? b.plans : null;
+  if (!incoming) fail('Plans list is required.');
+
+  const outPlans = BASE_PLANS.map(base => {
+    const item = incoming.find(x => x && x.id === base.id) || {};
+    const label = vStr(item.label ?? base.label, `${base.label} label`, 40, true);
+    const months = vInt(item.months ?? base.months, `${base.label} months`, 1, 36);
+    const price = vInt(item.price ?? base.price, `${base.label} price`, 1, 1_000_000);
+    const active = item.active === undefined ? true : !!item.active;
+    return { id: base.id, label, months, price, active };
+  });
+  if (!outPlans.some(p => p.active)) fail('At least one subscription plan must stay active.');
+
+  await kvPut('admin_plans', JSON.stringify(outPlans));
+  await audit(a.id, 'admin_plans_save', outPlans.map(p => `${p.id}:₹${p.price}/${p.months}m${p.active ? '' : '(off)'}`).join(', '));
+  emitSubscription('config_updated');
+  out({ ok: true, plans: await plansConfig(true) });
+}
+
+/* ---------------- Payments Verification Queue ---------------- */
+
+export async function rAdminPaymentsList() {
+  await needAdmin();
+  const status = String(qs('status') || 'all');
+  const search = String(qs('q') || '').trim();
+  const where = [];
+  const args = [];
+  if (['pending', 'approved', 'rejected', 'cancelled'].includes(status)) {
+    where.push('status = ?');
+    args.push(status);
+  }
+  if (search) {
+    const like = `%${search}%`;
+    where.push('(utr LIKE ? OR payer_name LIKE ? OR plan_label LIKE ? OR upi_id LIKE ? OR admin_note LIKE ?)');
+    args.push(like, like, like, like, like);
+  }
+  const sql = `SELECT * FROM {plan_payments}${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, id DESC LIMIT 100`;
+  const [rows, countsRow] = await Promise.all([
+    qr(sql, args).then(r => r.rows),
+    qr(`SELECT
+          COUNT(*) AS all_count,
+          COALESCE(SUM(status = 'pending'), 0) AS pending,
+          COALESCE(SUM(status = 'approved'), 0) AS approved,
+          COALESCE(SUM(status = 'rejected'), 0) AS rejected,
+          COALESCE(SUM(status = 'cancelled'), 0) AS cancelled
+        FROM {plan_payments}`).then(r => r.row || {}),
+  ]);
+  out({
+    payments: rows.map(mapPayment),
+    counts: {
+      all: Number(countsRow.all_count || 0),
+      pending: Number(countsRow.pending || 0),
+      approved: Number(countsRow.approved || 0),
+      rejected: Number(countsRow.rejected || 0),
+      cancelled: Number(countsRow.cancelled || 0),
+    },
+  });
+}
+
+export async function rAdminPaymentsExport() {
+  await needAdmin();
+  const rows = (await qr('SELECT id, plan, plan_label, months, amount, upi_id, utr, payer_name, status, period_from, period_to, admin_note, created_at, reviewed_at FROM {plan_payments} ORDER BY id DESC')).rows;
+  const csv = [
+    ['ID', 'Plan', 'Months', 'Amount (INR)', 'UPI ID', 'UTR / Reference', 'Sender', 'Status', 'Access From', 'Access Until', 'Admin Note', 'Submitted At', 'Reviewed At'],
+    ...rows.map(r => [r.id, r.plan_label || r.plan, r.months, r.amount, r.upi_id, r.utr || '', r.payer_name || '', r.status, r.period_from || '', r.period_to || '', r.admin_note || '', r.created_at || '', r.reviewed_at || '']),
+  ];
+  sendCsv(`SABSN-Payments-${date('d-M-Y')}.csv`, csv);
+}
+
+/**
+ * Verify & approve a pending UPI payment.
+ * Package time starts from approval time (NOW()) when the app has no running plan or has expired.
+ * If an active plan is already running, it extends from the existing expiry timestamp so paid time is preserved.
+ */
+export async function rAdminPaymentApprove() {
+  const a = await needAdmin();
+  const b = body();
+  const id = vInt(b.id ?? 0, 'Payment ID', 1, 999999999);
+  const note = vStr(b.admin_note ?? '', 'Admin note', 255) || 'Verified UPI payment and approved';
+
+  await begin();
+  try {
+    const p = (await q('SELECT * FROM {plan_payments} WHERE id = ? FOR UPDATE', [id])).row;
+    if (!p) { await rollback(); fail('Payment request not found.', 404); }
+    if (p.status !== 'pending') { await rollback(); fail(`This payment request is already ${p.status}.`, 409); }
+
+    const s = (await q('SELECT plan_started_at, plan_expires_at, NOW() AS db_now FROM {settings} WHERE id = 1 FOR UPDATE')).row;
+    const months = Number(p.months || 1);
+    const hasActive = s?.plan_expires_at && String(s.plan_expires_at) > String(s.db_now);
+
+    const calc = hasActive
+      ? (await q('SELECT ? AS p_from, DATE_ADD(?, INTERVAL ? MONTH) AS p_to', [s.plan_expires_at, s.plan_expires_at, months])).row
+      : (await q('SELECT NOW() AS p_from, DATE_ADD(NOW(), INTERVAL ? MONTH) AS p_to', [months])).row;
+
+    const pFrom = String(calc.p_from).slice(0, 19);
+    const pTo = String(calc.p_to).slice(0, 19);
+    const startedAt = hasActive && s.plan_started_at ? String(s.plan_started_at).slice(0, 19) : pFrom;
+    const untilDate = pTo.slice(0, 10);
+
+    await q(
+      'UPDATE {settings} SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
+      [p.plan, untilDate, startedAt, pTo],
+    );
+    await q(
+      "UPDATE {plan_payments} SET status = 'approved', period_from = ?, period_to = ?, admin_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
+      [pFrom, pTo, note, a.id, id],
+    );
+    await q("UPDATE {admin_notifications} SET is_read = 1, read_at = NOW() WHERE payment_id = ? AND is_read = 0", [id]);
+    await commit();
+
+    await audit(a.id, 'plan_approved', `#${id} ${p.plan_label || p.plan} ₹${p.amount} UTR:${p.utr || ''} (${pFrom} → ${pTo})`);
+    const updated = (await q('SELECT * FROM {plan_payments} WHERE id = ?', [id])).row;
+    const sub = await subscriptionState();
+    emitSubscription('approved', { payment_id: id, plan: p.plan, expires_at: sub.expires_at });
+    out({ ok: true, payment: mapPayment(updated), subscription: sub });
+  } catch (e) { await rollback(); throw e; }
+}
+
+/** Reject a pending UPI payment with a reason (user sees the reason and stays locked). */
+export async function rAdminPaymentReject() {
+  const a = await needAdmin();
+  const b = body();
+  const id = vInt(b.id ?? 0, 'Payment ID', 1, 999999999);
+  const reason = vStr(b.reason ?? '', 'Rejection reason', 255, true);
+  if (reason.length < 3) fail('Please enter a short reason for rejecting this payment.');
+
+  await begin();
+  try {
+    const p = (await q('SELECT * FROM {plan_payments} WHERE id = ? FOR UPDATE', [id])).row;
+    if (!p) { await rollback(); fail('Payment request not found.', 404); }
+    if (p.status !== 'pending') { await rollback(); fail(`This payment request is already ${p.status}.`, 409); }
+
+    await q(
+      "UPDATE {plan_payments} SET status = 'rejected', admin_note = ?, reviewed_by = ?, reviewed_at = NOW() WHERE id = ?",
+      [reason, a.id, id],
+    );
+    await q("UPDATE {admin_notifications} SET is_read = 1, read_at = NOW() WHERE payment_id = ? AND is_read = 0", [id]);
+    await commit();
+
+    await audit(a.id, 'plan_rejected', `#${id} UTR:${p.utr || ''} · ${reason}`);
+    const updated = (await q('SELECT * FROM {plan_payments} WHERE id = ?', [id])).row;
+    emitSubscription('rejected', { payment_id: id, reason });
+    out({ ok: true, payment: mapPayment(updated), subscription: await subscriptionState() });
+  } catch (e) { await rollback(); throw e; }
+}
+
+/* ---------------- Notifications ---------------- */
+
+export async function rAdminNotificationsList() {
+  await needAdmin();
+  const [rows, unread, pending] = await Promise.all([
+    qr('SELECT id, type, title, message, payment_id, is_read, created_at, read_at FROM {admin_notifications} ORDER BY id DESC LIMIT 50').then(r => r.rows),
+    qr('SELECT COUNT(*) FROM {admin_notifications} WHERE is_read = 0').then(r => Number(r.col)),
+    qr("SELECT COUNT(*) FROM {plan_payments} WHERE status = 'pending'").then(r => Number(r.col)),
+  ]);
+  out({
+    notifications: rows.map(n => ({
+      id: Number(n.id), type: n.type, title: n.title, message: n.message,
+      payment_id: n.payment_id ? Number(n.payment_id) : null,
+      is_read: !!n.is_read, created_at: String(n.created_at).slice(0, 19),
+      read_at: n.read_at ? String(n.read_at).slice(0, 19) : null,
+    })),
+    unread_count: unread,
+    pending_count: pending,
+  });
+}
+
+export async function rAdminNotificationsRead() {
+  await needAdmin();
+  const b = body();
+  if (b.all) {
+    await q('UPDATE {admin_notifications} SET is_read = 1, read_at = NOW() WHERE is_read = 0');
+  } else {
+    const id = vInt(b.id ?? 0, 'Notification ID', 1, 999999999999);
+    await q('UPDATE {admin_notifications} SET is_read = 1, read_at = NOW() WHERE id = ?', [id]);
+  }
+  const unread = Number((await q('SELECT COUNT(*) FROM {admin_notifications} WHERE is_read = 0')).col);
+  out({ ok: true, unread_count: unread });
+}
+
+/* ---------------- Manual Access Control, Devices & Audit ---------------- */
+
+/** Manually grant or extend access from approval time (e.g. trial, cash payment, goodwill). */
+export async function rAdminAccessGrant() {
+  const a = await needAdmin();
+  const b = body();
+  const planId = ['monthly', 'quarterly', 'yearly'].includes(b.plan) ? b.plan : 'monthly';
+  const days = b.days !== undefined && b.days !== null && b.days !== '' ? vInt(b.days, 'Days', 1, 1095) : null;
+  const plans = await plansConfig(true);
+  const planObj = plans.find(p => p.id === planId) || BASE_PLANS[0];
+  const note = vStr(b.note ?? '', 'Note', 255) || (days ? `Manual grant (${days} days)` : `Manual grant (${planObj.label})`);
+
+  await begin();
+  try {
+    const s = (await q('SELECT plan_started_at, plan_expires_at, NOW() AS db_now FROM {settings} WHERE id = 1 FOR UPDATE')).row;
+    const extend = !!b.extend && s?.plan_expires_at && String(s.plan_expires_at) > String(s.db_now);
+    const calc = days
+      ? (extend
+        ? (await q('SELECT ? AS p_from, DATE_ADD(?, INTERVAL ? DAY) AS p_to', [s.plan_expires_at, s.plan_expires_at, days])).row
+        : (await q('SELECT NOW() AS p_from, DATE_ADD(NOW(), INTERVAL ? DAY) AS p_to', [days])).row)
+      : (extend
+        ? (await q('SELECT ? AS p_from, DATE_ADD(?, INTERVAL ? MONTH) AS p_to', [s.plan_expires_at, s.plan_expires_at, planObj.months])).row
+        : (await q('SELECT NOW() AS p_from, DATE_ADD(NOW(), INTERVAL ? MONTH) AS p_to', [planObj.months])).row);
+
+    const pFrom = String(calc.p_from).slice(0, 19);
+    const pTo = String(calc.p_to).slice(0, 19);
+    const startedAt = extend && s.plan_started_at ? String(s.plan_started_at).slice(0, 19) : pFrom;
+    await q(
+      'UPDATE {settings} SET plan = ?, plan_until = ?, plan_started_at = ?, plan_expires_at = ? WHERE id = 1',
+      [planId, pTo.slice(0, 10), startedAt, pTo],
+    );
+    await commit();
+    await audit(a.id, 'admin_access_grant', `${planId} ${days ? days + 'd' : planObj.months + 'm'} → ${pTo} (${note})`);
+    const sub = await subscriptionState();
+    emitSubscription('granted', { plan: planId, expires_at: sub.expires_at });
+    out({ ok: true, subscription: sub });
+  } catch (e) { await rollback(); throw e; }
+}
+
+/** Immediately lock billing access (sets expiry to past). */
+export async function rAdminAccessRevoke() {
+  const a = await needAdmin();
+  const b = body();
+  const reason = vStr(b.reason ?? 'Access paused by admin', 'Reason', 255, true);
+  await q('UPDATE {settings} SET plan_expires_at = DATE_SUB(NOW(), INTERVAL 1 SECOND), plan_until = DATE_SUB(CURDATE(), INTERVAL 1 DAY) WHERE id = 1');
+  await audit(a.id, 'admin_access_revoke', reason);
+  emitSubscription('revoked', { reason });
+  out({ ok: true, subscription: await subscriptionState() });
+}
+
+export async function rAdminDevicesList() {
+  await needAdmin();
+  const rows = (await qr('SELECT id, name, revoked, created_at, last_used, login_hash IS NOT NULL AS remembered FROM {devices} ORDER BY revoked ASC, last_used DESC, id DESC LIMIT 100')).rows;
+  out({
+    devices: rows.map(d => ({
+      id: Number(d.id),
+      name: String(d.name || 'Device'),
+      revoked: !!d.revoked,
+      remembered: !!d.remembered,
+      created_at: d.created_at ? String(d.created_at).slice(0, 19) : null,
+      last_used: d.last_used ? String(d.last_used).slice(0, 19) : null,
+    })),
+  });
+}
+
+export async function rAdminDeviceRevoke() {
+  const a = await needAdmin();
+  const id = vInt(body().id ?? 0, 'Device ID', 1, 999999999);
+  const dev = (await q('SELECT id, name FROM {devices} WHERE id = ?', [id])).row;
+  if (!dev) fail('Device not found.', 404);
+  await q('UPDATE {devices} SET revoked = 1, login_hash = NULL, login_uid = NULL, login_ver = NULL WHERE id = ?', [id]);
+  await audit(a.id, 'admin_device_revoke', `#${id} ${dev.name}`);
+  out({ ok: true });
+}
+
+export async function rAdminAuditList() {
+  await needAdmin();
+  const rows = (await qr(`SELECT a.id, a.action, a.detail, a.ip, a.at, u.name AS user_name, u.role AS user_role
+                            FROM {audit_log} a LEFT JOIN {users} u ON u.id = a.user_id
+                           ORDER BY a.id DESC LIMIT 100`)).rows;
+  out({
+    logs: rows.map(a => ({
+      id: Number(a.id), action: a.action, detail: a.detail, ip: a.ip,
+      at: String(a.at).slice(0, 19), user_name: a.user_name || 'System', user_role: a.user_role || '',
+    })),
+  });
+}

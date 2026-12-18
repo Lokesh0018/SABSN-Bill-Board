@@ -13,7 +13,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import Busboy from 'busboy';
 import {
-  CONFIG_PLACES, ConfigError, MAX_JSON, ROOT, SERVER_DIR, UPLOADS_DIR, Reply, apiHeaders, cfg, csrfCheck, ctx, fail, isHttps, logError, newContext,
+  CONFIG_PLACES, ConfigError, MAX_JSON, ROOT, SERVER_DIR, UPLOADS_DIR, Reply, adminMe, apiHeaders, cfg, csrfCheck, ctx, fail, isHttps, logError, me, newContext,
   saveSession, setPlanGate, startSession, withContext,
 } from './core.js';
 import * as auth from './modules/auth.js';
@@ -22,6 +22,8 @@ import * as products from './modules/products.js';
 import * as bills from './modules/bills.js';
 import * as gstnumbers from './modules/gstnumbers.js';
 import * as subscription from './modules/subscription.js';
+import * as admin from './modules/admin.js';
+import { attachSse, closeAllSse } from './modules/events.js';
 import { publicPage } from './pages.js';
 
 /* ---------------- API routes ---------------- */
@@ -60,12 +62,29 @@ const ROUTES = {
   'GET reports': settings.rReports,
   'GET backup': settings.rBackup,
   'GET subscription': subscription.rSubscription,
-  'POST subscription/order': subscription.rSubscriptionOrder,
-  'POST subscription/verify': subscription.rSubscriptionVerify,
-  'POST subscription/webhook': subscription.rSubscriptionWebhook,
-  'POST subscription/autopay': subscription.rSubscriptionAutopay,
-  'POST subscription/autopay/verify': subscription.rSubscriptionAutopayVerify,
-  'POST subscription/autopay/cancel': subscription.rSubscriptionAutopayCancel,
+  'POST subscription/pay-notify': subscription.rSubscriptionPayNotify,
+  'POST subscription/cancel-request': subscription.rSubscriptionCancelRequest,
+  'GET admin/me': admin.rAdminMe,
+  'POST admin/setup': admin.rAdminSetup,
+  'POST admin/login': admin.rAdminLogin,
+  'POST admin/logout': admin.rAdminLogout,
+  'POST admin/password': admin.rAdminPassword,
+  'POST admin/email': admin.rAdminEmail,
+  'GET admin/overview': admin.rAdminOverview,
+  'GET admin/config': admin.rAdminConfigGet,
+  'POST admin/upi': admin.rAdminUpiSave,
+  'POST admin/plans': admin.rAdminPlansSave,
+  'GET admin/payments': admin.rAdminPaymentsList,
+  'GET admin/payments/export': admin.rAdminPaymentsExport,
+  'POST admin/payments/approve': admin.rAdminPaymentApprove,
+  'POST admin/payments/reject': admin.rAdminPaymentReject,
+  'GET admin/notifications': admin.rAdminNotificationsList,
+  'POST admin/notifications/read': admin.rAdminNotificationsRead,
+  'POST admin/access/grant': admin.rAdminAccessGrant,
+  'POST admin/access/revoke': admin.rAdminAccessRevoke,
+  'GET admin/devices': admin.rAdminDevicesList,
+  'POST admin/devices/revoke': admin.rAdminDeviceRevoke,
+  'GET admin/audit': admin.rAdminAuditList,
   'GET gstins': gstnumbers.rGstinsList,
   'POST gstins/save': gstnumbers.rGstinsSave,
   'POST gstins/delete': gstnumbers.rGstinsDelete,
@@ -76,11 +95,11 @@ for (const [k, fn] of Object.entries(ROUTES)) if (typeof fn !== 'function') thro
 setPlanGate(async () => subscription.LOCK_FREE.has(ctx().routeKey) || await subscription.planActive());
 
 /* ---------------- web server rules (were .htaccess) ---------------- */
-const CSP = "default-src 'self'; script-src 'self' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.razorpay.com; font-src 'self'; connect-src 'self' https://*.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; frame-src 'none'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'";
 const SITE_HEADERS = {
   'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
   'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
-  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(self "https://api.razorpay.com"), usb=(), serial=(), bluetooth=()',
+  'Permissions-Policy': 'camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=()',
   'Content-Security-Policy': CSP, 'X-Robots-Tag': 'noindex, nofollow, noarchive',
 };
 const DENY = [/(^|\/)\./, /^\/(sql|tests|src|scripts|node_modules|api\/lib)(\/|$)/i, /\.(sql|md|log|ini|bak|sh|py|php|dist|lock|env|yml|yaml|zip|tar|gz|7z|rar|json)$/i];
@@ -223,6 +242,36 @@ function parseCookies(h) {
   return o;
 }
 
+async function handleSse(req, res, url, kind) {
+  const c = newContext({
+    method: 'GET', query: Object.fromEntries(url.searchParams), reqHeaders: req.headers, ip: req.socket.remoteAddress,
+    cookies: parseCookies(req.headers.cookie), https: !!req.socket.encrypted,
+  });
+  let ok = false;
+  let headers = apiHeaders();
+  let reply = null;
+  await withContext(c, async () => {
+    try {
+      if (cfg().https_only && !isHttps()) fail('Please open the app with https://', 403);
+      await startSession();
+      if (kind === 'admin') {
+        const a = await adminMe();
+        if (!a) fail('Admin login required.', 401);
+      } else {
+        const u = await me();
+        if (!u || u.role !== 'owner') fail('Please log in again.', 401);
+      }
+      await saveSession();
+      if (c.setCookies.length) headers['Set-Cookie'] = c.setCookies;
+      ok = true;
+    } catch (e) {
+      reply = e instanceof Reply ? e : new Reply(500, '{"error":"Stream failed"}', { 'Content-Type': 'application/json; charset=utf-8' });
+    }
+  });
+  if (!ok) { send(res, reply.status, { ...headers, ...reply.headers }, reply.body); return; }
+  attachSse(kind, req, res, headers);
+}
+
 /* ---------------- one API request ---------------- */
 async function handleApi(req, res, url, routeKey) {
   const c = newContext({
@@ -237,8 +286,7 @@ async function handleApi(req, res, url, routeKey) {
       // session + CSRF come from cookies and headers only: check them BEFORE reading any body, so nobody can make
       // the server buffer a large upload without a valid session token
       c.routeKey = routeKey;
-      // Razorpay's server calls the webhook: no browser session / CSRF token; it is checked by its own signature instead
-      if (routeKey !== 'POST subscription/webhook') { await startSession(); csrfCheck(); }
+      await startSession(); csrfCheck();
       await readBody(req, c, routeKey);
       parseJson(c);
       await ROUTES[routeKey]();
@@ -279,6 +327,8 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(301, { Location: `https://${target}${req.url}`, 'Cache-Control': 'no-store' }); return res.end();
     }
     if (p === '/api' || p === '/api/' || p === '/api/index.php') return await handleApi(req, res, url, `${req.method} ${url.searchParams.get('r') || ''}`);
+    if (req.method === 'GET' && p === '/api/subscription/events') return await handleSse(req, res, url, 'subscription');
+    if (req.method === 'GET' && p === '/api/admin/events') return await handleSse(req, res, url, 'admin');
     if (p.startsWith('/api/')) return await handleApi(req, res, url, `${req.method} ${p.slice(5).replace(/\/+$/, '')}`);
     if (req.method !== 'GET' && req.method !== 'HEAD') return plain(res, 405, 'Method not allowed');
     return serveStatic(req, res, p);
@@ -305,7 +355,6 @@ function start() {
     const hostName = process.env.HOST || (c?.https_only ? '0.0.0.0' : '127.0.0.1');
     server.listen(port, hostName, () => {
       console.log(`SABSN Billing on http://${hostName}:${port}`);
-      if (!notReady) for (const n of subscription.checkRazorpayConfig()) console.warn('\n  ⚠ ' + n + '\n');   // payment keys: format + live/test sanity
     });
     if (notReady) console.log(`
   SABSN Billing is not set up on this computer yet.
@@ -317,4 +366,4 @@ function start() {
   if (notReady) setTimeout(start, 2000);
 }
 start();
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { closeAllSse(); server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 1500).unref(); });

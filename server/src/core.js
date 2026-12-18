@@ -202,7 +202,7 @@ async function releaseConn(c) {
 
 /* One shop (SABSN), one set of tables. Queries may still name tables as {bills}: q() checks the name is a known table,
    which catches typos early. shopId() is always 1 (used in folder names such as uploads/products/s1/). */
-const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'categories', 'products', 'customers', 'bills', 'bill_items', 'gst_numbers', 'dues_payments', 'plan_payments', 'plan_autopay', 'audit_log'];
+const TABLES = ['settings', 'users', 'devices', 'login_attempts', 'sessions', 'kv', 'categories', 'products', 'customers', 'bills', 'bill_items', 'gst_numbers', 'dues_payments', 'plan_payments', 'admin_notifications', 'audit_log'];
 const SHOP_ID = 1;
 export const shopId = () => SHOP_ID;
 function shopSql(sql) {
@@ -289,7 +289,7 @@ export async function startSession() {
   }
   if (!data) { data = {}; c.sid = randomToken(36); c.sidNew = true; }   // strict mode: an unknown id is never taken over
   c.session = data;
-  if (data.uid) {
+  if (data.uid || data.admin_uid) {
     if (now() - Number(data.last || 0) > SESSION_IDLE || now() - Number(data.born || 0) > SESSION_MAX) { c.session = {}; await sessionRegenerate(); }
     else if (now() - Number(c.session.last || 0) >= 60) c.session.last = now();   // idle clock to the minute: no session write on every request
   }
@@ -324,7 +324,12 @@ export async function me() {
     if (!s.uid) await rememberLogin();   // app / phone restarted: this phone's login token logs it back in
     const ss = session();
     if (!ss.uid) return null;
-    const out_ = () => { sessionSet({ csrf: ss.csrf || randomHex(32) }); return null; };
+    const out_ = () => {
+      const next = { csrf: ss.csrf || randomHex(32) };
+      if (ss.admin_uid) { next.admin_uid = ss.admin_uid; next.admin_ver = ss.admin_ver; next.last = ss.last; next.born = ss.born; }
+      sessionSet(next);
+      return null;
+    };
     // device + user in ONE query (was two): the device cookie must still be a live device, the user active, the login version current
     const t = String(getCookie(DEVICE_COOKIE) || '');
     if (!/^[a-f0-9]{64}$/.test(t)) return out_();
@@ -357,9 +362,34 @@ async function rememberLogin() {
   const d = await currentDevice(); if (!d) return;
   const r = (await q('SELECT login_uid, login_ver FROM devices WHERE id = ? AND revoked = 0 AND login_hash = ?', [d.id, sha256(t)])).row;
   if (!r || !r.login_uid) return;
-  const csrf = session().csrf || randomHex(32);
+  const cur = session();
+  const csrf = cur.csrf || randomHex(32);
   await sessionRegenerate();
-  sessionSet({ uid: Number(r.login_uid), dev: Number(d.id), ver: Number(r.login_ver), last: now(), born: now(), csrf });
+  sessionSet({
+    ...(cur.admin_uid ? { admin_uid: cur.admin_uid, admin_ver: cur.admin_ver } : {}),
+    uid: Number(r.login_uid), dev: Number(d.id), ver: Number(r.login_ver), last: now(), born: now(), csrf,
+  });
+}
+
+/** Admin session identity (separate from shop owner session, never gated by shop plan). */
+export async function adminMe() {
+  return cached('adminMe', async () => {
+    const ss = session();
+    if (!ss.admin_uid) return null;
+    const row = (await q("SELECT id, name, email, role, login_ver FROM {users} WHERE id = ? AND active = 1 AND role = 'admin'", [Number(ss.admin_uid)])).row;
+    if (!row || Number(row.login_ver) !== Number(ss.admin_ver ?? -1)) {
+      const next = { ...ss };
+      delete next.admin_uid; delete next.admin_ver;
+      sessionSet(next);
+      return null;
+    }
+    return { id: Number(row.id), name: row.name, email: row.email, role: 'admin' };
+  });
+}
+export async function needAdmin() {
+  const a = await adminMe();
+  if (!a) fail('Admin login required.', 401);
+  return a;
 }
 /** Wrong password inside a logged-in session (cancel bill, change password): 5 in 15 minutes ends the session. */
 export async function pinGuardFail(why) {

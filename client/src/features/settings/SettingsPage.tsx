@@ -122,7 +122,7 @@ function SettingsForm() {
 
         {/* right: the sections */}
         <div className="flex min-w-0 flex-col gap-5">
-          <SettingsSection id="plan" icon={<Crown />} tone="ok" title="Subscription" subtitle="Your SABSN Billing plan, paid securely with Razorpay. Turn on AutoPay to renew automatically.">
+          <SettingsSection id="plan" icon={<Crown />} tone="ok" title="Subscription" subtitle="Your SABSN Billing plan, paid via UPI and verified by Admin.">
             <SubscriptionBody />
           </SettingsSection>
 

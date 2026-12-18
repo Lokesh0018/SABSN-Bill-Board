@@ -10,6 +10,8 @@ const BASE = import.meta.env.BASE_URL || '/';
 export interface ApiEvents {
   /** session ended (logged out elsewhere, password changed …) */
   onUnauthorized?: (message: string) => void;
+  /** admin session ended */
+  onAdminUnauthorized?: (message: string) => void;
   /** any successful write (used to refresh menu badges) */
   onMutated?: (route: string) => void;
   /** 402 plan_required: no active subscription (the app switches to the plan screen) */
@@ -78,9 +80,10 @@ export async function api<T = Record<string, unknown>>(route: string, opts: Opti
     } catch { /* fall through */ }
   }
 
-  if (res.status === 401 && route !== 'auth/login') {
+  if (res.status === 401 && route !== 'auth/login' && route !== 'admin/login') {
     const msg = data.error || 'Please log in again.';
-    apiEvents.onUnauthorized?.(msg);
+    if (route.startsWith('admin/')) apiEvents.onAdminUnauthorized?.(msg);
+    else apiEvents.onUnauthorized?.(msg);
     throw new ApiError(msg, 401, 'auth', true);
   }
 

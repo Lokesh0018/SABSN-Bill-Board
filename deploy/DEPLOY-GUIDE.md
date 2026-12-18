@@ -4,8 +4,8 @@ You need: a Hostinger plan with **Node.js apps** (Business / Cloud web hosting o
 a sub-domain (e.g. `billing.yourdomain.com`) and a MySQL database.
 
 The app is ONE Node.js process for one shop (Sri Ayyappa Bala Sai Nursery): it serves the API (`/api/…`),
-product photos and the web app. The shop pays for the app with a **Razorpay** plan (Monthly / Quarterly / Yearly,
-AutoPay renewals). **Without an active plan the app shows only the plan screen** (step 6 before opening it to the shop).
+product photos and the web app. The shop pays for the app via **UPI** (Monthly / Quarterly / Yearly)
+and the administrator verifies and approves payments in the `/admin` dashboard. **Without an approved active plan the app shows only the plan screen** (step 6 before opening it to the shop).
 
 ## 1. Sub-domain + SSL
 hPanel → **Domains → Subdomains** → create `billing`; **Security → SSL** → install the free SSL (wait for *Active*).
@@ -34,9 +34,6 @@ In the Node.js app's **Environment variables** add:
 | `SHM_TRUST_PROXY_HEADER` | `X-Forwarded-For` (wrong-password limits then see the visitor's real IP) |
 | `SHM_LOG_DIR`, `SHM_DATA_DIR` | folders OUTSIDE the website for the error log and private data |
 | `SHM_PUBLIC_HOST` | `billing.yourdomain.com` (http:// is redirected only to this address) |
-| `SHM_RAZORPAY_KEY_ID` | Razorpay **Live** Key ID (`rzp_live_…`) |
-| `SHM_RAZORPAY_KEY_SECRET` | Razorpay **Live** Key Secret (never in the code, never in Git) |
-| `SHM_RAZORPAY_WEBHOOK_SECRET` | the secret you type for the webhook (step 6) |
 
 Never set `SHM_PLAN_TEST_PRICES` on the live server (it is ignored there anyway because `SHM_HTTPS_ONLY` is `true`).
 
@@ -50,19 +47,13 @@ Never set `SHM_PLAN_TEST_PRICES` on the live server (it is ignored there anyway 
 3. Product photos: copy `server/uploads/products/` from the laptop if you had photos there (they are not in the zip).
    The 12 sabsn.com services with their pictures can also be added with `npm run add:services -- --photos`.
 
-## 6. Payments (Razorpay)
-1. Razorpay Dashboard (**Live mode**) → **Account & Settings → Websites & API keys**: the Live Key ID + Secret go into step 4.
-   **Subscriptions** must be enabled on the account (needed for AutoPay).
-2. **Account & Settings → Webhooks → Add new webhook:**
-   - URL: `https://billing.yourdomain.com/api/subscription/webhook`
-   - Secret: a long random text (the same value as `SHM_RAZORPAY_WEBHOOK_SECRET`)
-   - Events: `payment.captured`, `order.paid`, `refund.processed`, `payment.refunded`,
-     `subscription.activated`, `subscription.charged`, `subscription.halted`, `subscription.cancelled`, `subscription.completed`
-3. **Do not lock the shop out on deploy day:** give it a plan before it opens the new version, e.g.
-   `npm run subscription -- --set=yearly --until=2027-12-31` (or let the owner subscribe on the plan screen).
-4. Check: `npm run subscription` shows the plan; opening the app shows Settings → Subscription with the plans.
-5. Every payment is confirmed with Razorpay's API before the plan changes (captured, right amount, INR); a full refund
-   takes the plan time back. `npm run subscription` lists the plan, AutoPay and the last payments.
+## 6. Payments & Admin Dashboard (`/admin`)
+1. Open `https://billing.yourdomain.com/admin` (or run `npm run set-admin -- --email=... --password=...`) to create the Admin login.
+2. In `/admin` → **UPI & Plans**, set your **UPI ID**, payee name, and package prices.
+3. When the shop pays via UPI and submits their transaction reference (UTR), `/admin` receives a notification. After verifying the amount in your UPI/bank app, click **Verify & Approve** — the package time starts from the approval timestamp.
+4. **Do not lock the shop out on deploy day:** you can grant a plan in `/admin` → **Access Control**, or via CLI:
+   `npm run subscription -- --set=yearly --until=2027-12-31`.
+5. Check: `npm run subscription` shows the plan status, UPI ID, and recent verification requests.
 
 ## 7. Forgotten password
 Over SSH: `npm run set-login -- --password=NEW_PASSWORD` (and/or `--email=...`). Every device logs in again.
@@ -72,7 +63,7 @@ Over SSH: `npm run set-login -- --password=NEW_PASSWORD` (and/or `--email=...`).
 - [ ] `http://` jumps to `https://`
 - [ ] No `shm-config.json` inside the website folder
 - [ ] hPanel → Backups: daily backups on (and Settings → Backup in the app for your own copy)
-- [ ] Razorpay: Live keys only on the server; the webhook shows *Active* and its test delivery answers `200`
+- [ ] `/admin` UPI ID is configured and admin password is strong
 - [ ] `npm run subscription` → the shop has a plan (otherwise the owner sees only the plan screen)
 
 ## If something goes wrong

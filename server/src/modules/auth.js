@@ -117,7 +117,7 @@ export async function rAuthLogin() {
   let dev = await trustedDeviceId();
   await q("SELECT GET_LOCK('sabsn_login', 10)");   // released when the request ends
   const why = await loginBlocked(dev, ip); if (why) fail(why, 429);
-  const u = email.length <= 120 ? (await q('SELECT id, name, role, password_hash, login_ver FROM {users} WHERE email = ? AND active = 1', [email])).row : null;
+  const u = email.length <= 120 ? (await q("SELECT id, name, role, password_hash, login_ver FROM {users} WHERE email = ? AND active = 1 AND role = 'owner'", [email])).row : null;
   const ok = passwordOk(u, pass);
   await q('INSERT INTO {login_attempts} (ip, device_id, success, at) VALUES (?, ?, ?, NOW())', [ip, dev, ok ? 1 : 0]);
   if (!ok) { await sleep(randomInt(250, 450)); await audit(null, 'login_fail', ip); fail('Wrong email or password.', 401); }
@@ -129,9 +129,13 @@ export async function rAuthLogin() {
 export async function deviceLabel(dev) { return String((await q('SELECT name FROM {devices} WHERE id = ?', [Number(dev || 0)])).col || 'device'); }
 
 async function finishLogin(u, dev) {
+  const cur = session();
   await sessionRegenerate();
   await q('UPDATE {devices} SET last_used = NOW() WHERE id = ?', [dev]);
-  sessionSet({ uid: Number(u.id), dev, ver: Number(u.login_ver ?? 0), last: now(), born: now(), csrf: randomHex(32) });
+  sessionSet({
+    ...(cur.admin_uid ? { admin_uid: cur.admin_uid, admin_ver: cur.admin_ver } : {}),
+    uid: Number(u.id), dev, ver: Number(u.login_ver ?? 0), last: now(), born: now(), csrf: randomHex(32),
+  });
   await rememberSet(dev, Number(u.id), Number(u.login_ver ?? 0));   // stays logged in on this device until "Log out"
   await q('UPDATE {users} SET last_login = NOW() WHERE id = ?', [Number(u.id)]);
   out({ user: { id: Number(u.id), name: u.name, role: u.role }, csrf: session().csrf, settings: await publicSettings() });
@@ -141,10 +145,12 @@ export async function rAuthLogout() {
   const u = await me();
   if (u) await audit(Number(u.id), 'logout');
   await rememberClear(Number(session().dev ?? ((await currentDevice())?.id ?? 0)));   // "Log out" = really out on this device
-  sessionSet({});
+  const cur = session();
+  const next = cur.admin_uid ? { admin_uid: cur.admin_uid, admin_ver: cur.admin_ver, last: cur.last, born: cur.born } : {};
   await sessionRegenerate();
-  session().csrf = randomHex(32);
-  out({ ok: true, csrf: session().csrf });
+  next.csrf = randomHex(32);
+  sessionSet(next);
+  out({ ok: true, csrf: next.csrf });
 }
 
 /** Change password (old one needed). Every other device is logged out; this one stays in. */
