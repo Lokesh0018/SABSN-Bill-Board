@@ -9,6 +9,7 @@ import {
   vEmail, vGstin, vPhone, vStr,
 } from '../core.js';
 import { currentDevice, deviceAdd } from './devices.js';
+import { emitAdmin } from './events.js';
 
 const FAILS_PER_DEVICE = 5;      // wrong passwords allowed per device / 15 min
 const FAILS_PER_IP = 10;         // wrong passwords from one IP (new devices) / 15 min
@@ -198,4 +199,45 @@ export async function rAuthEmail() {
   await q('UPDATE {users} SET email = ? WHERE id = ?', [email, Number(u.id)]);
   await audit(Number(u.id), 'email_change', `${old} -> ${email}`);
   out({ ok: true, email });
+}
+
+/**
+ * Unauthenticated password-reset request from the Login screen.
+ * Rate-limited by IP and returns an identical generic message regardless of whether the email exists (no user enumeration).
+ */
+export async function rAuthForgotPassword() {
+  const b = body();
+  const email = vEmail(b.email ?? '');
+  if (!email) fail('Please enter your email address.');
+  const senderName = vStr(b.name ?? '', 'Your name', 80);
+  const msg = vStr(b.message ?? '', 'Message', 400, true);
+  if (msg.length < 4) fail('Please write a short message for the administrator.');
+
+  const ip = clientIp();
+  const ipCount = Number((await q('SELECT COUNT(*) FROM {password_reset_requests} WHERE ip = ? AND created_at > NOW() - INTERVAL 15 MINUTE', [ip])).col);
+  if (ipCount >= 5) fail('Too many reset requests. Please try again in 15 minutes.', 429);
+
+  const recentSame = (await q("SELECT id FROM {password_reset_requests} WHERE email = ? AND status = 'pending' AND created_at > NOW() - INTERVAL 10 MINUTE LIMIT 1", [email])).col;
+  if (!recentSame) {
+    const user = (await q("SELECT id, name, role FROM {users} WHERE email = ? AND role IN ('owner','staff') LIMIT 1", [email])).row;
+    const displayUser = user ? `${user.name} (${user.role})` : (senderName || email);
+    const res = await q(
+      'INSERT INTO {password_reset_requests} (user_id, email, user_name, message, ip, status) VALUES (?, ?, ?, ?, ?, ?)',
+      [user ? Number(user.id) : null, email, senderName || (user ? String(user.name) : ''), msg, ip, 'pending'],
+    );
+    const rid = Number(res.insertId);
+    await q(
+      'INSERT INTO {admin_notifications} (type, title, message, reset_id) VALUES (?, ?, ?, ?)',
+      [
+        'password_reset_request',
+        `Password reset requested · ${displayUser}`,
+        `${email}${senderName ? ` (${senderName})` : ''}: "${msg}"`,
+        rid,
+      ],
+    );
+    await audit(user ? Number(user.id) : null, 'password_reset_request', `${email} (#${rid})`);
+    emitAdmin('password_reset_request', { reset_id: rid, email });
+  }
+
+  out({ ok: true, message: 'Your request has been sent to the administrator. Contact them for your new password.' });
 }

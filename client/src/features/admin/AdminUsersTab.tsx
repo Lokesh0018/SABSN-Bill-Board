@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Ban, CalendarDays, CheckCircle2, Crown, Pencil, ShieldCheck, Trash2, UserPlus, Users } from 'lucide-react';
+import { Ban, CalendarDays, Check, CheckCircle2, Copy, Crown, KeyRound, MessageSquare, Pencil, RefreshCw, ShieldCheck, Trash2, UserPlus, Users, XCircle } from 'lucide-react';
 import {
   Avatar, Button, Chips, Empty, ErrorState, Field, FormError, ListSkeleton, Modal, PageHeader, PasswordInput, Pill, SearchInput, Spacer,
 } from '@/components/ui';
@@ -10,8 +10,9 @@ import { cn } from '@/lib/cn';
 import type { PlanId } from '@/features/subscription/queries';
 import { formatDateTime } from '@/features/subscription/SubscriptionSection';
 import {
-  adminCreateUser, adminDeleteUser, adminToggleUserBilling, adminUpdateUser, useAdminUsers,
-  type AdminPlan, type ShopUser,
+  adminCreateUser, adminDeleteUser, adminResolveResetRequest, adminToggleUserBilling, adminUpdateUser,
+  useAdminResetRequests, useAdminUsers,
+  type AdminPlan, type PasswordResetRequest, type ShopUser,
 } from './queries';
 
 function addMonthsYmd(ymd: string, months: number): string {
@@ -285,12 +286,119 @@ function UserFormModal({ user, plans }: { user?: ShopUser; plans: AdminPlan[] })
   );
 }
 
+function generateTempPassword() {
+  const digits = String(Math.floor(1000 + Math.random() * 9000));
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz';
+  const a = letters[Math.floor(Math.random() * letters.length)];
+  const b = letters[Math.floor(Math.random() * letters.length)];
+  return `Sabsn@${a}${b}${digits}`;
+}
+
+function ResolveResetModal({ req }: { req: PasswordResetRequest }) {
+  const [newPassword, setNewPassword] = useState(() => generateTempPassword());
+  const [note, setNote] = useState('Password reset by admin');
+  const [copied, setCopied] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  const copyPw = async () => {
+    try {
+      await navigator.clipboard.writeText(newPassword);
+      setCopied(true);
+      toast.success('New password copied');
+      setTimeout(() => setCopied(false), 1800);
+    } catch { /* ignore */ }
+  };
+
+  const reset = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (busy) return;
+    if (newPassword.length < 8 || !/\p{L}/u.test(newPassword) || !/\d/.test(newPassword)) {
+      return setErr('Password needs at least 8 characters with letters and numbers.');
+    }
+    setBusy(true); setErr('');
+    try {
+      await adminResolveResetRequest({ id: req.id, action: 'reset', new_password: newPassword, admin_note: note.trim() });
+      closeDialog();
+      toast.success(`Password reset for ${req.email}. Share the new password with the user.`);
+    } catch (e2) {
+      setErr(errorText(e2));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Reset password · ${req.matched_name || req.email}`}
+      subtitle={`Request #${req.id} · ${req.email}`}
+      size="md"
+      locked={busy}
+      onClose={() => { if (!busy) closeDialog(); }}
+      footer={
+        <>
+          <Button onClick={() => closeDialog()} disabled={busy}>Cancel</Button>
+          <Spacer />
+          <Button variant="primary" loading={busy} icon={<KeyRound className="size-4" />} onClick={() => reset()}>
+            Reset Password &amp; Resolve
+          </Button>
+        </>
+      }
+    >
+      <form onSubmit={reset} className="space-y-3.5">
+        <div className="rounded-2xl border border-line-soft bg-panel p-3.5 text-[13px] space-y-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <b className="text-ink">{req.email}</b>
+            {req.matched_role ? (
+              <Pill tone={req.matched_role === 'owner' ? 'brand' : 'info'}>Matched: {req.matched_role}</Pill>
+            ) : (
+              <Pill tone="danger">No matching account</Pill>
+            )}
+          </div>
+          {req.user_name && <div className="text-[12px] text-ink-3">Sender: <b className="text-ink-2">{req.user_name}</b></div>}
+          <div className="rounded-xl bg-white px-3 py-2 text-[12.5px] text-ink-2">
+            “{req.message}”
+          </div>
+        </div>
+
+        <Field label="New Password *" hint="Copy this password before saving so you can share it with the user">
+          <div className="flex gap-2">
+            <input
+              data-autofocus
+              className="input flex-1 font-mono"
+              maxLength={64}
+              value={newPassword}
+              onChange={e => setNewPassword(e.target.value)}
+            />
+            <Button type="button" variant="secondary" size="md" icon={<RefreshCw className="size-3.5" />}
+              onClick={() => setNewPassword(generateTempPassword())}>
+              New
+            </Button>
+            <Button type="button" variant="secondary" size="md" icon={copied ? <Check className="size-3.5 text-ok" /> : <Copy className="size-3.5" />}
+              onClick={copyPw}>
+              {copied ? 'Copied' : 'Copy'}
+            </Button>
+          </div>
+        </Field>
+
+        <Field label="Admin Note · optional">
+          <input className="input" maxLength={255} value={note} onChange={e => setNote(e.target.value)} />
+        </Field>
+
+        <FormError>{err}</FormError>
+        <button type="submit" className="hidden" aria-hidden tabIndex={-1} />
+      </form>
+    </Modal>
+  );
+}
+
 export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plans: AdminPlan[] }) {
   const q = useAdminUsers();
+  const resetQ = useAdminResetRequests();
   const [filter, setFilter] = useState<'all' | 'allowed' | 'disallowed' | 'disabled'>('all');
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [dismissingId, setDismissingId] = useState<number | null>(null);
 
   const users = q.data?.users || [];
   const filtered = users.filter(u => {
@@ -325,17 +433,85 @@ export function AdminUsersTab({ planActive, plans }: { planActive: boolean; plan
     setDeletingId(null);
   };
 
+  const dismissReset = async (r: PasswordResetRequest) => {
+    setDismissingId(r.id);
+    try {
+      await adminResolveResetRequest({ id: r.id, action: 'dismiss', admin_note: 'Dismissed by admin' });
+      toast('Reset request dismissed');
+    } catch (e) { toast.error(errorText(e)); }
+    setDismissingId(null);
+  };
+
+  const resetRequests = resetQ.data?.requests || [];
+  const pendingResets = resetRequests.filter(r => r.status === 'pending');
+
   return (
     <div className="space-y-5">
       <PageHeader
         title="Users & Billing Permissions"
-        subtitle="Create billboard users and control who is allowed to use billing. Clicking Allow Billing lets you pick their plan and start date."
+        subtitle="Create billboard users, handle password reset messages, and control who can use billing."
         actions={
           <Button variant="primary" icon={<UserPlus className="size-4" />} onClick={() => openDialog(<UserFormModal plans={plans} />)}>
             Create User
           </Button>
         }
       />
+
+      {resetRequests.length > 0 && (
+        <section className="card overflow-hidden border border-warn/25">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft bg-[#FFF8EB] px-5 py-3.5">
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-8 place-items-center rounded-full bg-warn-soft text-warn"><KeyRound className="size-4" aria-hidden /></span>
+              <div>
+                <h2 className="text-[15px] font-bold text-ink">Password Reset Requests</h2>
+                <p className="text-[12px] text-ink-3">Messages sent by users from the login screen.</p>
+              </div>
+            </div>
+            {pendingResets.length > 0 && <Pill tone="warn">{pendingResets.length} pending</Pill>}
+          </div>
+          <div className="divide-y divide-line-soft">
+            {resetRequests.slice(0, 10).map(r => (
+              <div key={r.id} className="flex flex-wrap items-center gap-3.5 px-5 py-3.5">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <b className="text-[14px] text-ink">{r.email}</b>
+                    {r.matched_role ? (
+                      <Pill tone={r.matched_role === 'owner' ? 'brand' : 'info'}>{r.matched_name} · {r.matched_role}</Pill>
+                    ) : (
+                      <Pill tone="danger">No matching account</Pill>
+                    )}
+                    <Pill tone={r.status === 'pending' ? 'warn' : r.status === 'resolved' ? 'ok' : 'off'}>
+                      {r.status === 'pending' ? 'Pending' : r.status === 'resolved' ? 'Reset Done' : 'Dismissed'}
+                    </Pill>
+                  </div>
+                  <div className="flex items-start gap-1.5 text-[12.5px] text-ink-2">
+                    <MessageSquare className="mt-0.5 size-3.5 shrink-0 text-ink-3" aria-hidden />
+                    <span>“{r.message}”</span>
+                  </div>
+                  <div className="text-[11.5px] text-ink-3">
+                    {r.user_name ? `From: ${r.user_name} · ` : ''}Requested {formatDateTime(r.created_at)}
+                    {r.resolved_at ? ` · Handled ${formatDateTime(r.resolved_at)}` : ''}
+                  </div>
+                </div>
+                {r.status === 'pending' && (
+                  <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    {r.matched_role && (
+                      <Button variant="primary" size="sm" icon={<KeyRound className="size-3.5" />}
+                        onClick={() => openDialog(<ResolveResetModal req={r} />)}>
+                        Reset Password
+                      </Button>
+                    )}
+                    <Button variant="danger" size="sm" loading={dismissingId === r.id} icon={<XCircle className="size-3.5" />}
+                      onClick={() => dismissReset(r)}>
+                      Dismiss
+                    </Button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {!planActive && (
         <div role="status" className="flex items-center gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-[13px] text-danger">

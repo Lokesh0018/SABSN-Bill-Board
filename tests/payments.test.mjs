@@ -23,6 +23,7 @@ let srv;
 let snap = null;
 const createdPaymentIds = [];
 const createdUserIds = [];
+const createdResetIds = [];
 let createdAdminId = null;
 
 async function db(sql, args = []) {
@@ -111,6 +112,11 @@ after(async () => {
     const ph = createdPaymentIds.map(() => '?').join(',');
     await db(`DELETE FROM admin_notifications WHERE payment_id IN (${ph})`, createdPaymentIds);
     await db(`DELETE FROM plan_payments WHERE id IN (${ph})`, createdPaymentIds);
+  }
+  if (createdResetIds.length) {
+    const ph = createdResetIds.map(() => '?').join(',');
+    await db(`DELETE FROM admin_notifications WHERE reset_id IN (${ph})`, createdResetIds);
+    await db(`DELETE FROM password_reset_requests WHERE id IN (${ph})`, createdResetIds);
   }
   if (createdUserIds.length) {
     const ph = createdUserIds.map(() => '?').join(',');
@@ -323,7 +329,7 @@ test('full UPI payment -> notification -> reject -> resubmit -> verify & approve
   const staffId = staffCreate.data.user.id;
   createdUserIds.push(staffId);
 
-  const staff = makeClient();
+  let staff = makeClient();
   await staff.get('auth/me');
   const staffLogin = await staff.post('auth/login', { email: staffEmail, password: 'StaffPass123', install: 'stf' + crypto.randomBytes(5).toString('hex') });
   assert.equal(staffLogin.status, 200, JSON.stringify(staffLogin.data));
@@ -357,6 +363,34 @@ test('full UPI payment -> notification -> reject -> resubmit -> verify & approve
   assert.ok(allowWithPlan.data.user.plan_started_at);
   assert.ok(allowWithPlan.data.user.plan_expires_at);
   assert.equal((await staff.get('bills')).status, 200, 're-allowed staff with plan can use billing');
+
+  // Forgot-password request from login screen -> Admin receives notification & resets password
+  const anonReset = makeClient();
+  await anonReset.get('auth/me');
+  const unknownReset = await anonReset.post('auth/forgot-password', { email: `nobody-${Date.now()}@example.com`, message: 'Forgot my pass' });
+  const knownReset = await anonReset.post('auth/forgot-password', { email: staffEmail, name: 'Counter Staff', message: 'Forgot my staff password, please reset' });
+  assert.equal(unknownReset.status, 200);
+  assert.equal(knownReset.status, 200);
+  assert.equal(unknownReset.data.message, knownReset.data.message, 'no user enumeration on forgot-password');
+
+  const resetsList = await admin.get('admin/reset-requests');
+  assert.equal(resetsList.status, 200);
+  const matchedReq = resetsList.data.requests.find(r => r.email === staffEmail && r.status === 'pending');
+  assert.ok(matchedReq, 'admin portal received password reset request');
+  createdResetIds.push(matchedReq.id);
+  for (const r of resetsList.data.requests.filter(x => x.email.startsWith('nobody-'))) createdResetIds.push(r.id);
+
+  const resetAction = await admin.post('admin/reset-requests/resolve', {
+    id: matchedReq.id, action: 'reset', new_password: 'NewStaffPass99', admin_note: 'Reset and shared',
+  });
+  assert.equal(resetAction.status, 200, JSON.stringify(resetAction.data));
+  const staffReloginOld = makeClient();
+  await staffReloginOld.get('auth/me');
+  assert.equal((await staffReloginOld.post('auth/login', { email: staffEmail, password: 'StaffPass123' })).status, 401, 'old password rejected');
+  assert.equal((await staffReloginOld.post('auth/login', { email: staffEmail, password: 'NewStaffPass99', install: 'stf2' + crypto.randomBytes(5).toString('hex') })).status, 200, 'new reset password works');
+  // Previous session invalidated on password reset; use the newly logged-in session
+  assert.equal((await staff.get('bills')).status, 401, 'old staff session invalidated after password reset');
+  staff = staffReloginOld;
 
   // Future start_date -> scheduled (cannot use billing until start date)
   const futureDate = new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10);

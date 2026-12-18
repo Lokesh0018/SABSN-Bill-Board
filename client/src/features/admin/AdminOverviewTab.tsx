@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, Bell, CheckCircle2, Clock4, IndianRupee, QrCode, Receipt, ShieldCheck, Store, XCircle,
+  AlertTriangle, Bell, CheckCircle2, Clock4, IndianRupee, KeyRound, QrCode, Receipt, ShieldCheck, Store, XCircle,
 } from 'lucide-react';
 import { Button, Empty, Kpi, PageHeader, Pill } from '@/components/ui';
 import { rs } from '@/lib/format';
@@ -47,6 +47,19 @@ export function AdminOverviewTab({ overview: d, onTab }: { overview: AdminOvervi
             <span className="text-ink-2">Verify the UTR in your UPI app and approve to start the user’s package timer.</span>
           </div>
           <Button variant="primary" size="sm" onClick={() => onTab('payments')}>Review Queue</Button>
+        </div>
+      )}
+
+      {(stats.pending_resets ?? 0) > 0 && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-2xl border border-warn/30 bg-[#FFF8EB] px-4 py-3.5 text-[13px] text-warn">
+          <KeyRound className="size-5 shrink-0" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <b className="block text-[14px] text-ink">
+              {stats.pending_resets} password reset {stats.pending_resets === 1 ? 'request' : 'requests'} from users
+            </b>
+            <span className="text-ink-2">Open Users to review their message and set a new password.</span>
+          </div>
+          <Button variant="primary" size="sm" onClick={() => onTab('users')}>Open Users</Button>
         </div>
       )}
 
@@ -158,7 +171,11 @@ export function AdminOverviewTab({ overview: d, onTab }: { overview: AdminOvervi
               <div className="max-h-[300px] divide-y divide-line-soft overflow-y-auto scroll-thin">
                 {d.recent_notifications.map(n => (
                   <div key={n.id}
-                    onClick={() => { if (!n.is_read) adminMarkNotifRead({ id: n.id }); if (n.payment_id) onTab('payments'); }}
+                    onClick={() => {
+                      if (!n.is_read) adminMarkNotifRead({ id: n.id });
+                      if (n.reset_id) onTab('users');
+                      else if (n.payment_id) onTab('payments');
+                    }}
                     className={`cursor-pointer px-5 py-3 transition-colors hover:bg-soft ${!n.is_read ? 'bg-brand-50/50' : ''}`}>
                     <div className="flex items-center gap-2">
                       {!n.is_read && <span className="size-2 shrink-0 rounded-full bg-brand-700" aria-hidden />}

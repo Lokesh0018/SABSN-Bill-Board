@@ -347,6 +347,15 @@ async function subscriptionColumns() {
       if (apCount === 0) { await q('DROP TABLE plan_autopay'); console.log('dropped unused plan_autopay'); }
     }
   }
+
+  // 6. admin_notifications.reset_id for password-reset notifications
+  if (!(await hasCol('admin_notifications', 'reset_id'))) {
+    if (DRY) console.log('would add admin_notifications.reset_id');
+    else {
+      await q('ALTER TABLE `admin_notifications` ADD COLUMN `reset_id` INT UNSIGNED NULL AFTER `payment_id`, ADD INDEX `idx_reset` (`reset_id`)');
+      console.log('added admin_notifications.reset_id');
+    }
+  }
 }
 
 try {

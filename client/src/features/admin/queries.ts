@@ -19,9 +19,26 @@ export interface AdminNotification {
   title: string;
   message: string;
   payment_id: number | null;
+  reset_id?: number | null;
   is_read: boolean;
   created_at: string;
   read_at?: string | null;
+}
+
+export interface PasswordResetRequest {
+  id: number;
+  user_id: number | null;
+  email: string;
+  user_name: string;
+  matched_name: string | null;
+  matched_role: 'owner' | 'staff' | null;
+  matched_active: boolean | null;
+  message: string;
+  ip: string;
+  status: 'pending' | 'resolved' | 'dismissed';
+  admin_note: string;
+  created_at: string | null;
+  resolved_at: string | null;
 }
 
 export interface AdminAuditEntry {
@@ -54,6 +71,7 @@ export interface AdminOverview {
     approved_amount: number;
     rejected_count: number;
     unread_notifications: number;
+    pending_resets?: number;
   };
   shop: {
     shop_name: string;
@@ -83,6 +101,7 @@ export interface AdminNotificationsResponse {
   notifications: AdminNotification[];
   unread_count: number;
   pending_count: number;
+  pending_resets?: number;
 }
 
 export interface AdminDevice {
@@ -116,6 +135,7 @@ export const ADMIN_KEYS = {
   devices: ['admin', 'devices'] as const,
   audit: ['admin', 'audit'] as const,
   users: ['admin', 'users'] as const,
+  resetRequests: ['admin', 'reset-requests'] as const,
 };
 
 export function useAdminOverview() {
@@ -175,6 +195,16 @@ export function useAdminUsers() {
     queryKey: ADMIN_KEYS.users,
     queryFn: () => apiGet<{ users: ShopUser[] }>('admin/users'),
     enabled: authed,
+  });
+}
+
+export function useAdminResetRequests() {
+  const authed = useAdminSession(s => s.phase === 'app');
+  return useQuery({
+    queryKey: ADMIN_KEYS.resetRequests,
+    queryFn: () => apiGet<{ requests: PasswordResetRequest[]; pending_count: number }>('admin/reset-requests'),
+    enabled: authed,
+    refetchInterval: 10_000,
   });
 }
 
@@ -277,6 +307,14 @@ export async function adminToggleUserBilling(
 
 export async function adminDeleteUser(id: number) {
   const r = await apiPost('admin/users/delete', { id });
+  await queryClient.invalidateQueries({ queryKey: ['admin'] });
+  return r;
+}
+
+export async function adminResolveResetRequest(input: {
+  id: number; action: 'reset' | 'dismiss'; new_password?: string; admin_note?: string;
+}) {
+  const r = await apiPost<{ ok: true; user_email?: string }>('admin/reset-requests/resolve', input);
   await queryClient.invalidateQueries({ queryKey: ['admin'] });
   return r;
 }

@@ -202,7 +202,7 @@ export async function rAdminOverview() {
   const [
     sub, upi, plans,
     payStats, unreadNotifs,
-    shopRow, ownerUser, billStats, prodCount, custCount, devCount, userStats,
+    shopRow, ownerUser, billStats, prodCount, custCount, devCount, userStats, pendingResets,
     pendingRows, notifRows, auditRows,
   ] = await Promise.all([
     subscriptionState(),
@@ -223,8 +223,9 @@ export async function rAdminOverview() {
     qr('SELECT COUNT(*) FROM {customers}').then(r => Number(r.col)),
     qr('SELECT COUNT(*) FROM {devices} WHERE revoked = 0').then(r => Number(r.col)),
     qr("SELECT COUNT(*) AS total, COALESCE(SUM(active = 1 AND billing_allowed = 1), 0) AS allowed FROM {users} WHERE role IN ('owner','staff')").then(r => r.row || {}),
+    qr("SELECT COUNT(*) FROM {password_reset_requests} WHERE status = 'pending'").then(r => Number(r.col)),
     qr("SELECT * FROM {plan_payments} WHERE status = 'pending' ORDER BY id DESC LIMIT 10").then(r => r.rows),
-    qr('SELECT id, type, title, message, payment_id, is_read, created_at FROM {admin_notifications} ORDER BY id DESC LIMIT 8').then(r => r.rows),
+    qr('SELECT id, type, title, message, payment_id, reset_id, is_read, created_at FROM {admin_notifications} ORDER BY id DESC LIMIT 8').then(r => r.rows),
     qr(`SELECT a.id, a.action, a.detail, a.ip, a.at, u.name AS user_name, u.role AS user_role
           FROM {audit_log} a LEFT JOIN {users} u ON u.id = a.user_id
          ORDER BY a.id DESC LIMIT 12`).then(r => r.rows),
@@ -241,6 +242,7 @@ export async function rAdminOverview() {
       approved_amount: Number(payStats.approved_amount || 0),
       rejected_count: Number(payStats.rejected_count || 0),
       unread_notifications: unreadNotifs,
+      pending_resets: pendingResets,
     },
     shop: {
       shop_name: String(shopRow.shop_name || 'SABSN Billing'),
@@ -260,6 +262,7 @@ export async function rAdminOverview() {
     recent_notifications: notifRows.map(n => ({
       id: Number(n.id), type: n.type, title: n.title, message: n.message,
       payment_id: n.payment_id ? Number(n.payment_id) : null,
+      reset_id: n.reset_id ? Number(n.reset_id) : null,
       is_read: !!n.is_read, created_at: String(n.created_at).slice(0, 19),
     })),
     recent_audit: auditRows.map(a => ({
@@ -558,20 +561,23 @@ export async function rAdminPaymentReverify() {
 
 export async function rAdminNotificationsList() {
   await needAdmin();
-  const [rows, unread, pending] = await Promise.all([
-    qr('SELECT id, type, title, message, payment_id, is_read, created_at, read_at FROM {admin_notifications} ORDER BY id DESC LIMIT 50').then(r => r.rows),
+  const [rows, unread, pending, pendingResets] = await Promise.all([
+    qr('SELECT id, type, title, message, payment_id, reset_id, is_read, created_at, read_at FROM {admin_notifications} ORDER BY id DESC LIMIT 50').then(r => r.rows),
     qr('SELECT COUNT(*) FROM {admin_notifications} WHERE is_read = 0').then(r => Number(r.col)),
     qr("SELECT COUNT(*) FROM {plan_payments} WHERE status = 'pending'").then(r => Number(r.col)),
+    qr("SELECT COUNT(*) FROM {password_reset_requests} WHERE status = 'pending'").then(r => Number(r.col)),
   ]);
   out({
     notifications: rows.map(n => ({
       id: Number(n.id), type: n.type, title: n.title, message: n.message,
       payment_id: n.payment_id ? Number(n.payment_id) : null,
+      reset_id: n.reset_id ? Number(n.reset_id) : null,
       is_read: !!n.is_read, created_at: String(n.created_at).slice(0, 19),
       read_at: n.read_at ? String(n.read_at).slice(0, 19) : null,
     })),
     unread_count: unread,
     pending_count: pending,
+    pending_resets: pendingResets,
   });
 }
 
@@ -855,4 +861,81 @@ export async function rAdminUserDelete() {
   await audit(a.id, 'admin_user_delete', `#${id} ${cur.name} (${cur.email})`);
   emitSubscription('user_updated', { user_id: id, deleted: true });
   out({ ok: true });
+}
+
+/* ---------------- Password Reset Requests ---------------- */
+
+const mapResetReq = r => ({
+  id: Number(r.id),
+  user_id: r.user_id ? Number(r.user_id) : null,
+  email: String(r.email),
+  user_name: String(r.user_name || ''),
+  matched_name: r.matched_name ? String(r.matched_name) : null,
+  matched_role: r.matched_role || null,
+  matched_active: r.matched_active === null || r.matched_active === undefined ? null : !!r.matched_active,
+  message: String(r.message || ''),
+  ip: String(r.ip || ''),
+  status: r.status,
+  admin_note: String(r.admin_note || ''),
+  created_at: r.created_at ? String(r.created_at).slice(0, 19) : null,
+  resolved_at: r.resolved_at ? String(r.resolved_at).slice(0, 19) : null,
+});
+
+export async function rAdminResetRequestsList() {
+  await needAdmin();
+  const rows = (await qr(`
+    SELECT r.*, u.name AS matched_name, u.role AS matched_role, u.active AS matched_active
+      FROM {password_reset_requests} r
+      LEFT JOIN {users} u ON u.id = r.user_id
+     ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.id DESC
+     LIMIT 60`)).rows;
+  out({
+    requests: rows.map(mapResetReq),
+    pending_count: rows.filter(r => r.status === 'pending').length,
+  });
+}
+
+export async function rAdminResetRequestResolve() {
+  const a = await needAdmin();
+  const b = body();
+  const id = vInt(b.id ?? 0, 'Request ID', 1, 999999999);
+  const action = b.action === 'dismiss' ? 'dismiss' : 'reset';
+  const note = vStr(b.admin_note ?? '', 'Admin note', 255);
+
+  await begin();
+  try {
+    const reqRow = (await q('SELECT * FROM {password_reset_requests} WHERE id = ? FOR UPDATE', [id])).row;
+    if (!reqRow) { await rollback(); fail('Reset request not found.', 404); }
+    if (reqRow.status !== 'pending') { await rollback(); fail(`This reset request is already ${reqRow.status}.`, 409); }
+
+    if (action === 'dismiss') {
+      await q(
+        "UPDATE {password_reset_requests} SET status = 'dismissed', admin_note = ?, resolved_by = ?, resolved_at = NOW() WHERE id = ?",
+        [note || 'Dismissed by admin', a.id, id],
+      );
+      await q('UPDATE {admin_notifications} SET is_read = 1, read_at = NOW() WHERE reset_id = ? AND is_read = 0', [id]);
+      await commit();
+      await audit(a.id, 'admin_reset_dismissed', `#${id} ${reqRow.email}`);
+      out({ ok: true });
+      return;
+    }
+
+    const newPass = vAdminPassword(b.new_password ?? null, 'New password');
+    const targetUser = reqRow.user_id
+      ? (await q("SELECT id, email, name FROM {users} WHERE id = ? AND role IN ('owner','staff') FOR UPDATE", [Number(reqRow.user_id)])).row
+      : (await q("SELECT id, email, name FROM {users} WHERE email = ? AND role IN ('owner','staff') FOR UPDATE", [reqRow.email])).row;
+    if (!targetUser) { await rollback(); fail('No user account matches this email. Create the user first or dismiss this request.', 404); }
+
+    await q('UPDATE {users} SET password_hash = ?, login_ver = login_ver + 1 WHERE id = ?', [passwordHash(newPass), Number(targetUser.id)]);
+    await q('UPDATE {devices} SET login_hash = NULL, login_uid = NULL, login_ver = NULL WHERE login_uid = ?', [Number(targetUser.id)]);
+    await q(
+      "UPDATE {password_reset_requests} SET user_id = ?, status = 'resolved', admin_note = ?, resolved_by = ?, resolved_at = NOW() WHERE id = ?",
+      [Number(targetUser.id), note || 'Password reset by admin', a.id, id],
+    );
+    await q('UPDATE {admin_notifications} SET is_read = 1, read_at = NOW() WHERE reset_id = ? AND is_read = 0', [id]);
+    await commit();
+
+    await audit(a.id, 'admin_password_reset', `#${id} ${targetUser.email} (user #${targetUser.id})`);
+    out({ ok: true, user_email: targetUser.email });
+  } catch (e) { await rollback(); throw e; }
 }

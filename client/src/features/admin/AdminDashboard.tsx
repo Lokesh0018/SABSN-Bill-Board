@@ -53,8 +53,9 @@ function AdminShell() {
 
   const unread = notifs.data?.unread_count ?? overview.data?.stats.unread_notifications ?? 0;
   const pending = notifs.data?.pending_count ?? overview.data?.stats.pending_count ?? 0;
+  const pendingResets = notifs.data?.pending_resets ?? overview.data?.stats.pending_resets ?? 0;
 
-  // Real-time SSE stream: refreshes notifications & verification queue the instant user submits a UPI payment
+  // Real-time SSE stream: refreshes notifications, verification queue & reset requests instantly
   useEffect(() => {
     if (typeof EventSource === 'undefined') return;
     const es = new EventSource(apiUrl('admin/events'), { withCredentials: true });
@@ -62,6 +63,7 @@ function AdminShell() {
       let data: { type?: string } = {};
       try { data = JSON.parse(ev.data || '{}'); } catch { /* ignore */ }
       if (data.type === 'payment_notify') toast('New UPI payment notification received! Ready for verification.');
+      else if (data.type === 'password_reset_request') toast('New password reset request received! Check Users.');
       queryClient.invalidateQueries({ queryKey: ['admin'] });
     };
     es.addEventListener('update', onUpdate);
@@ -96,7 +98,7 @@ function AdminShell() {
             {NAV_TABS.map(item => {
               const Icon = item.icon;
               const isActive = tab === item.id;
-              const badge = item.id === 'payments' ? pending : 0;
+              const badge = item.id === 'payments' ? pending : item.id === 'users' ? pendingResets : 0;
               return (
                 <button key={item.id} type="button" onClick={() => setTab(item.id)}
                   className={cn(
@@ -197,7 +199,8 @@ function AdminShell() {
                       <button key={n.id} type="button"
                         onClick={() => {
                           if (!n.is_read) adminMarkNotifRead({ id: n.id });
-                          if (n.payment_id) setTab('payments');
+                          if (n.reset_id) setTab('users');
+                          else if (n.payment_id) setTab('payments');
                           setBellOpen(false);
                         }}
                         className={cn('block w-full cursor-pointer px-4 py-3 text-left transition-colors hover:bg-soft', !n.is_read && 'bg-brand-50/50')}>
@@ -256,7 +259,7 @@ function AdminShell() {
           {NAV_TABS.map(item => {
             const Icon = item.icon;
             const on = tab === item.id;
-            const badge = item.id === 'payments' ? pending : 0;
+            const badge = item.id === 'payments' ? pending : item.id === 'users' ? pendingResets : 0;
             return (
               <button key={item.id} type="button" onClick={() => setTab(item.id)}
                 className={cn('relative flex flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 py-1 text-[11px]',

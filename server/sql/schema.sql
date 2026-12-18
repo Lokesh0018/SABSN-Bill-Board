@@ -261,11 +261,30 @@ CREATE TABLE IF NOT EXISTS admin_notifications (
   title      VARCHAR(160) NOT NULL,
   message    VARCHAR(500) NOT NULL DEFAULT '',
   payment_id INT UNSIGNED NULL,
+  reset_id   INT UNSIGNED NULL,
   is_read    TINYINT(1)   NOT NULL DEFAULT 0,
   created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
   read_at    DATETIME     NULL,
   KEY idx_read_at (is_read, created_at),
-  KEY idx_payment (payment_id)
+  KEY idx_payment (payment_id),
+  KEY idx_reset (reset_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- User password-reset messages sent from the login screen to /admin
+CREATE TABLE IF NOT EXISTS password_reset_requests (
+  id          INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT UNSIGNED NULL,
+  email       VARCHAR(120) NOT NULL,
+  user_name   VARCHAR(80)  NOT NULL DEFAULT '',
+  message     VARCHAR(500) NOT NULL DEFAULT '',
+  ip          VARCHAR(45)  NOT NULL DEFAULT '',
+  status      ENUM('pending','resolved','dismissed') NOT NULL DEFAULT 'pending',
+  admin_note  VARCHAR(255) NOT NULL DEFAULT '',
+  resolved_by INT UNSIGNED NULL,
+  created_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  resolved_at DATETIME     NULL,
+  KEY idx_status (status, created_at),
+  KEY idx_email (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS audit_log (
